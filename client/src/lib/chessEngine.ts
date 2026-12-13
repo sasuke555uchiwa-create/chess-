@@ -815,14 +815,25 @@ export function computeWeightedAccuracy(
 
 export function estimateGamePerformanceElo(
   weightedAccuracy: number,
-  acpl: number
+  acpl: number,
+  opponentElo?: number | null
 ): number {
   const clampedAcc = Math.max(0, Math.min(100, weightedAccuracy));
   const clampedAcpl = Math.max(0, Math.min(250, acpl));
-  const eloFromAcc = 600 + clampedAcc * 22;
-  const eloFromAcpl = 2750 - clampedAcpl * 11;
-  const blended = 0.55 * eloFromAcc + 0.45 * eloFromAcpl;
-  return Math.max(400, Math.min(2950, Math.round(blended / 10) * 10));
+  const eloFromAcc = 800 + Math.pow(clampedAcc / 100, 1.35) * 2200;
+  const eloFromAcpl = 2950 - clampedAcpl * 10;
+  let blended = 0.65 * eloFromAcc + 0.35 * eloFromAcpl;
+
+  if (
+    typeof opponentElo === "number" &&
+    Number.isFinite(opponentElo) &&
+    opponentElo >= 400
+  ) {
+    const oppAnchored = opponentElo + (clampedAcc - 80) * 18;
+    blended = 0.65 * blended + 0.35 * oppAnchored;
+  }
+
+  return Math.max(400, Math.min(3300, Math.round(blended / 10) * 10));
 }
 
 const avgOrNull = (arr: number[]): number | null =>
@@ -942,9 +953,11 @@ export async function analyzeGameWithStockfish(
       const fen =
         posIdx === 0 ? parsed.initialFen : parsed.moves[posIdx - 1].fenAfter;
 
-      const deepRes = await engine.evaluatePosition(fen, pass2Depth, 3, 10000);
-      positionEvals[posIdx] = deepRes;
-      deepenedSet.add(posIdx);
+      const deepRes = await engine.evaluatePosition(fen, pass2Depth, 3, 12000);
+      if (deepRes.bestMoveUci || deepRes.lines.length > 0) {
+        positionEvals[posIdx] = deepRes;
+        deepenedSet.add(posIdx);
+      }
 
       onProgress?.(
         totalPositions + k + 1,
@@ -1075,16 +1088,28 @@ export async function analyzeGameWithStockfish(
             ? "opening"
             : "middlegame";
 
-      const cappedCpLoss = Math.min(600, cpLoss);
+      const playerHadForcedMate =
+        evalBefore.mate !== null &&
+        ((step.color === "w" && evalBefore.mate > 0) ||
+          (step.color === "b" && evalBefore.mate < 0));
+      const playerHasForcedMate =
+        evalAfter.mate !== null &&
+        ((step.color === "w" && evalAfter.mate > 0) ||
+          (step.color === "b" && evalAfter.mate < 0));
+      const alreadyCompletelyWinning =
+        (playerWinBefore >= 96 && playerWinAfter >= 96) ||
+        (playerHadForcedMate && playerHasForcedMate);
+      const acplLoss = alreadyCompletelyWinning ? 0 : Math.min(200, cpLoss);
+
       if (step.color === "w") {
         whiteCounts[classification]++;
         whiteMoveEntries.push({ acc: moveAcc, winBefore: playerWinBefore });
-        whiteCpLosses.push(cappedCpLoss);
+        whiteCpLosses.push(acplLoss);
         whitePhase[phaseKey].push(moveAcc);
       } else {
         blackCounts[classification]++;
         blackMoveEntries.push({ acc: moveAcc, winBefore: playerWinBefore });
-        blackCpLosses.push(cappedCpLoss);
+        blackCpLosses.push(acplLoss);
         blackPhase[phaseKey].push(moveAcc);
       }
 
@@ -1142,8 +1167,22 @@ export async function analyzeGameWithStockfish(
     const blackAcc = computeWeightedAccuracy(blackMoveEntries);
     const whiteAcpl = avgOrNull(whiteCpLosses) ?? 0;
     const blackAcpl = avgOrNull(blackCpLosses) ?? 0;
-    const whitePerfElo = estimateGamePerformanceElo(whiteAcc, whiteAcpl);
-    const blackPerfElo = estimateGamePerformanceElo(blackAcc, blackAcpl);
+    const whiteHeaderElo = parsed.headers.WhiteElo
+      ? Number(parsed.headers.WhiteElo)
+      : NaN;
+    const blackHeaderElo = parsed.headers.BlackElo
+      ? Number(parsed.headers.BlackElo)
+      : NaN;
+    const whitePerfElo = estimateGamePerformanceElo(
+      whiteAcc,
+      whiteAcpl,
+      Number.isFinite(blackHeaderElo) ? blackHeaderElo : undefined
+    );
+    const blackPerfElo = estimateGamePerformanceElo(
+      blackAcc,
+      blackAcpl,
+      Number.isFinite(whiteHeaderElo) ? whiteHeaderElo : undefined
+    );
 
     const white: PlayerSummary = {
       name: parsed.headers.White || "اللاعب الأبيض",

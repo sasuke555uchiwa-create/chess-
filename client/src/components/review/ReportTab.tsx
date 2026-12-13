@@ -60,25 +60,44 @@ export const ReportTab = memo(function ReportTab({
     <div className="space-y-3">
       {/* Players + Accuracy Cards */}
       <div className="rounded-xl bg-[var(--surface-2)]/75 border border-[var(--border-subtle)] p-3.5 space-y-3">
-        {/* Compact Player Crests Header */}
-        <div className="grid grid-cols-[1fr_76px_34px_76px] items-center gap-2 pb-2 border-b border-[var(--border-subtle)]">
-          <span className="text-xs font-semibold text-[var(--text-muted)]">
-            مراجعة المباراة
-          </span>
-          <div className="flex flex-col items-center gap-1 min-w-0">
+        {/* Player Header Cards */}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 pb-2.5 border-b border-[var(--border-subtle)]">
+          <div className="flex items-center gap-2 min-w-0">
             <PlayerCrest side="w" size="sm" />
-            <span className="text-[11px] font-medium text-[var(--text-primary)] truncate max-w-full">
-              {whiteName}
-            </span>
+            <div className="min-w-0 flex-1">
+              <div
+                title={whiteName}
+                className="text-xs font-semibold text-[var(--text-primary)] truncate"
+              >
+                {whiteName}
+              </div>
+              {review.white.rating && (
+                <div className="font-mono tabular-nums text-[10px] text-[var(--text-muted)]">
+                  {review.white.rating}
+                </div>
+              )}
+            </div>
           </div>
-          <span className="text-[10px] font-mono text-[var(--text-muted)] text-center">
+
+          <span className="text-[11px] font-medium text-[var(--text-muted)] shrink-0">
             ضد
           </span>
-          <div className="flex flex-col items-center gap-1 min-w-0">
+
+          <div className="flex items-center justify-end gap-2 min-w-0">
+            <div className="min-w-0 flex-1 text-left">
+              <div
+                title={blackName}
+                className="text-xs font-semibold text-[var(--text-primary)] truncate"
+              >
+                {blackName}
+              </div>
+              {review.black.rating && (
+                <div className="font-mono tabular-nums text-[10px] text-[var(--text-muted)]">
+                  {review.black.rating}
+                </div>
+              )}
+            </div>
             <PlayerCrest side="b" size="sm" />
-            <span className="text-[11px] font-medium text-[var(--text-primary)] truncate max-w-full">
-              {blackName}
-            </span>
           </div>
         </div>
 
@@ -119,23 +138,6 @@ export const ReportTab = memo(function ReportTab({
           </div>
         </div>
 
-        {/* Key Skills Row */}
-        <div className="grid grid-cols-[1fr_76px_34px_76px] items-center gap-2 pt-2 border-t border-[var(--border-subtle)]">
-          <span className="text-xs font-semibold text-[var(--text-secondary)]">
-            المهارات
-          </span>
-          <span className="text-center font-mono tabular-nums text-sm font-bold text-[var(--accent-primary)]">
-            {(review.white.counts.brilliant ?? 0) +
-              (review.white.counts.great ?? 0)}
-          </span>
-          <div className="flex justify-center">
-            <MoveBadgeIcon classification="great" size="sm" />
-          </div>
-          <span className="text-center font-mono tabular-nums text-sm font-bold text-[var(--accent-primary)]">
-            {(review.black.counts.brilliant ?? 0) +
-              (review.black.counts.great ?? 0)}
-          </span>
-        </div>
 
         {/* 10-Row Interactive Classification Breakdown */}
         <div className="divide-y divide-white/[0.06] border-t border-[var(--border-subtle)] pt-1">

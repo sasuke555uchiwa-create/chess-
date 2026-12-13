@@ -239,7 +239,7 @@ export default function Home() {
     }
 
     const nextBestUci =
-      freeLines[0]?.pvUci[0] ?? currentAnalyzedMove?.bestReplyUci ?? null;
+      currentAnalyzedMove?.bestReplyUci ?? freeLines[0]?.pvUci[0] ?? null;
     return {
       bestMoveArrow:
         nextBestUci && nextBestUci.length >= 4
