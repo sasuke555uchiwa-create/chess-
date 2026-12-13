@@ -514,20 +514,39 @@ export class StockfishWorkerEngine {
 
   private bootWorker(scriptPath: string, enableThreads: boolean): Promise<void> {
     return new Promise<void>((resolve, reject) => {
+      let settled = false;
       try {
         const worker = new Worker(scriptPath);
         this.worker = worker;
         this.multiThreaded = enableThreads;
 
         let gotUciOk = false;
-        const timeout = setTimeout(() => {
+
+        const cleanup = () => {
+          clearTimeout(timeout);
+          worker.removeEventListener("message", onMessage);
+          worker.removeEventListener("error", onError);
+          worker.removeEventListener("messageerror", onMessageError);
+        };
+
+        const fail = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
           worker.terminate();
           if (this.worker === worker) this.worker = null;
-          reject(
-            new Error(
-              "تجاوز محرك Stockfish مهلة التهيئة. تحقق من اتصال الشبكة ثم أعد المحاولة."
-            )
+          reject(err);
+        };
+
+        const timeout = setTimeout(() => {
+          const timeoutErr = new Error(
+            "تجاوز محرك Stockfish مهلة التهيئة. تحقق من اتصال الشبكة ثم أعد المحاولة."
           );
+          console.error("[StockfishWorkerEngine] Init timeout:", {
+            scriptPath,
+            gotUciOk,
+          });
+          fail(timeoutErr);
         }, 18000);
 
         const onMessage = (event: MessageEvent<string>) => {
@@ -543,34 +562,62 @@ export class StockfishWorkerEngine {
                 );
                 worker.postMessage(`setoption name Threads value ${threads}`);
               }
-            } catch {
-              // ignore optional UCI setoption failures
+            } catch (optErr) {
+              console.error("[StockfishWorkerEngine] Option setup warning:", optErr);
             }
             worker.postMessage("isready");
           } else if (line === "readyok" && gotUciOk) {
-            clearTimeout(timeout);
-            worker.removeEventListener("message", onMessage);
+            if (settled) return;
+            settled = true;
+            cleanup();
             resolve();
           }
         };
 
-        worker.addEventListener("message", onMessage);
-        worker.addEventListener("error", () => {
-          clearTimeout(timeout);
-          worker.terminate();
-          if (this.worker === worker) this.worker = null;
-          reject(
+        const onError = (event: ErrorEvent) => {
+          const detail =
+            event?.message ||
+            (event?.error instanceof Error ? event.error.message : "") ||
+            "Unknown worker error";
+          console.error("[StockfishWorkerEngine] Worker error:", {
+            scriptPath,
+            message: event?.message,
+            filename: event?.filename,
+            lineno: event?.lineno,
+            colno: event?.colno,
+            error: event?.error,
+          });
+          fail(
             new Error(
-              "تعذّر تشغيل عامل محرك Stockfish 18 داخل المتصفح."
+              `تعذّر تشغيل عامل محرك Stockfish 18 داخل المتصفح (${detail}).`
             )
           );
-        });
+        };
+
+        const onMessageError = (event: MessageEvent) => {
+          console.error("[StockfishWorkerEngine] Worker messageerror:", {
+            scriptPath,
+            event,
+          });
+          fail(
+            new Error("حدث خطأ في قناة اتصال محرك Stockfish 18 داخل المتصفح.")
+          );
+        };
+
+        worker.addEventListener("message", onMessage);
+        worker.addEventListener("error", onError);
+        worker.addEventListener("messageerror", onMessageError);
 
         worker.postMessage("uci");
-      } catch {
+      } catch (err) {
+        console.error("[StockfishWorkerEngine] Sync Worker creation failed:", {
+          scriptPath,
+          err,
+        });
+        const detail = err instanceof Error ? err.message : String(err);
         reject(
           new Error(
-            "تعذّر إنشاء عامل محرك Stockfish 18 في هذا المتصفح."
+            `تعذّر إنشاء عامل محرك Stockfish 18 في هذا المتصفح (${detail}).`
           )
         );
       }
@@ -585,14 +632,18 @@ export class StockfishWorkerEngine {
         try {
           await this.bootWorker("/stockfish/stockfish-18-lite.js", true);
           return;
-        } catch {
-          // Safe automatic fallback to single-threaded Stockfish
+        } catch (mtErr) {
+          console.error(
+            "[StockfishWorkerEngine] Multi-threaded boot failed, falling back to single-threaded:",
+            mtErr
+          );
         }
       }
 
       try {
         await this.bootWorker("/stockfish/stockfish-18-lite-single.js", false);
       } catch (err) {
+        console.error("[StockfishWorkerEngine] Single-threaded boot failed:", err);
         this.readyPromise = null;
         throw err;
       }

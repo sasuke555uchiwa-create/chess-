@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -29,7 +29,120 @@ interface ChartPoint {
   isNotable: boolean;
 }
 
-export function EvalChart({
+interface StaticAreaChartProps {
+  data: ChartPoint[];
+  width: number;
+  height: number;
+  onSelectPly: (ply: number) => void;
+}
+
+const StaticEvalAreaChart = memo(function StaticEvalAreaChart({
+  data,
+  width,
+  height,
+  onSelectPly,
+}: StaticAreaChartProps) {
+  return (
+    <AreaChart
+      width={width}
+      height={height}
+      data={data}
+      margin={{ top: 4, right: 2, left: 2, bottom: 4 }}
+      onClick={(state) => {
+        const activeIdx = state?.activeTooltipIndex;
+        if (typeof activeIdx === "number" && data[activeIdx]) {
+          onSelectPly(data[activeIdx].ply);
+        }
+      }}
+    >
+      <defs>
+        {/* Split black/white advantage graph at y=0 (50% of [-6, 6]) */}
+        <linearGradient id="mirqabChessComEvalFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#EFF4F8" stopOpacity={0.95} />
+          <stop offset="49.9%" stopColor="#EFF4F8" stopOpacity={0.78} />
+          <stop offset="50%" stopColor="#121820" stopOpacity={0.95} />
+          <stop offset="100%" stopColor="#0D1219" stopOpacity={0.98} />
+        </linearGradient>
+      </defs>
+      <XAxis dataKey="ply" hide />
+      <YAxis domain={[-6, 6]} hide />
+      <ReferenceLine y={0} stroke="rgba(255,255,255,0.22)" strokeWidth={1} />
+      <Tooltip
+        content={({ active, payload }) => {
+          if (!active || !payload || !payload[0]) return null;
+          const pt = payload[0].payload as ChartPoint;
+          const meta = pt.classification
+            ? CLASSIFICATION_META[pt.classification]
+            : null;
+          return (
+            <div
+              dir="rtl"
+              className="rounded-md bg-[var(--surface-1)] border border-[var(--border-strong)] px-2.5 py-1.5 shadow-xl text-xs space-y-0.5"
+            >
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono font-bold text-white" dir="ltr">
+                  {pt.label}
+                </span>
+                {meta && (
+                  <span
+                    className="text-[11px] font-semibold"
+                    style={{ color: meta.color }}
+                  >
+                    {meta.labelAr}
+                  </span>
+                )}
+              </div>
+              <div
+                dir="ltr"
+                className="font-mono tabular-nums text-[11px] text-[var(--accent-teal)]"
+              >
+                {pt.displayEval}
+              </div>
+            </div>
+          );
+        }}
+      />
+      <Area
+        type="monotone"
+        dataKey="cpClamped"
+        baseValue={0}
+        stroke="#D8E2EC"
+        strokeWidth={1.5}
+        fill="url(#mirqabChessComEvalFill)"
+        isAnimationActive={false}
+        dot={(props) => {
+          const { cx, cy, payload } = props as {
+            cx?: number;
+            cy?: number;
+            payload?: ChartPoint;
+          };
+          if (
+            typeof cx !== "number" ||
+            typeof cy !== "number" ||
+            !payload ||
+            !payload.isNotable
+          ) {
+            return <g key={`skip-${payload?.ply ?? Math.random()}`} />;
+          }
+          return (
+            <circle
+              key={`dot-${payload.ply}`}
+              cx={cx}
+              cy={cy}
+              r={3.2}
+              fill={payload.color}
+              stroke="#1A1D21"
+              strokeWidth={1.2}
+              className="cursor-pointer"
+            />
+          );
+        }}
+      />
+    </AreaChart>
+  );
+});
+
+export const EvalChart = memo(function EvalChart({
   moves,
   currentPly,
   onSelectPly,
@@ -108,133 +221,55 @@ export function EvalChart({
     return base;
   }, [moves]);
 
+  const totalPlies = moves.length;
+  const clampedPly = Math.max(0, Math.min(totalPlies, currentPly));
+  const plotWidth = Math.max(0, size.width - 4);
+  const needleX =
+    totalPlies > 0 ? 2 + (clampedPly / totalPlies) * plotWidth : 2;
+
   return (
-    <div className="rounded-lg bg-[#041E2E]/90 border border-white/10 p-2.5">
+    <div className="rounded-lg bg-[var(--surface-1)]/90 border border-[var(--border-subtle)] p-2.5">
       <div className="flex items-center justify-between mb-1.5 px-0.5">
-        <span className="text-[11px] font-semibold text-[#D3E7F2]">
+        <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
           منحنى التقييم
         </span>
-        <span className="text-[10px] text-[#8FB4C9]">
+        <span className="text-[10px] text-[var(--text-muted)]">
           اضغط للانتقال لأي نقلة
         </span>
       </div>
 
       <div
         ref={containerRef}
-        className="w-full h-[116px] rounded-md bg-[#262D35]/70 overflow-hidden border border-white/5"
+        className="relative w-full h-[116px] rounded-md bg-[#262D35]/70 overflow-hidden border border-white/5"
         dir="ltr"
       >
         {size.width > 40 ? (
-          <AreaChart
-            width={size.width}
-            height={size.height}
-            data={data}
-            margin={{ top: 4, right: 2, left: 2, bottom: 4 }}
-            onClick={(state) => {
-              const activeIdx = state?.activeTooltipIndex;
-              if (typeof activeIdx === "number" && data[activeIdx]) {
-                onSelectPly(data[activeIdx].ply);
-              }
-            }}
-          >
-            <defs>
-              {/* Chess.com split black/white advantage graph at y=0 (50% of [-6, 6]) */}
-              <linearGradient id="mirqabChessComEvalFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#EFF4F8" stopOpacity={0.95} />
-                <stop offset="49.9%" stopColor="#EFF4F8" stopOpacity={0.78} />
-                <stop offset="50%" stopColor="#121820" stopOpacity={0.95} />
-                <stop offset="100%" stopColor="#0D1219" stopOpacity={0.98} />
-              </linearGradient>
-            </defs>
-            <XAxis dataKey="ply" hide />
-            <YAxis domain={[-6, 6]} hide />
-            <ReferenceLine y={0} stroke="rgba(255,255,255,0.22)" strokeWidth={1} />
-            <ReferenceLine
-              x={currentPly}
-              stroke="#20C5C7"
-              strokeWidth={2}
+          <>
+            <StaticEvalAreaChart
+              data={data}
+              width={size.width}
+              height={size.height}
+              onSelectPly={onSelectPly}
             />
-            <Tooltip
-              content={({ active, payload }) => {
-                if (!active || !payload || !payload[0]) return null;
-                const pt = payload[0].payload as ChartPoint;
-                const meta = pt.classification
-                  ? CLASSIFICATION_META[pt.classification]
-                  : null;
-                return (
-                  <div
-                    dir="rtl"
-                    className="rounded-md bg-[#041E2E] border border-white/20 px-2.5 py-1.5 shadow-xl text-xs space-y-0.5"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono font-bold text-white" dir="ltr">
-                        {pt.label}
-                      </span>
-                      {meta && (
-                        <span
-                          className="text-[11px] font-semibold"
-                          style={{ color: meta.color }}
-                        >
-                          {meta.labelAr}
-                        </span>
-                      )}
-                    </div>
-                    <div
-                      dir="ltr"
-                      className="font-mono tabular-nums text-[11px] text-[#20C5C7]"
-                    >
-                      {pt.displayEval}
-                    </div>
-                  </div>
-                );
-              }}
-            />
-            <Area
-              type="monotone"
-              dataKey="cpClamped"
-              baseValue={0}
-              stroke="#D8E2EC"
-              strokeWidth={1.5}
-              fill="url(#mirqabChessComEvalFill)"
-              isAnimationActive={false}
-              dot={(props) => {
-                const { cx, cy, payload } = props as {
-                  cx?: number;
-                  cy?: number;
-                  payload?: ChartPoint;
-                };
-                if (
-                  typeof cx !== "number" ||
-                  typeof cy !== "number" ||
-                  !payload
-                ) {
-                  return <g key={`empty-${Math.random()}`} />;
-                }
-                const isActive = payload.ply === currentPly;
-                if (!isActive && !payload.isNotable) {
-                  return <g key={`skip-${payload.ply}`} />;
-                }
-                return (
-                  <circle
-                    key={`dot-${payload.ply}`}
-                    cx={cx}
-                    cy={cy}
-                    r={isActive ? 4.5 : 3.2}
-                    fill={isActive ? "#FFFFFF" : payload.color}
-                    stroke={isActive ? "#20C5C7" : "#041E2E"}
-                    strokeWidth={isActive ? 2 : 1.2}
-                    className="cursor-pointer"
-                  />
-                );
-              }}
-            />
-          </AreaChart>
+            {/* Lightweight CSS vertical playhead needle overlaid with zero chart redraw */}
+            {totalPlies > 0 && (
+              <div
+                aria-hidden="true"
+                className="absolute top-1 bottom-1 left-0 w-[2px] bg-[var(--accent-teal)] shadow-[0_0_6px_rgba(32,197,199,0.55)] pointer-events-none"
+                style={{
+                  transform: `translate3d(${needleX}px, 0, 0)`,
+                  transition: "transform 130ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+                  willChange: "transform",
+                }}
+              />
+            )}
+          </>
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-xs text-[#8FB4C9]">
+          <div className="w-full h-full flex items-center justify-center text-xs text-[var(--text-muted)]">
             جاري تهيئة الرسم...
           </div>
         )}
       </div>
     </div>
   );
-}
+});

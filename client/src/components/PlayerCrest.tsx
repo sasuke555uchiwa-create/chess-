@@ -1,11 +1,14 @@
-import React, { useState } from "react";
+import React, { memo, useState } from "react";
 
 interface PlayerCrestProps {
   side: "w" | "b";
   size?: "sm" | "md";
 }
 
-export function PlayerCrest({ side, size = "sm" }: PlayerCrestProps) {
+export const PlayerCrest = memo(function PlayerCrest({
+  side,
+  size = "sm",
+}: PlayerCrestProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
   const src =
@@ -18,8 +21,10 @@ export function PlayerCrest({ side, size = "sm" }: PlayerCrestProps) {
   if (imgFailed) {
     return (
       <div
-        className={`${dim} rounded-lg flex items-center justify-center border border-white/15 shrink-0 ${
-          side === "w" ? "bg-[#E6F2F8] text-[#041E2E]" : "bg-[#041E2E] text-[#20C5C7]"
+        className={`${dim} rounded-md flex items-center justify-center border border-[var(--border-strong)] shrink-0 ${
+          side === "w"
+            ? "bg-[#EFF4F8] text-[#111827]"
+            : "bg-[var(--surface-2)] text-[var(--accent-primary)]"
         }`}
       >
         <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
@@ -35,7 +40,7 @@ export function PlayerCrest({ side, size = "sm" }: PlayerCrestProps) {
       alt={side === "w" ? "شعار اللاعب الأبيض" : "شعار اللاعب الأسود"}
       referrerPolicy="no-referrer"
       onError={() => setImgFailed(true)}
-      className={`${dim} rounded-lg object-cover border border-white/15 shrink-0 shadow-sm`}
+      className={`${dim} rounded-md object-cover border border-[var(--border-strong)] shrink-0`}
     />
   );
-}
+});

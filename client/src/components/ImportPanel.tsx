@@ -114,8 +114,8 @@ export function ImportPanel({
 
       {/* Import by URL */}
       <form onSubmit={handleImportUrl} className="space-y-2">
-        <label className="text-xs font-semibold text-[#D3E7F2] flex items-center gap-1.5">
-          <Link2 className="w-3.5 h-3.5 text-[#20C5C7]" />
+        <label className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+          <Link2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
           استيراد من رابط Lichess أو Chess.com
         </label>
         <div className="flex gap-1.5">
@@ -125,12 +125,12 @@ export function ImportPanel({
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
             placeholder="https://lichess.org/... أو chess.com/game/live/..."
-            className="flex-1 min-w-0 rounded-lg bg-[#041E2E] border border-white/15 px-2.5 py-2 text-xs font-mono text-white placeholder:text-[#8FB4C9]/55 focus:outline-none focus:border-[#20C5C7]"
+            className="flex-1 min-w-0 rounded-lg bg-[var(--background)] border border-[var(--border-strong)] px-2.5 py-2 text-xs font-mono text-white placeholder:text-[var(--text-muted)]/60 focus:outline-none focus:border-[var(--accent-primary)]"
           />
           <button
             type="submit"
             disabled={loadingUrl || !urlInput.trim()}
-            className="px-3 py-2 rounded-lg bg-[#0C3D59] hover:bg-[#135377] disabled:opacity-40 text-xs font-semibold text-[#20C5C7] shrink-0 flex items-center gap-1"
+            className="px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-40 text-xs font-semibold text-[var(--accent-primary)] border border-[var(--border-subtle)] shrink-0 flex items-center gap-1 whitespace-nowrap"
           >
             {loadingUrl ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -143,8 +143,8 @@ export function ImportPanel({
 
       {/* Import by Chess.com Username */}
       <form onSubmit={handleSearchChessComUser} className="space-y-2">
-        <label className="text-xs font-semibold text-[#D3E7F2] flex items-center gap-1.5">
-          <UserSearch className="w-3.5 h-3.5 text-[#20C5C7]" />
+        <label className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+          <UserSearch className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
           أحدث مباريات حساب Chess.com
         </label>
         <div className="flex gap-1.5">
@@ -154,12 +154,12 @@ export function ImportPanel({
             value={usernameInput}
             onChange={(e) => setUsernameInput(e.target.value)}
             placeholder="اسم المستخدم (مثل Hikaru)"
-            className="flex-1 min-w-0 rounded-lg bg-[#041E2E] border border-white/15 px-2.5 py-2 text-xs font-mono text-white placeholder:text-[#8FB4C9]/55 focus:outline-none focus:border-[#20C5C7]"
+            className="flex-1 min-w-0 rounded-lg bg-[var(--background)] border border-[var(--border-strong)] px-2.5 py-2 text-xs font-mono text-white placeholder:text-[var(--text-muted)]/60 focus:outline-none focus:border-[var(--accent-primary)]"
           />
           <button
             type="submit"
             disabled={loadingUser || !usernameInput.trim()}
-            className="px-3 py-2 rounded-lg bg-[#0C3D59] hover:bg-[#135377] disabled:opacity-40 text-xs font-semibold text-[#20C5C7] shrink-0 flex items-center gap-1"
+            className="px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-40 text-xs font-semibold text-[var(--accent-primary)] border border-[var(--border-subtle)] shrink-0 flex items-center gap-1 whitespace-nowrap"
           >
             {loadingUser ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -170,7 +170,7 @@ export function ImportPanel({
         </div>
 
         {userGames.length > 0 && (
-          <div className="max-h-48 overflow-y-auto space-y-1.5 rounded-lg bg-[#041E2E]/90 border border-white/10 p-2">
+          <div className="max-h-48 overflow-y-auto space-y-1.5 rounded-lg bg-[var(--background)] border border-[var(--border-subtle)] p-2">
             {userGames.map((g) => (
               <button
                 key={g.id}
@@ -179,14 +179,14 @@ export function ImportPanel({
                   onPgnInputChange(g.pgn);
                   onLoadAndAnalyze(g.pgn, true);
                 }}
-                className="w-full text-right rounded-md bg-[#08334C]/70 hover:bg-[#104969] px-2.5 py-2 text-xs transition-colors border border-white/5"
+                className="w-full text-right rounded-md bg-[var(--surface-1)] hover:bg-[var(--surface-2)] px-2.5 py-2 text-xs border border-[var(--border-subtle)]"
               >
-                <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[#E6F2F8]">
+                <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[var(--text-primary)]">
                   <span className="truncate" dir="ltr">
                     {g.white.username} ({g.white.rating}) × {g.black.username} (
                     {g.black.rating})
                   </span>
-                  <span className="px-1.5 py-0.5 rounded bg-[#20C5C7]/15 text-[#20C5C7] shrink-0">
+                  <span className="text-[11px] text-[var(--accent-primary)] shrink-0">
                     {g.timeClass}
                   </span>
                 </div>
@@ -199,16 +199,16 @@ export function ImportPanel({
       {/* PGN Paste & File Upload */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <label className="text-xs font-semibold text-[#D3E7F2]">
+          <label className="text-xs font-semibold text-[var(--text-secondary)]">
             لصق نص PGN أو رفع ملف
           </label>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="px-2 py-1 rounded bg-[#08334C] hover:bg-[#0D4668] text-[11px] text-[#D3E7F2] flex items-center gap-1 border border-white/10"
+              className="px-2 py-1 rounded bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[11px] text-[var(--text-secondary)] flex items-center gap-1 border border-[var(--border-subtle)] whitespace-nowrap"
             >
-              <FileUp className="w-3 h-3 text-[#20C5C7]" />
+              <FileUp className="w-3 h-3 text-[var(--accent-primary)]" />
               ملف PGN
             </button>
             <input
@@ -227,7 +227,7 @@ export function ImportPanel({
           value={pgnInput}
           onChange={(e) => onPgnInputChange(e.target.value)}
           placeholder='[Event "..."]&#10;1. e4 e5 2. Nf3 Nc6 ...'
-          className="w-full rounded-lg bg-[#041E2E] border border-white/15 p-2.5 text-xs font-mono text-[#E6F2F8] placeholder:text-[#8FB4C9]/45 focus:outline-none focus:border-[#20C5C7] resize-y"
+          className="w-full rounded-lg bg-[var(--background)] border border-[var(--border-strong)] p-2.5 text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 focus:outline-none focus:border-[var(--accent-primary)] resize-y"
         />
 
         <div className="flex flex-col gap-2">
@@ -235,7 +235,7 @@ export function ImportPanel({
             type="button"
             disabled={isAnalyzing || !pgnInput.trim()}
             onClick={() => onLoadAndAnalyze(pgnInput, true)}
-            className="w-full py-2.5 px-4 rounded-lg bg-[#20C5C7] hover:bg-[#19AEB0] disabled:opacity-45 disabled:cursor-not-allowed text-[#031B29] text-sm font-bold flex items-center justify-center gap-2 transition-colors shadow-lg shadow-[#20C5C7]/15"
+            className="w-full py-2.5 px-4 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-[#071312] text-sm font-bold flex items-center justify-center gap-2 shadow-sm"
           >
             {isAnalyzing ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -250,9 +250,9 @@ export function ImportPanel({
               type="button"
               disabled={!pgnInput.trim()}
               onClick={() => onLoadAndAnalyze(pgnInput, false)}
-              className="py-2 px-3 rounded-lg bg-[#08334C] hover:bg-[#0D4668] disabled:opacity-40 text-xs font-semibold text-[#D3E7F2] border border-white/10 flex items-center justify-center gap-1.5"
+              className="py-2 px-3 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-40 text-xs font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
-              <Play className="w-3.5 h-3.5 text-[#20C5C7]" />
+              <Play className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               استعراض فقط
             </button>
 
@@ -262,7 +262,7 @@ export function ImportPanel({
                 onPgnInputChange(SAMPLE_TRAINING_PGN);
                 onLoadAndAnalyze(SAMPLE_TRAINING_PGN, true);
               }}
-              className="py-2 px-3 rounded-lg bg-[#08334C] hover:bg-[#0D4668] text-xs font-semibold text-[#20C5C7] border border-[#20C5C7]/30 flex items-center justify-center gap-1.5"
+              className="py-2 px-3 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-xs font-semibold text-[var(--accent-primary)] border border-[var(--border-subtle)] flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <BookOpen className="w-3.5 h-3.5" />
               المباراة التدريبية

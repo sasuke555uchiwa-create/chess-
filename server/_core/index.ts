@@ -87,13 +87,6 @@ export function createApp() {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
 
-  // Enable Cross-Origin Isolation headers for multi-threaded Stockfish 18 WASM
-  app.use((_req, res, next) => {
-    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-    res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
-    next();
-  });
-
   // Serve Stockfish 18 WASM & JS directly from node_modules on same-origin
   const stockfishBinDir = path.resolve(
     projectRoot,
@@ -107,7 +100,6 @@ export function createApp() {
       express.static(stockfishBinDir, {
         maxAge: "7d",
         setHeaders: (res, filePath) => {
-          res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
           if (filePath.endsWith(".wasm")) {
             res.setHeader("Content-Type", "application/wasm");
           } else if (filePath.endsWith(".js")) {

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { memo } from "react";
 import type { EvalScore } from "@shared/chess";
 import { evalToWinProbability, formatEvalDisplay } from "@/lib/chessEngine";
 
@@ -9,7 +9,7 @@ interface EvalBarProps {
   isDraw?: boolean;
 }
 
-export function EvalBar({
+export const EvalBar = memo(function EvalBar({
   evalScore,
   orientation,
   isCheckmate,
@@ -32,16 +32,16 @@ export function EvalBar({
 
   return (
     <div
-      className="flex flex-col items-center gap-1 select-none shrink-0"
+      className="flex flex-col self-stretch select-none shrink-0"
       aria-label={`شريط التقييم: ${display}`}
     >
-      <div className="relative w-7 sm:w-8 h-[320px] sm:h-[460px] lg:h-[540px] rounded-md overflow-hidden border border-white/15 bg-[#262D35] shadow-md flex flex-col justify-end">
+      <div className="relative w-[22px] sm:w-[24px] h-full flex-1 rounded-md overflow-hidden border border-[var(--border-subtle)] bg-[#23272E] flex flex-col justify-end">
         {/* Top half */}
         <div
           className="w-full transition-all duration-300 ease-out"
           style={{
             height: `${100 - bottomPct}%`,
-            backgroundColor: bottomIsWhite ? "#262D35" : "#EFF4F8",
+            backgroundColor: bottomIsWhite ? "#23272E" : "#EFF4F8",
           }}
         />
         {/* Bottom half */}
@@ -49,21 +49,21 @@ export function EvalBar({
           className="w-full transition-all duration-300 ease-out"
           style={{
             height: `${bottomPct}%`,
-            backgroundColor: bottomIsWhite ? "#EFF4F8" : "#262D35",
+            backgroundColor: bottomIsWhite ? "#EFF4F8" : "#23272E",
           }}
         />
 
-        {/* Center 0.0 equilibrium line */}
-        <div className="absolute inset-x-0 top-1/2 h-[1px] bg-[#20C5C7]/65 pointer-events-none" />
+        {/* Center 0.0 equilibrium marker */}
+        <div className="absolute inset-x-0 top-1/2 h-[1px] bg-black/25 pointer-events-none" />
 
-        {/* Chess.com-style numeric advantage label inside leading side */}
+        {/* Crisp evaluation score inside leading half */}
         <div
           dir="ltr"
-          className="absolute inset-x-0 px-0.5 text-center font-mono tabular-nums text-[10px] font-bold tracking-tight leading-none pointer-events-none"
+          className="absolute inset-x-0 px-0.5 text-center font-mono tabular-nums text-[9px] font-bold tracking-tighter leading-none pointer-events-none"
           style={{
             color: badgeTextColor,
-            top: badgeAtBottom ? "auto" : "6px",
-            bottom: badgeAtBottom ? "6px" : "auto",
+            top: badgeAtBottom ? "auto" : "5px",
+            bottom: badgeAtBottom ? "5px" : "auto",
           }}
         >
           {display}
@@ -71,4 +71,4 @@ export function EvalBar({
       </div>
     </div>
   );
-}
+});

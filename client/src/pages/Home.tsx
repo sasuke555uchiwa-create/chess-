@@ -16,6 +16,7 @@ import {
   Trash2,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { AnalyzedMove, EvalScore, GameReviewResult } from "@shared/chess";
@@ -52,7 +53,7 @@ import { MirqabLogo } from "@/components/MirqabLogo";
 import { PlayerCrest } from "@/components/PlayerCrest";
 import { ReviewPanel, type RetryState } from "@/components/ReviewPanel";
 
-type SidebarTab = "import" | "history" | "settings";
+type ActiveModal = "import" | "history" | "settings" | null;
 
 interface BranchStep {
   fen: string;
@@ -61,9 +62,8 @@ interface BranchStep {
 }
 
 export default function Home() {
-  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("import");
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [pgnInput, setPgnInput] = useState("");
-  const [bannerImgFailed, setBannerImgFailed] = useState(false);
 
   const [prefs, setPrefs] = useState<StudioPreferences>(() => loadPreferences());
   const [history, setHistory] = useState<GameReviewResult[]>(() =>
@@ -345,6 +345,7 @@ export default function Home() {
       setReview(null);
       setBranchStack([]);
       setCurrentPly(0);
+      setActiveModal(null);
 
       if (!autoAnalyze) {
         toast.success("تم تحميل المباراة للاستعراض.");
@@ -584,6 +585,12 @@ export default function Home() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && activeModal) {
+        e.preventDefault();
+        setActiveModal(null);
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -626,6 +633,7 @@ export default function Home() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    activeModal,
     bestMoveArrow,
     branchStack.length,
     currentPly,
@@ -634,16 +642,16 @@ export default function Home() {
     parsedGame.moves.length,
   ]);
 
-  const handleCopyFen = async () => {
+  const handleCopyFen = useCallback(async () => {
     try {
       await navigator.clipboard.writeText(activeFen);
       toast.success("تم نسخ FEN للموضع الحالي.");
     } catch {
       toast.error("تعذّر النسخ إلى الحافظة.");
     }
-  };
+  }, [activeFen]);
 
-  const handleExportAnnotatedPgn = () => {
+  const handleExportAnnotatedPgn = useCallback(() => {
     if (!review || isAnalyzing) return;
     const annotated = exportAnnotatedPgn(review);
     const blob = new Blob([annotated], { type: "application/x-chess-pgn" });
@@ -656,9 +664,9 @@ export default function Home() {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     toast.success("تم تنزيل ملف PGN المعلّق.");
-  };
+  }, [review, isAnalyzing]);
 
-  const handleShareReview = async () => {
+  const handleShareReview = useCallback(async () => {
     if (!review) return;
     try {
       const res = await fetch("/api/reviews/share", {
@@ -685,7 +693,79 @@ export default function Home() {
     } catch {
       toast.error("تعذّر إنشاء رابط المشاركة.");
     }
-  };
+  }, [review]);
+
+  const boardLastMove = useMemo(() => {
+    if (latestBranch) {
+      return { from: latestBranch.from, to: latestBranch.to };
+    }
+    if (activeStep) {
+      return { from: activeStep.from, to: activeStep.to };
+    }
+    return null;
+  }, [latestBranch, activeStep]);
+
+  const handleSelectPlyFromPanel = useCallback(
+    (ply: number) => {
+      setIsAutoPlaying(false);
+      navigateToPly(ply);
+    },
+    [navigateToPly]
+  );
+
+  const handleCancelRetry = useCallback(() => {
+    if (retryState) {
+      navigateToPly(retryState.targetPly);
+    } else {
+      setRetryState(null);
+    }
+  }, [retryState, navigateToPly]);
+
+  const handleUndoBranch = useCallback(() => {
+    setBranchStack((prev) => prev.slice(0, -1));
+  }, []);
+
+  const handleExitBranch = useCallback(() => {
+    clearFollowUpTimers();
+    setBranchStack([]);
+  }, [clearFollowUpTimers]);
+
+  const handleStepFirst = useCallback(() => {
+    setIsAutoPlaying(false);
+    navigateToPly(0);
+  }, [navigateToPly]);
+
+  const handleStepPrev = useCallback(() => {
+    setIsAutoPlaying(false);
+    if (branchStack.length > 0) {
+      setBranchStack((prev) => prev.slice(0, -1));
+    } else {
+      navigateToPly(currentPly - 1);
+    }
+  }, [branchStack.length, currentPly, navigateToPly]);
+
+  const handleStepNext = useCallback(() => {
+    setIsAutoPlaying(false);
+    navigateToPly(currentPly + 1);
+  }, [currentPly, navigateToPly]);
+
+  const handleStepLast = useCallback(() => {
+    setIsAutoPlaying(false);
+    navigateToPly(parsedGame.moves.length);
+  }, [navigateToPly, parsedGame.moves.length]);
+
+  const handleToggleAutoPlay = useCallback(() => {
+    if (currentPly >= parsedGame.moves.length) {
+      navigateToPly(0);
+      setIsAutoPlaying(true);
+    } else {
+      setIsAutoPlaying((prev) => !prev);
+    }
+  }, [currentPly, navigateToPly, parsedGame.moves.length]);
+
+  const handleToggleOrientation = useCallback(() => {
+    setOrientation((prev) => (prev === "w" ? "b" : "w"));
+  }, []);
 
   const topSide: "w" | "b" = orientation === "w" ? "b" : "w";
   const bottomSide: "w" | "b" = orientation;
@@ -731,22 +811,46 @@ export default function Home() {
         : 0;
 
   return (
-    <div className="min-h-screen bg-[#062A40] text-[#E6F2F8] flex flex-col">
-      <div className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-col lg:flex-row gap-5 items-start">
-        {/* Column 1: Navigation & Tools Sidebar */}
-        <aside className="w-full lg:w-[280px] xl:w-[295px] shrink-0 rounded-xl bg-[#041E2E]/95 border border-white/12 p-4 shadow-xl space-y-4">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
-            <div className="flex items-center gap-2.5">
-              <MirqabLogo className="w-9 h-9 shrink-0" />
-              <div>
-                <h1 className="text-base font-bold text-white leading-tight">
-                  مِرقاب الشطرنج
-                </h1>
-                <p className="text-[11px] text-[#8FB4C9]">
-                  غرفة مراجعة وتحليل المباريات
-                </p>
-              </div>
-            </div>
+    <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)] flex flex-col">
+      {/* Slim Top Navbar */}
+      <header className="h-14 border-b border-[var(--border-subtle)] bg-[var(--surface-1)] sticky top-0 z-30 shrink-0">
+        <div className="max-w-[1360px] mx-auto w-full h-full px-4 sm:px-6 flex items-center justify-between gap-3">
+          {/* Logo Right (RTL Start) */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <MirqabLogo className="w-8 h-8 shrink-0" />
+            <h1 className="text-sm sm:text-base font-bold text-white whitespace-nowrap">
+              مِرقاب الشطرنج
+            </h1>
+          </div>
+
+          {/* Action Buttons Left (RTL End) */}
+          <nav className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveModal("import")}
+              className="px-3 py-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[#071312] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Import className="w-3.5 h-3.5" />
+              <span>استيراد مباراة</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal("history")}
+              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-white border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <History className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              <span className="hidden sm:inline">السجل</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal("settings")}
+              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-white border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Settings className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              <span className="hidden sm:inline">التخصيص</span>
+            </button>
 
             <button
               type="button"
@@ -754,534 +858,276 @@ export default function Home() {
                 updatePrefs({ soundEnabled: !prefs.soundEnabled })
               }
               title={prefs.soundEnabled ? "كتم الصوت" : "تفعيل الصوت"}
-              className="p-2 rounded-lg bg-[#08334C] hover:bg-[#0D4668] text-[#20C5C7] border border-white/10"
+              className="p-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--accent-primary)] border border-[var(--border-subtle)] shrink-0"
             >
               {prefs.soundEnabled ? (
                 <Volume2 className="w-4 h-4" />
               ) : (
-                <VolumeX className="w-4 h-4 text-[#8FB4C9]" />
+                <VolumeX className="w-4 h-4 text-[var(--text-muted)]" />
               )}
             </button>
-          </div>
+          </nav>
+        </div>
+      </header>
 
-          <div className="relative rounded-lg overflow-hidden h-24 border border-white/10 bg-gradient-to-br from-[#08334C] to-[#041E2E]">
-            {!bannerImgFailed && (
-              <img
-                src="/assets/mirqab_studio_banner_1797112478983.jpg"
-                alt="استوديو مِرقاب الشطرنج"
-                referrerPolicy="no-referrer"
-                onError={() => setBannerImgFailed(true)}
-                className="w-full h-full object-cover opacity-80"
-              />
-            )}
-            <div className="absolute inset-0 bg-gradient-to-t from-[#041E2E]/95 via-[#041E2E]/45 to-transparent flex flex-col justify-end p-2.5">
-              <p className="text-xs font-semibold text-white leading-snug">
-                كل نقلة تترك أثرًا.
-              </p>
-              <p className="text-[11px] text-[#20C5C7]">
-                اكتشف القرار الذي صنع الفارق
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#062A40] p-1">
-            <button
-              type="button"
-              onClick={() => setSidebarTab("import")}
-              className={`py-1.5 px-2 rounded-md text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
-                sidebarTab === "import"
-                  ? "bg-[#20C5C7] text-[#031B29]"
-                  : "text-[#8FB4C9] hover:text-white"
-              }`}
-            >
-              <Import className="w-3.5 h-3.5" />
-              استيراد
-            </button>
-            <button
-              type="button"
-              onClick={() => setSidebarTab("history")}
-              className={`py-1.5 px-2 rounded-md text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
-                sidebarTab === "history"
-                  ? "bg-[#20C5C7] text-[#031B29]"
-                  : "text-[#8FB4C9] hover:text-white"
-              }`}
-            >
-              <History className="w-3.5 h-3.5" />
-              السجل
-            </button>
-            <button
-              type="button"
-              onClick={() => setSidebarTab("settings")}
-              className={`py-1.5 px-2 rounded-md text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
-                sidebarTab === "settings"
-                  ? "bg-[#20C5C7] text-[#031B29]"
-                  : "text-[#8FB4C9] hover:text-white"
-              }`}
-            >
-              <Settings className="w-3.5 h-3.5" />
-              التخصيص
-            </button>
-          </div>
-
-          {sidebarTab === "import" && (
-            <ImportPanel
-              pgnInput={pgnInput}
-              onPgnInputChange={setPgnInput}
-              onLoadAndAnalyze={handleLoadAndAnalyze}
-              isAnalyzing={isAnalyzing}
-            />
-          )}
-
-          {sidebarTab === "history" && (
-            <div className="space-y-2.5">
-              <p className="text-xs text-[#8FB4C9]">
-                المراجعات المحفوظة محليًا على هذا المتصفح:
-              </p>
-              {history.length === 0 ? (
-                <div className="rounded-lg bg-[#08334C]/50 border border-white/10 p-4 text-center text-xs text-[#8FB4C9]">
-                  لا توجد مراجعات محفوظة بعد. حلّل مباراة لإضافتها تلقائيًا.
-                </div>
-              ) : (
-                <div className="space-y-2 max-h-[360px] overflow-y-auto">
-                  {history.map((item) => (
-                    <div
-                      key={item.id}
-                      className="rounded-lg bg-[#08334C]/75 border border-white/10 p-2.5 flex items-center justify-between gap-2"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setParsedGame(parsePgnGame(item.pgn));
-                          setReview(item);
-                          setPgnInput(item.pgn);
-                          setCurrentPly(0);
-                          setBranchStack([]);
-                          setRetryState(null);
-                        }}
-                        className="text-right flex-1 min-w-0"
-                      >
-                        <div className="text-xs font-semibold text-white truncate">
-                          {item.white.name} × {item.black.name}
-                        </div>
-                        <div className="text-[11px] font-mono tabular-nums text-[#20C5C7] mt-0.5">
-                          {item.white.accuracy}% — {item.black.accuracy}% ·{" "}
-                          {item.result}
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setHistory(deleteReviewFromHistory(item.id))
-                        }
-                        title="حذف من السجل"
-                        className="p-1.5 rounded hover:bg-[#EF4444]/20 text-[#8FB4C9] hover:text-[#EF4444]"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {sidebarTab === "settings" && (
-            <div className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#D3E7F2]">
-                  لون الرقعة
-                </label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(Object.keys(BOARD_THEMES) as BoardThemeKey[]).map((key) => {
-                    const t = BOARD_THEMES[key];
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => updatePrefs({ boardTheme: key })}
-                        className={`px-2.5 py-2 rounded-lg text-xs flex items-center gap-2 border transition-colors ${
-                          prefs.boardTheme === key
-                            ? "bg-[#20C5C7]/20 border-[#20C5C7] text-white font-semibold"
-                            : "bg-[#08334C]/60 border-white/10 text-[#D3E7F2]"
-                        }`}
-                      >
-                        <span
-                          className="w-3.5 h-3.5 rounded-sm shrink-0 border border-white/20"
-                          style={{
-                            background: `linear-gradient(135deg, ${t.light} 50%, ${t.dark} 50%)`,
-                          }}
-                        />
-                        <span className="truncate">{t.labelAr}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#D3E7F2]">
-                  نمط القطع
-                </label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      { key: "classic", label: "كلاسيكي" },
-                      { key: "staunton", label: "ستاونتن" },
-                      { key: "modern", label: "حديث" },
-                    ] as Array<{ key: PieceStyleKey; label: string }>
-                  ).map((st) => (
-                    <button
-                      key={st.key}
-                      type="button"
-                      onClick={() => updatePrefs({ pieceStyle: st.key })}
-                      className={`py-1.5 px-2 rounded-lg text-xs border transition-colors ${
-                        prefs.pieceStyle === st.key
-                          ? "bg-[#20C5C7] text-[#031B29] border-[#20C5C7] font-bold"
-                          : "bg-[#08334C]/60 border-white/10 text-[#D3E7F2]"
-                      }`}
-                    >
-                      {st.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#D3E7F2]">
-                  عمق التحليل (Stockfish)
-                </label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[10, 12, 14].map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => updatePrefs({ analysisDepth: d })}
-                      className={`py-1.5 px-2 rounded-lg font-mono tabular-nums text-xs border transition-colors ${
-                        prefs.analysisDepth === d
-                          ? "bg-[#20C5C7] text-[#031B29] border-[#20C5C7] font-bold"
-                          : "bg-[#08334C]/60 border-white/10 text-[#D3E7F2]"
-                      }`}
-                    >
-                      عمق {d}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2 pt-1">
-                <label className="flex items-center justify-between text-xs text-[#D3E7F2] cursor-pointer">
-                  <span>إظهار سهم أفضل نقلة</span>
-                  <input
-                    type="checkbox"
-                    checked={prefs.showBestMoveArrow}
-                    onChange={(e) =>
-                      updatePrefs({ showBestMoveArrow: e.target.checked })
-                    }
-                    className="accent-[#20C5C7] w-4 h-4"
-                  />
-                </label>
-                <label className="flex items-center justify-between text-xs text-[#D3E7F2] cursor-pointer">
-                  <span>حركات القطع المرئية</span>
-                  <input
-                    type="checkbox"
-                    checked={prefs.animationsEnabled}
-                    onChange={(e) =>
-                      updatePrefs({ animationsEnabled: e.target.checked })
-                    }
-                    className="accent-[#20C5C7] w-4 h-4"
-                  />
-                </label>
-              </div>
-            </div>
-          )}
-        </aside>
-
-        {/* Column 2: Central Board Stage */}
-        <main className="flex-1 w-full flex flex-col items-center justify-start gap-3">
-          {engineError && (
-            <div
-              role="alert"
-              className="w-full max-w-[540px] rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/50 px-3.5 py-2.5 text-xs text-[#FECACA]"
-            >
-              {engineError}
-            </div>
-          )}
-
-          {/* Top Player Bar */}
-          <div className="w-full max-w-[584px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#041E2E]/90 border border-white/10">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <PlayerCrest side={topSide} size="sm" />
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-semibold text-white truncate">
-                    {topPlayerName}
-                  </span>
-                  {topPlayerRating && (
-                    <span className="font-mono tabular-nums text-xs text-[#8FB4C9]">
-                      {topPlayerRating}
-                    </span>
-                  )}
-                </div>
-                {topCaptured.length > 0 && (
-                  <div className="flex items-center gap-0.5 mt-0.5" dir="ltr">
-                    {topCaptured.map((piece, idx) => (
-                      <div key={`${piece}-${idx}`} className="w-3.5 h-3.5">
-                        <ChessPieceSvg
-                          type={piece}
-                          color={topSide === "b" ? "w" : "b"}
-                          styleKey={prefs.pieceStyle}
-                        />
-                      </div>
-                    ))}
-                    {topAdv > 0 && (
-                      <span className="font-mono tabular-nums text-[11px] text-[#20C5C7] ml-1">
-                        +{topAdv}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-            {review ? (
+      {/* Main 2-Column Balanced Workspace */}
+      <div className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 py-3 grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(380px,0.85fr)] gap-5 items-start">
+        {/* Column 1: Board Stage */}
+        <main className="w-full flex flex-col items-center justify-start">
+          <div className="w-full max-w-[min(572px,calc(100vh-205px))] mx-auto flex flex-col gap-2">
+            {engineError && (
               <div
-                title="دقة اللعب"
-                className={`px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold shrink-0 ${
-                  topSide === "w"
-                    ? "bg-[#EFF4F8] text-[#111827]"
-                    : "bg-[#262D35] text-white border border-white/15"
-                }`}
+                role="alert"
+                className="w-full rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/50 px-3.5 py-2.5 text-xs text-[#FECACA]"
               >
-                {(topSide === "w"
-                  ? review.white.accuracy
-                  : review.black.accuracy
-                ).toFixed(1)}
-                %
+                {engineError}
               </div>
-            ) : (
-              <span className="text-xs text-[#8FB4C9] truncate max-w-[160px]">
-                {parsedGame.headers.Event || "مباراة شطرنج"}
-              </span>
             )}
-          </div>
 
-          {/* EvalBar + ChessBoard */}
-          <div className="w-full flex items-center justify-center gap-2.5 sm:gap-3">
-            <EvalBar
-              evalScore={activeEvalScore}
-              orientation={orientation}
-              isCheckmate={activeBoardStatus.isCheckmate}
-              isDraw={activeBoardStatus.isDraw}
-            />
-
-            <ChessBoard
-              fen={activeFen}
-              orientation={orientation}
-              themeKey={prefs.boardTheme}
-              pieceStyle={prefs.pieceStyle}
-              lastMove={
-                latestBranch
-                  ? { from: latestBranch.from, to: latestBranch.to }
-                  : activeStep
-                    ? { from: activeStep.from, to: activeStep.to }
-                    : null
-              }
-              moveClassification={currentAnalyzedMove?.classification ?? null}
-              bestMoveArrow={bestMoveArrow}
-              threatArrow={threatArrow}
-              animationsEnabled={prefs.animationsEnabled}
-              onMoveAttempt={handleBoardMoveAttempt}
-            />
-          </div>
-
-          {/* Bottom Player Bar */}
-          <div className="w-full max-w-[584px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#041E2E]/90 border border-white/10">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <PlayerCrest side={bottomSide} size="sm" />
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-semibold text-white truncate">
-                    {bottomPlayerName}
-                  </span>
-                  {bottomPlayerRating && (
-                    <span className="font-mono tabular-nums text-xs text-[#8FB4C9]">
-                      {bottomPlayerRating}
+            {/* Top Player Bar */}
+            <div className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <PlayerCrest side={topSide} size="sm" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-sm font-semibold text-white truncate">
+                      {topPlayerName}
                     </span>
-                  )}
-                </div>
-                {bottomCaptured.length > 0 && (
-                  <div className="flex items-center gap-0.5 mt-0.5" dir="ltr">
-                    {bottomCaptured.map((piece, idx) => (
-                      <div key={`${piece}-${idx}`} className="w-3.5 h-3.5">
-                        <ChessPieceSvg
-                          type={piece}
-                          color={bottomSide === "w" ? "b" : "w"}
-                          styleKey={prefs.pieceStyle}
-                        />
-                      </div>
-                    ))}
-                    {bottomAdv > 0 && (
-                      <span className="font-mono tabular-nums text-[11px] text-[#20C5C7] ml-1">
-                        +{bottomAdv}
+                    {topPlayerRating && (
+                      <span className="font-mono tabular-nums text-xs text-[var(--text-muted)] shrink-0">
+                        {topPlayerRating}
                       </span>
                     )}
                   </div>
-                )}
+                  {(topCaptured.length > 0 || topAdv > 0) && (
+                    <div className="flex items-center gap-0.5 mt-0.5" dir="ltr">
+                      {topCaptured.map((piece, idx) => (
+                        <div key={`${piece}-${idx}`} className="w-3.5 h-3.5">
+                          <ChessPieceSvg
+                            type={piece}
+                            color={topSide === "b" ? "w" : "b"}
+                            styleKey={prefs.pieceStyle}
+                          />
+                        </div>
+                      ))}
+                      {topAdv > 0 && (
+                        <span className="font-mono tabular-nums text-[11px] font-semibold text-[var(--accent-primary)] ml-1">
+                          +{topAdv}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="font-mono tabular-nums text-xs text-[#8FB4C9]">
-                {parsedGame.result}
-              </span>
-              {review && (
+              {review ? (
                 <div
                   title="دقة اللعب"
                   className={`px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold shrink-0 ${
-                    bottomSide === "w"
+                    topSide === "w"
                       ? "bg-[#EFF4F8] text-[#111827]"
-                      : "bg-[#262D35] text-white border border-white/15"
+                      : "bg-[#262D35] text-white border border-[var(--border-strong)]"
                   }`}
                 >
-                  {(bottomSide === "w"
+                  {(topSide === "w"
                     ? review.white.accuracy
                     : review.black.accuracy
                   ).toFixed(1)}
                   %
                 </div>
+              ) : (
+                <span className="text-xs text-[var(--text-muted)] truncate max-w-[160px] shrink-0">
+                  {parsedGame.headers.Event || "مباراة شطرنج"}
+                </span>
               )}
             </div>
-          </div>
 
-          {/* Transport + Auto-Play Bar */}
-          <div className="w-full max-w-[584px] flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#041E2E]/95 border border-white/12 p-2.5">
-            <div className="flex items-center gap-1" dir="ltr">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAutoPlaying(false);
-                  navigateToPly(0);
-                }}
-                disabled={currentPly === 0 && branchStack.length === 0}
-                title="البداية (Home)"
-                className="p-2.5 rounded-lg bg-[#08334C] hover:bg-[#0D4668] disabled:opacity-35 text-[#E6F2F8]"
-              >
-                <ChevronFirst className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAutoPlaying(false);
-                  if (branchStack.length > 0) {
-                    setBranchStack((prev) => prev.slice(0, -1));
-                  } else {
-                    navigateToPly(currentPly - 1);
-                  }
-                }}
-                disabled={currentPly === 0 && branchStack.length === 0}
-                title="النقلة السابقة (ArrowLeft)"
-                className="p-2.5 rounded-lg bg-[#08334C] hover:bg-[#0D4668] disabled:opacity-35 text-[#E6F2F8]"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
+            {/* EvalBar + ChessBoard strictly aligned edge-to-edge */}
+            <div className="w-full flex items-stretch gap-2">
+              <EvalBar
+                evalScore={activeEvalScore}
+                orientation={orientation}
+                isCheckmate={activeBoardStatus.isCheckmate}
+                isDraw={activeBoardStatus.isDraw}
+              />
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (currentPly >= parsedGame.moves.length) {
-                    navigateToPly(0);
-                    setIsAutoPlaying(true);
-                  } else {
-                    setIsAutoPlaying((prev) => !prev);
-                  }
-                }}
-                title={isAutoPlaying ? "إيقاف التشغيل التلقائي" : "تشغيل تلقائي"}
-                className={`p-2.5 rounded-lg border transition-colors ${
-                  isAutoPlaying
-                    ? "bg-[#20C5C7] text-[#031B29] border-[#20C5C7]"
-                    : "bg-[#08334C] hover:bg-[#0D4668] text-[#20C5C7] border-white/10"
-                }`}
-              >
-                {isAutoPlaying ? (
-                  <Pause className="w-4 h-4" />
-                ) : (
-                  <Play className="w-4 h-4" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAutoPlaying(false);
-                  navigateToPly(currentPly + 1);
-                }}
-                disabled={currentPly >= parsedGame.moves.length}
-                title="النقلة التالية (ArrowRight)"
-                className="p-2.5 rounded-lg bg-[#08334C] hover:bg-[#0D4668] disabled:opacity-35 text-[#E6F2F8]"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAutoPlaying(false);
-                  navigateToPly(parsedGame.moves.length);
-                }}
-                disabled={currentPly >= parsedGame.moves.length}
-                title="النهاية (End)"
-                className="p-2.5 rounded-lg bg-[#08334C] hover:bg-[#0D4668] disabled:opacity-35 text-[#E6F2F8]"
-              >
-                <ChevronLast className="w-4 h-4" />
-              </button>
-              <span className="px-2 font-mono tabular-nums text-xs text-[#8FB4C9]">
-                {currentPly}/{parsedGame.moves.length}
-              </span>
+              <ChessBoard
+                fen={activeFen}
+                orientation={orientation}
+                themeKey={prefs.boardTheme}
+                pieceStyle={prefs.pieceStyle}
+                lastMove={boardLastMove}
+                moveClassification={currentAnalyzedMove?.classification ?? null}
+                bestMoveArrow={bestMoveArrow}
+                threatArrow={threatArrow}
+                animationsEnabled={prefs.animationsEnabled}
+                onMoveAttempt={handleBoardMoveAttempt}
+              />
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  updatePrefs({ showBestMoveArrow: !prefs.showBestMoveArrow })
-                }
-                title="إظهار أو إخفاء سهم النقلة الأفضل"
-                className={`px-2.5 py-2 rounded-lg text-xs flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 ${
-                  prefs.showBestMoveArrow
-                    ? "bg-[#69923E]/25 border-[#69923E]/60 text-[#B7E48E]"
-                    : "bg-[#08334C] hover:bg-[#0D4668] text-[#8FB4C9] border-white/10"
-                }`}
-              >
-                <Navigation className="w-3.5 h-3.5" />
-                <span>سهم الأفضل</span>
-              </button>
+            {/* Bottom Player Bar */}
+            <div className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <PlayerCrest side={bottomSide} size="sm" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-sm font-semibold text-white truncate">
+                      {bottomPlayerName}
+                    </span>
+                    {bottomPlayerRating && (
+                      <span className="font-mono tabular-nums text-xs text-[var(--text-muted)] shrink-0">
+                        {bottomPlayerRating}
+                      </span>
+                    )}
+                  </div>
+                  {(bottomCaptured.length > 0 || bottomAdv > 0) && (
+                    <div className="flex items-center gap-0.5 mt-0.5" dir="ltr">
+                      {bottomCaptured.map((piece, idx) => (
+                        <div key={`${piece}-${idx}`} className="w-3.5 h-3.5">
+                          <ChessPieceSvg
+                            type={piece}
+                            color={bottomSide === "w" ? "b" : "w"}
+                            styleKey={prefs.pieceStyle}
+                          />
+                        </div>
+                      ))}
+                      {bottomAdv > 0 && (
+                        <span className="font-mono tabular-nums text-[11px] font-semibold text-[var(--accent-primary)] ml-1">
+                          +{bottomAdv}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-mono tabular-nums text-xs text-[var(--text-muted)]">
+                  {parsedGame.result}
+                </span>
+                {review && (
+                  <div
+                    title="دقة اللعب"
+                    className={`px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold shrink-0 ${
+                      bottomSide === "w"
+                        ? "bg-[#EFF4F8] text-[#111827]"
+                        : "bg-[#262D35] text-white border border-[var(--border-strong)]"
+                    }`}
+                  >
+                    {(bottomSide === "w"
+                      ? review.white.accuracy
+                      : review.black.accuracy
+                    ).toFixed(1)}
+                    %
+                  </div>
+                )}
+              </div>
+            </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  setOrientation((prev) => (prev === "w" ? "b" : "w"))
-                }
-                title="قلب الرقعة"
-                className="px-2.5 py-2 rounded-lg bg-[#08334C] hover:bg-[#0D4668] text-xs text-[#D3E7F2] flex items-center gap-1.5 border border-white/10 whitespace-nowrap shrink-0"
-              >
-                <FlipVertical2 className="w-3.5 h-3.5 text-[#20C5C7]" />
-                <span>قلب</span>
-              </button>
-
-              {!review && (
+            {/* Single Clean Control Bar */}
+            <div className="w-full flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-1.5 sm:p-2">
+              <div className="flex items-center gap-1" dir="ltr">
                 <button
                   type="button"
-                  disabled={isAnalyzing}
-                  onClick={() => handleLoadAndAnalyze(parsedGame.pgn, true)}
-                  className="px-3.5 py-2 rounded-lg bg-[#20C5C7] hover:bg-[#19AEB0] disabled:opacity-50 text-[#031B29] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  onClick={handleStepFirst}
+                  disabled={currentPly === 0 && branchStack.length === 0}
+                  title="البداية (Home)"
+                  className="p-1.5 sm:p-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-35 text-[var(--text-primary)]"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>{isAnalyzing ? "جارٍ التحليل..." : "حلّل المباراة"}</span>
+                  <ChevronFirst className="w-4 h-4" />
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={handleStepPrev}
+                  disabled={currentPly === 0 && branchStack.length === 0}
+                  title="النقلة السابقة (ArrowLeft)"
+                  className="p-1.5 sm:p-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-35 text-[var(--text-primary)]"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleToggleAutoPlay}
+                  title={isAutoPlaying ? "إيقاف التشغيل التلقائي" : "تشغيل تلقائي"}
+                  className={`p-1.5 sm:p-2 rounded-lg border ${
+                    isAutoPlaying
+                      ? "bg-[var(--accent-primary)] text-[#071312] border-[var(--accent-primary)]"
+                      : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--accent-primary)] border-[var(--border-subtle)]"
+                  }`}
+                >
+                  {isAutoPlaying ? (
+                    <Pause className="w-4 h-4" />
+                  ) : (
+                    <Play className="w-4 h-4" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleStepNext}
+                  disabled={currentPly >= parsedGame.moves.length}
+                  title="النقلة التالية (ArrowRight)"
+                  className="p-1.5 sm:p-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-35 text-[var(--text-primary)]"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStepLast}
+                  disabled={currentPly >= parsedGame.moves.length}
+                  title="النهاية (End)"
+                  className="p-1.5 sm:p-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-35 text-[var(--text-primary)]"
+                >
+                  <ChevronLast className="w-4 h-4" />
+                </button>
+                <span className="px-1.5 font-mono tabular-nums text-[11px] sm:text-xs text-[var(--text-muted)]">
+                  {currentPly}/{parsedGame.moves.length}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleToggleOrientation}
+                  title="قلب الرقعة"
+                  className="px-2 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-xs text-[var(--text-secondary)] flex items-center gap-1 border border-[var(--border-subtle)] whitespace-nowrap shrink-0"
+                >
+                  <FlipVertical2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <span>قلب</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    updatePrefs({ showBestMoveArrow: !prefs.showBestMoveArrow })
+                  }
+                  title="إظهار أو إخفاء سهم النقلة الأفضل"
+                  className={`px-2 py-1.5 rounded-lg text-xs flex items-center gap-1 border whitespace-nowrap shrink-0 ${
+                    prefs.showBestMoveArrow
+                      ? "bg-teal-500/15 border-teal-500/45 text-teal-300"
+                      : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-muted)] border-[var(--border-subtle)]"
+                  }`}
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                  <span>سهم الأفضل</span>
+                </button>
+
+                {!review && (
+                  <button
+                    type="button"
+                    disabled={isAnalyzing}
+                    onClick={() => handleLoadAndAnalyze(parsedGame.pgn, true)}
+                    className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-50 text-[#071312] text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{isAnalyzing ? "جارٍ التحليل..." : "حلّل المباراة"}</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </main>
 
-        {/* Column 3: Analytical Review Panel */}
+        {/* Column 2: Analytical Review Panel (Full Height Matching Board) */}
         <ReviewPanel
           moves={parsedGame.moves}
           review={review}
@@ -1297,32 +1143,242 @@ export default function Home() {
           headers={parsedGame.headers}
           result={parsedGame.result}
           detectedOpening={detectedOpening}
-          onSelectPly={(ply) => {
-            setIsAutoPlaying(false);
-            navigateToPly(ply);
-          }}
+          onSelectPly={handleSelectPlyFromPanel}
           onCancelAnalysis={handleCancelAnalysis}
           onApplyBestMove={handleApplyBestMove}
           onApplyAlternative={handleApplyAlternative}
           onShowFollowUp={handleShowFollowUp}
           onStartRetry={handleStartRetry}
-          onCancelRetry={() => {
-            if (retryState) {
-              navigateToPly(retryState.targetPly);
-            } else {
-              setRetryState(null);
-            }
-          }}
+          onCancelRetry={handleCancelRetry}
           onShareReview={handleShareReview}
           onExportAnnotatedPgn={handleExportAnnotatedPgn}
           onCopyFen={handleCopyFen}
-          onUndoBranch={() => setBranchStack((prev) => prev.slice(0, -1))}
-          onExitBranch={() => {
-            clearFollowUpTimers();
-            setBranchStack([]);
-          }}
+          onUndoBranch={handleUndoBranch}
+          onExitBranch={handleExitBranch}
         />
       </div>
+
+      {/* Modal Overlay for Import / History / Settings */}
+      {activeModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setActiveModal(null)}
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-xl bg-[var(--surface-1)] border border-[var(--border-strong)] p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                {activeModal === "import" && (
+                  <>
+                    <Import className="w-4 h-4 text-[var(--accent-primary)]" />
+                    <span>استيراد مباراة جديدة</span>
+                  </>
+                )}
+                {activeModal === "history" && (
+                  <>
+                    <History className="w-4 h-4 text-[var(--accent-primary)]" />
+                    <span>سجل المراجعات المحفوظة</span>
+                  </>
+                )}
+                {activeModal === "settings" && (
+                  <>
+                    <Settings className="w-4 h-4 text-[var(--accent-primary)]" />
+                    <span>تخصيص الرقعة والمحرك</span>
+                  </>
+                )}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                aria-label="إغلاق"
+                className="p-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-muted)] hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {activeModal === "import" && (
+              <ImportPanel
+                pgnInput={pgnInput}
+                onPgnInputChange={setPgnInput}
+                onLoadAndAnalyze={handleLoadAndAnalyze}
+                isAnalyzing={isAnalyzing}
+              />
+            )}
+
+            {activeModal === "history" && (
+              <div className="space-y-2.5">
+                <p className="text-xs text-[var(--text-muted)]">
+                  المراجعات المحفوظة محليًا على هذا المتصفح:
+                </p>
+                {history.length === 0 ? (
+                  <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-muted)]">
+                    لا توجد مراجعات محفوظة بعد. حلّل مباراة لإضافتها تلقائيًا.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[380px] overflow-y-auto">
+                    {history.map((item) => (
+                      <div
+                        key={item.id}
+                        className="rounded-lg bg-[var(--surface-2)]/75 border border-[var(--border-subtle)] p-2.5 flex items-center justify-between gap-2"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setParsedGame(parsePgnGame(item.pgn));
+                            setReview(item);
+                            setPgnInput(item.pgn);
+                            setCurrentPly(0);
+                            setBranchStack([]);
+                            setRetryState(null);
+                            setActiveModal(null);
+                          }}
+                          className="text-right flex-1 min-w-0"
+                        >
+                          <div className="text-xs font-semibold text-white truncate">
+                            {item.white.name} × {item.black.name}
+                          </div>
+                          <div className="text-[11px] font-mono tabular-nums text-[var(--accent-primary)] mt-0.5">
+                            {item.white.accuracy}% — {item.black.accuracy}% ·{" "}
+                            {item.result}
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setHistory(deleteReviewFromHistory(item.id))
+                          }
+                          title="حذف من السجل"
+                          className="p-1.5 rounded hover:bg-[#EF4444]/20 text-[var(--text-muted)] hover:text-[#EF4444]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeModal === "settings" && (
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                    لون الرقعة
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(Object.keys(BOARD_THEMES) as BoardThemeKey[]).map(
+                      (key) => {
+                        const t = BOARD_THEMES[key];
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => updatePrefs({ boardTheme: key })}
+                            className={`px-2.5 py-2 rounded-lg text-xs flex items-center gap-2 border ${
+                              prefs.boardTheme === key
+                                ? "bg-teal-500/20 border-[var(--accent-primary)] text-white font-semibold"
+                                : "bg-[var(--surface-2)]/60 border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                            }`}
+                          >
+                            <span
+                              className="w-3.5 h-3.5 rounded-sm shrink-0 border border-white/20"
+                              style={{
+                                background: `linear-gradient(135deg, ${t.light} 50%, ${t.dark} 50%)`,
+                              }}
+                            />
+                            <span className="truncate">{t.labelAr}</span>
+                          </button>
+                        );
+                      }
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                    نمط القطع
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { key: "classic", label: "كلاسيكي" },
+                        { key: "staunton", label: "ستاونتن" },
+                        { key: "modern", label: "حديث" },
+                      ] as Array<{ key: PieceStyleKey; label: string }>
+                    ).map((st) => (
+                      <button
+                        key={st.key}
+                        type="button"
+                        onClick={() => updatePrefs({ pieceStyle: st.key })}
+                        className={`py-1.5 px-2 rounded-lg text-xs border ${
+                          prefs.pieceStyle === st.key
+                            ? "bg-[var(--accent-primary)] text-[#071312] border-[var(--accent-primary)] font-bold"
+                            : "bg-[var(--surface-2)]/60 border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                    عمق التحليل (Stockfish)
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[10, 12, 14].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => updatePrefs({ analysisDepth: d })}
+                        className={`py-1.5 px-2 rounded-lg font-mono tabular-nums text-xs border ${
+                          prefs.analysisDepth === d
+                            ? "bg-[var(--accent-primary)] text-[#071312] border-[var(--accent-primary)] font-bold"
+                            : "bg-[var(--surface-2)]/60 border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        عمق {d}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer">
+                    <span>إظهار سهم أفضل نقلة</span>
+                    <input
+                      type="checkbox"
+                      checked={prefs.showBestMoveArrow}
+                      onChange={(e) =>
+                        updatePrefs({ showBestMoveArrow: e.target.checked })
+                      }
+                      className="accent-[#14B8A6] w-4 h-4"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer">
+                    <span>حركات القطع المرئية</span>
+                    <input
+                      type="checkbox"
+                      checked={prefs.animationsEnabled}
+                      onChange={(e) =>
+                        updatePrefs({ animationsEnabled: e.target.checked })
+                      }
+                      className="accent-[#14B8A6] w-4 h-4"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

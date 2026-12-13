@@ -76,8 +76,8 @@ export function MoveBadgeIcon({
 
   const ringClass =
     variant === "board"
-      ? "ring-[2px] ring-[#041E2E] shadow-[0_3px_8px_rgba(0,0,0,0.65)]"
-      : "ring-1 ring-white/15";
+      ? "ring-[2px] ring-[#121417] shadow-[0_3px_8px_rgba(0,0,0,0.65)]"
+      : "ring-1 ring-white/10";
 
   if (imgSpec && !imgFailed) {
     return (
