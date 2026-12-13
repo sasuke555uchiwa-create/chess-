@@ -154,24 +154,92 @@ function uciLineToSan(fen: string, uciMoves: string[]): string[] {
   }
 }
 
-function classifyMove(params: {
+export interface ClassifyMoveParams {
   ply: number;
   inOpeningBook: boolean;
   playedUci: string;
   bestMoveUci: string | null;
   winBefore: number;
   winAfter: number;
-  cpFromPlayerBefore: number;
   cpLoss: number;
   evalAfter: EvalScore;
   color: "w" | "b";
   missedForcedMate: boolean;
   opponentJustBlundered: boolean;
   isCheckmate: boolean;
-  isOnlyGoodMove: boolean;
-  secondBestWinDrop: number;
+  secondLine?: { evalScore: EvalScore } | null;
   isSacrifice: boolean;
-}): MoveClassification {
+}
+
+export function detectPieceSacrifice(params: {
+  fenBefore: string;
+  fenAfter: string;
+  from: string;
+  to: string;
+  color: "w" | "b";
+  prevMove?: { to: string; wasCapture: boolean } | null;
+}): boolean {
+  const { fenBefore, fenAfter, from, to, color, prevMove } = params;
+  const boardBefore = new Chess(fenBefore);
+  const boardAfter = new Chess(fenAfter);
+  const movedPiece = boardBefore.get(from as Square);
+  if (!movedPiece || PIECE_VALUES[movedPiece.type] < 3) return false;
+
+  // Exclude forced single-legal-move positions
+  const legalMovesCount = boardBefore.moves().length;
+  if (legalMovesCount <= 1) return false;
+
+  const targetPiece = boardBefore.get(to as Square);
+  const movedVal = PIECE_VALUES[movedPiece.type];
+  const targetVal = targetPiece ? PIECE_VALUES[targetPiece.type] : 0;
+
+  // Must leave higher-value material exposed than captured
+  if (targetPiece && movedVal <= targetVal) return false;
+
+  // Exclude trivial/forced recaptures on the square just captured on
+  if (
+    prevMove &&
+    prevMove.wasCapture &&
+    prevMove.to === to &&
+    targetPiece &&
+    movedVal - targetVal <= 2 &&
+    legalMovesCount <= 3
+  ) {
+    return false;
+  }
+
+  const enemyColor: "w" | "b" = color === "w" ? "b" : "w";
+  const enemyAttackerSquares = boardAfter.attackers(to as Square, enemyColor);
+  if (enemyAttackerSquares.length === 0) return false;
+
+  const friendlyDefendersAfter = boardAfter.attackers(
+    to as Square,
+    color
+  ).length;
+
+  // Completely undefended piece can be taken by any enemy attacker (including King)
+  if (friendlyDefendersAfter === 0) {
+    return true;
+  }
+
+  // Defended piece cannot be captured by the enemy King; inspect non-king attackers
+  const nonKingAttackerVals: number[] = [];
+  for (const sq of enemyAttackerSquares) {
+    const p = boardAfter.get(sq);
+    if (p && p.type !== "k") {
+      nonKingAttackerVals.push(PIECE_VALUES[p.type]);
+    }
+  }
+  if (nonKingAttackerVals.length === 0) return false;
+
+  const minEnemyAttackerVal = Math.min(...nonKingAttackerVals);
+  return (
+    minEnemyAttackerVal < movedVal ||
+    nonKingAttackerVals.length > friendlyDefendersAfter
+  );
+}
+
+export function classifyMove(params: ClassifyMoveParams): MoveClassification {
   const {
     ply,
     inOpeningBook,
@@ -179,15 +247,13 @@ function classifyMove(params: {
     bestMoveUci,
     winBefore,
     winAfter,
-    cpFromPlayerBefore,
     cpLoss,
     evalAfter,
     color,
     missedForcedMate,
     opponentJustBlundered,
     isCheckmate,
-    isOnlyGoodMove,
-    secondBestWinDrop,
+    secondLine,
     isSacrifice,
   } = params;
 
@@ -211,54 +277,82 @@ function classifyMove(params: {
     return "blunder";
   }
 
-  // Stricter Brilliant (!!): genuine sacrifice, not already winning > +3.0,
-  // and second-best engine line drops win probability by at least 8%
+  // Normalize second-best MultiPV line to the moving player's perspective
+  const secondWhiteWin = secondLine
+    ? evalToWinProbability(secondLine.evalScore)
+    : null;
+  const secondWinBefore =
+    secondWhiteWin === null
+      ? null
+      : color === "w"
+        ? secondWhiteWin
+        : 100 - secondWhiteWin;
+  const secondCpBefore = secondLine
+    ? color === "w"
+      ? secondLine.evalScore.cp
+      : -secondLine.evalScore.cp
+    : null;
+  const secondIsForcedMate = Boolean(
+    secondLine &&
+      secondLine.evalScore.mate !== null &&
+      ((color === "w" && secondLine.evalScore.mate > 0) ||
+        (color === "b" && secondLine.evalScore.mate < 0))
+  );
+  const playerMateAfter =
+    evalAfter.mate !== null &&
+    ((color === "w" && evalAfter.mate > 0) ||
+      (color === "b" && evalAfter.mate < 0));
+
+  // Brilliant (!!): best or excellent sacrifice, sound after (winAfter >= 45),
+  // and not already completely winning via the 2nd-best alternative
+  const noWinningAlternative =
+    !secondLine ||
+    (secondWinBefore !== null && secondWinBefore < 88) ||
+    (secondCpBefore !== null && secondCpBefore < 450);
+  const mateWithoutMateAlternative = playerMateAfter && !secondIsForcedMate;
+
   const qualifiesBrilliant =
+    (isEngineTop || winDrop <= 2.0) &&
     isSacrifice &&
-    cpFromPlayerBefore <= 300 &&
-    secondBestWinDrop >= 8 &&
-    winAfter >= 44;
+    winAfter >= 45 &&
+    (noWinningAlternative || mateWithoutMateAlternative);
 
-  if (isEngineTop) {
-    if (qualifiesBrilliant) {
-      return "brilliant";
-    }
-    if (isOnlyGoodMove && winBefore >= 24 && winAfter >= 44) {
-      return "great";
-    }
-    return "best";
-  }
-
-  if (qualifiesBrilliant && cpLoss <= 16 && winDrop <= 2.0) {
+  if (qualifiesBrilliant) {
     return "brilliant";
   }
 
+  // Great (!): only good move (gap >= 12%) or flipped losing/equal evaluation
+  const isOnlyGoodMove =
+    secondWinBefore !== null && winBefore - secondWinBefore >= 12;
+  const flippedLosingToEqual = winBefore < 40 && winAfter >= 46;
+  const flippedEqualToWinning = winBefore <= 58 && winAfter >= 72;
+
   if (
-    isOnlyGoodMove &&
-    cpLoss <= 12 &&
     winDrop <= 1.5 &&
-    winBefore >= 24 &&
-    winAfter >= 44
+    ((isOnlyGoodMove && winAfter >= 25) ||
+      flippedLosingToEqual ||
+      flippedEqualToWinning)
   ) {
     return "great";
   }
 
-  if (cpLoss <= 8 && winDrop <= 1.2) return "best";
-  if (cpLoss <= 25 && winDrop <= 3.2) return "excellent";
-  if (cpLoss <= 60 && winDrop <= 7.0) return "good";
+  // Chess.com Expected Points V2 thresholds
+  if (isEngineTop || (cpLoss <= 5 && winDrop <= 0.5)) return "best";
+  if (winDrop <= 2.0) return "excellent";
+  if (winDrop <= 5.0) return "good";
 
   // Missed Win ("أضاعت فرصة"): failed to convert forced mate, decisive winning advantage,
   // or failed to punish opponent's immediate blunder/mistake while remaining at least equal
   if (
-    (missedForcedMate && winAfter >= 46) ||
-    (winBefore >= 72 && winDrop >= 12 && winAfter >= 46) ||
-    (opponentJustBlundered && winBefore >= 60 && winDrop >= 11 && winAfter >= 45)
+    (missedForcedMate && winAfter >= 44) ||
+    (winBefore >= 68 && winDrop >= 12 && winAfter >= 44) ||
+    (opponentJustBlundered && winBefore >= 60 && winDrop >= 11 && winAfter >= 44)
   ) {
     return "miss";
   }
 
-  if (cpLoss <= 120 && winDrop <= 13.0) return "inaccuracy";
-  if (cpLoss <= 240 && winDrop <= 23.0) return "mistake";
+  if (winDrop <= 10.0) return "inaccuracy";
+  if (winDrop <= 20.0) return "mistake";
   return "blunder";
 }
 
@@ -1011,39 +1105,21 @@ export async function analyzeGameWithStockfish(
       const isCheckmate = boardAfter.isCheckmate();
       const isCheck = boardAfter.isCheck();
 
-      const secondLine = beforeRes.lines[1];
-      const secondBestWinDrop = secondLine
-        ? Math.max(
-            0,
-            Math.abs(
-              evalToWinProbability(beforeRes.evalScore) -
-                evalToWinProbability(secondLine.evalScore)
-            )
-          )
-        : 0;
-      const isOnlyGoodMove = secondBestWinDrop >= 12;
-
-      const boardBefore = new Chess(step.fenBefore);
-      const targetPiece = boardBefore.get(step.to as Square);
-      const movedPiece = boardBefore.get(step.from as Square);
-      const enemyColor: "w" | "b" = step.color === "w" ? "b" : "w";
-      const enemyAttackersAfter = boardAfter.attackers(
-        step.to as Square,
-        enemyColor
-      ).length;
-      const friendlyDefendersAfter = boardAfter.attackers(
-        step.to as Square,
-        step.color
-      ).length;
-      const isSacrifice = Boolean(
-        movedPiece &&
-          PIECE_VALUES[movedPiece.type] >= 3 &&
-          enemyAttackersAfter > 0 &&
-          (!targetPiece ||
-            PIECE_VALUES[movedPiece.type] > PIECE_VALUES[targetPiece.type]) &&
-          (friendlyDefendersAfter < enemyAttackersAfter ||
-            PIECE_VALUES[movedPiece.type] >= 5)
-      );
+      const secondLine = beforeRes.lines[1] ?? null;
+      const prevStep = idx > 0 ? parsed.moves[idx - 1] : null;
+      const isSacrifice = detectPieceSacrifice({
+        fenBefore: step.fenBefore,
+        fenAfter: step.fenAfter,
+        from: step.from,
+        to: step.to,
+        color: step.color,
+        prevMove: prevStep
+          ? {
+              to: prevStep.to,
+              wasCapture: prevStep.san.includes("x"),
+            }
+          : null,
+      });
 
       const inOpeningBook = Boolean(opening && step.ply <= opening.matchedPlies);
       const missedForcedMate =
@@ -1062,15 +1138,13 @@ export async function analyzeGameWithStockfish(
         bestMoveUci: beforeRes.bestMoveUci,
         winBefore: playerWinBefore,
         winAfter: playerWinAfter,
-        cpFromPlayerBefore,
         cpLoss,
         evalAfter,
         color: step.color,
         missedForcedMate,
         opponentJustBlundered,
         isCheckmate,
-        isOnlyGoodMove,
-        secondBestWinDrop,
+        secondLine,
         isSacrifice,
       });
 

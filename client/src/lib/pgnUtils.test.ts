@@ -153,5 +153,137 @@ describe("pgnUtils", () => {
     expect(highElo).toBeLessThanOrEqual(2950);
     expect(lowElo).toBeGreaterThanOrEqual(400);
   });
+
+  it("classifies Morphy's 16. Qb8+ forced-mate Queen sacrifice as brilliant when secondBest is non-mating", async () => {
+    const { classifyMove, detectPieceSacrifice } = await import(
+      "./chessEngine"
+    );
+
+    const parsed = parsePgnGame(SAMPLE_TRAINING_PGN);
+    const qb8Step = parsed.moves.find((m) => m.san === "Qb8+");
+    const prevStep = parsed.moves.find((m) => m.ply === (qb8Step?.ply ?? 0) - 1);
+    expect(qb8Step).toBeDefined();
+
+    const isSacrifice = detectPieceSacrifice({
+      fenBefore: qb8Step!.fenBefore,
+      fenAfter: qb8Step!.fenAfter,
+      from: qb8Step!.from,
+      to: qb8Step!.to,
+      color: qb8Step!.color,
+      prevMove: prevStep
+        ? { to: prevStep.to, wasCapture: prevStep.san.includes("x") }
+        : null,
+    });
+    expect(isSacrifice).toBe(true);
+
+    // 1) Even when 2nd-best move is non-mating (+1.8 or +5.5), 16. Qb8+ achieves +M1 so it is Brilliant (!!)
+    const clsModerateAlt = classifyMove({
+      ply: qb8Step!.ply,
+      inOpeningBook: false,
+      playedUci: qb8Step!.uci,
+      bestMoveUci: qb8Step!.uci,
+      winBefore: 100,
+      winAfter: 100,
+      cpLoss: 0,
+      evalAfter: { cp: 10000, mate: 1 },
+      color: "w",
+      missedForcedMate: false,
+      opponentJustBlundered: false,
+      isCheckmate: false,
+      secondLine: { evalScore: { cp: 180, mate: null } },
+      isSacrifice,
+    });
+    expect(clsModerateAlt).toBe("brilliant");
+
+    const clsWinningNonMateAlt = classifyMove({
+      ply: qb8Step!.ply,
+      inOpeningBook: false,
+      playedUci: qb8Step!.uci,
+      bestMoveUci: qb8Step!.uci,
+      winBefore: 100,
+      winAfter: 100,
+      cpLoss: 0,
+      evalAfter: { cp: 10000, mate: 1 },
+      color: "w",
+      missedForcedMate: false,
+      opponentJustBlundered: false,
+      isCheckmate: false,
+      secondLine: { evalScore: { cp: 550, mate: null } },
+      isSacrifice,
+    });
+    expect(clsWinningNonMateAlt).toBe("brilliant");
+
+    // 2) If second-best move ALSO has a forced mate, the sacrifice is just 'best'
+    const clsSecondAlsoMate = classifyMove({
+      ply: qb8Step!.ply,
+      inOpeningBook: false,
+      playedUci: qb8Step!.uci,
+      bestMoveUci: qb8Step!.uci,
+      winBefore: 100,
+      winAfter: 100,
+      cpLoss: 0,
+      evalAfter: { cp: 10000, mate: 1 },
+      color: "w",
+      missedForcedMate: false,
+      opponentJustBlundered: false,
+      isCheckmate: false,
+      secondLine: { evalScore: { cp: 10000, mate: 3 } },
+      isSacrifice,
+    });
+    expect(clsSecondAlsoMate).toBe("best");
+  });
+
+  it("follows Chess.com Expected Points V2 thresholds for excellent, good, great, miss, inaccuracy, mistake, and blunder", async () => {
+    const { classifyMove } = await import("./chessEngine");
+
+    const base = {
+      ply: 20,
+      inOpeningBook: false,
+      playedUci: "e2e4",
+      bestMoveUci: "d2d4",
+      cpLoss: 15,
+      evalAfter: { cp: 40, mate: null },
+      color: "w" as const,
+      missedForcedMate: false,
+      opponentJustBlundered: false,
+      isCheckmate: false,
+      secondLine: { evalScore: { cp: 10, mate: null } },
+      isSacrifice: false,
+    };
+
+    expect(
+      classifyMove({ ...base, winBefore: 55, winAfter: 53.5 })
+    ).toBe("excellent");
+    expect(
+      classifyMove({ ...base, winBefore: 55, winAfter: 51.0 })
+    ).toBe("good");
+    expect(
+      classifyMove({ ...base, winBefore: 55, winAfter: 46.5 })
+    ).toBe("inaccuracy");
+    expect(
+      classifyMove({ ...base, winBefore: 55, winAfter: 40.0 })
+    ).toBe("mistake");
+    expect(
+      classifyMove({ ...base, winBefore: 55, winAfter: 30.0 })
+    ).toBe("blunder");
+
+    // Miss: winning >= 68%, drops >= 12%, still >= 44%
+    expect(
+      classifyMove({ ...base, winBefore: 75, winAfter: 55 })
+    ).toBe("miss");
+
+    // Great: only good move (gap >= 12%) with winDrop <= 1.5
+    expect(
+      classifyMove({
+        ...base,
+        playedUci: "d2d4",
+        cpLoss: 0,
+        winBefore: 65,
+        winAfter: 65,
+        secondLine: { evalScore: { cp: 0, mate: null } }, // 50% vs 65% => 15% gap
+      })
+    ).toBe("great");
+  });
 });
+
 
