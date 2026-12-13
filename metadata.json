@@ -1,0 +1,5 @@
+{
+  "name": "مِرقاب الشطرنج — محلل Stockfish",
+  "description": "استوديو مراجعة وتحليل مباريات الشطرنج باللغة العربية مع محرك Stockfish 18 واستيراد Lichess وChess.com.",
+  "requestFramePermissions": []
+}

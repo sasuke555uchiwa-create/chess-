@@ -1,0 +1,140 @@
+import { Chess, DEFAULT_POSITION } from "chess.js";
+import {
+  CLASSIFICATION_META,
+  type AnalyzedMove,
+  type GameReviewResult,
+} from "@shared/chess";
+
+export const SAMPLE_TRAINING_PGN = `[Event "مباراة دار الأوبرا التاريخية"]
+[Site "باريس"]
+[Date "1858.11.02"]
+[White "بول مورفي"]
+[Black "الدوق كارل والكونت إيسوار"]
+[Result "1-0"]
+
+1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`;
+
+export const SAMPLE_FEN_PGN = `[Event "موقف تكتيكي من FEN"]
+[Site "استوديو مِرقاب"]
+[White "الأبيض"]
+[Black "الأسود"]
+[FEN "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"]
+[SetUp "1"]
+[Result "1-0"]
+
+4. Qxf7# 1-0`;
+
+export interface ParsedMoveStep {
+  ply: number;
+  moveNumber: number;
+  color: "w" | "b";
+  san: string;
+  uci: string;
+  from: string;
+  to: string;
+  fenBefore: string;
+  fenAfter: string;
+}
+
+export interface ParsedGame {
+  pgn: string;
+  initialFen: string;
+  headers: Record<string, string>;
+  result: string;
+  moves: ParsedMoveStep[];
+}
+
+export function parsePgnGame(rawPgn: string): ParsedGame {
+  const cleaned = rawPgn.trim();
+  if (!cleaned) {
+    throw new Error("حقل PGN فارغ. الرجاء لصق نص المباراة أو استيراد رابط.");
+  }
+
+  const chess = new Chess();
+  try {
+    chess.loadPgn(cleaned);
+  } catch {
+    throw new Error(
+      "تعذّر قراءة نص PGN. تأكد من صحة تدوين النقلات أو صيغة FEN المرفقة."
+    );
+  }
+
+  const headers = chess.getHeaders();
+  const initialFen = headers.FEN ? headers.FEN : DEFAULT_POSITION;
+  const history = chess.history({ verbose: true });
+
+  if (history.length === 0) {
+    throw new Error("المباراة لا تحتوي على أي نقلات صالحة للتحليل.");
+  }
+
+  const startTurnOffset = initialFen.split(" ")[1] === "b" ? 1 : 0;
+  const baseMoveNumber = Number(initialFen.split(" ")[5]) || 1;
+
+  const moves: ParsedMoveStep[] = history.map((m, idx) => {
+    const ply = idx + 1;
+    const totalHalfMoves = (baseMoveNumber - 1) * 2 + startTurnOffset + idx;
+    const moveNumber = Math.floor(totalHalfMoves / 2) + 1;
+
+    return {
+      ply,
+      moveNumber,
+      color: m.color,
+      san: m.san,
+      uci: m.lan,
+      from: m.from,
+      to: m.to,
+      fenBefore: m.before,
+      fenAfter: m.after,
+    };
+  });
+
+  const result =
+    headers.Result && headers.Result !== "*"
+      ? headers.Result
+      : chess.isCheckmate()
+        ? chess.turn() === "w"
+          ? "0-1"
+          : "1-0"
+        : chess.isDraw()
+          ? "1/2-1/2"
+          : "*";
+
+  return {
+    pgn: cleaned,
+    initialFen,
+    headers,
+    result,
+    moves,
+  };
+}
+
+export function exportAnnotatedPgn(review: GameReviewResult): string {
+  const chess = new Chess(review.initialFen);
+  for (const [k, v] of Object.entries(review.headers)) {
+    if (v) chess.setHeader(k, v);
+  }
+  chess.setHeader("Annotator", "مِرقاب الشطرنج (Stockfish 18)");
+
+  for (const move of review.moves) {
+    const played = chess.move(move.san);
+    if (!played) break;
+    const meta = CLASSIFICATION_META[move.classification];
+    const evalStr =
+      move.evalAfter.mate !== null
+        ? `#${move.evalAfter.mate}`
+        : `${move.evalAfter.cp >= 0 ? "+" : ""}${(move.evalAfter.cp / 100).toFixed(2)}`;
+    const bestPart =
+      move.bestMoveSan &&
+      move.bestMoveSan !== move.san &&
+      (move.classification === "inaccuracy" ||
+        move.classification === "mistake" ||
+        move.classification === "miss" ||
+        move.classification === "blunder")
+        ? ` | الأفضل: ${move.bestMoveSan}`
+        : "";
+
+    chess.setComment(`مِرقاب: [${meta.labelAr}] (${evalStr})${bestPart}`);
+  }
+
+  return chess.pgn({ maxWidth: 80, newline: "\n" });
+}

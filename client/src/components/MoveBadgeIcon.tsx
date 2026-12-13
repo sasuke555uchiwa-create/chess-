@@ -1,0 +1,108 @@
+import React, { useState } from "react";
+import {
+  CLASSIFICATION_META,
+  type MoveClassification,
+} from "@shared/chess";
+
+interface MoveBadgeIconProps {
+  classification: MoveClassification;
+  size?: "xs" | "sm" | "md" | "lg";
+  variant?: "board" | "inline";
+  className?: string;
+}
+
+const SIZE_MAP: Record<NonNullable<MoveBadgeIconProps["size"]>, string> = {
+  xs: "w-4 h-4",
+  sm: "w-5 h-5",
+  md: "w-7 h-7",
+  lg: "w-9 h-9",
+};
+
+const GENERATED_BADGE_IMAGES: Record<
+  MoveClassification,
+  { src: string; scaleClass: string }
+> = {
+  brilliant: {
+    src: "/assets/badge_brilliant_1797162688062.jpg",
+    scaleClass: "scale-[1.12]",
+  },
+  great: {
+    src: "/assets/badge_great_1797162687534.jpg",
+    scaleClass: "scale-[1.26]",
+  },
+  best: {
+    src: "/assets/badge_best_1797162686910.jpg",
+    scaleClass: "scale-[1.16]",
+  },
+  excellent: {
+    src: "/assets/badge_excellent_1797163968316.jpg",
+    scaleClass: "scale-[1.24]",
+  },
+  good: {
+    src: "/assets/badge_good_1797163968503.jpg",
+    scaleClass: "scale-[1.18]",
+  },
+  book: {
+    src: "/assets/badge_book_1797163968062.jpg",
+    scaleClass: "scale-[1.18]",
+  },
+  inaccuracy: {
+    src: "/assets/badge_inaccuracy_1797162689504.jpg",
+    scaleClass: "scale-[1.12]",
+  },
+  mistake: {
+    src: "/assets/badge_mistake_1797162688150.jpg",
+    scaleClass: "scale-[1.24]",
+  },
+  miss: {
+    src: "/assets/badge_miss_1797163968003.jpg",
+    scaleClass: "scale-[1.24]",
+  },
+  blunder: {
+    src: "/assets/badge_blunder_1797162687779.jpg",
+    scaleClass: "scale-[1.14]",
+  },
+};
+
+export function MoveBadgeIcon({
+  classification,
+  size = "sm",
+  variant = "inline",
+  className = "",
+}: MoveBadgeIconProps) {
+  const meta = CLASSIFICATION_META[classification];
+  const imgSpec = GENERATED_BADGE_IMAGES[classification];
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const ringClass =
+    variant === "board"
+      ? "ring-[2px] ring-[#041E2E] shadow-[0_3px_8px_rgba(0,0,0,0.65)]"
+      : "ring-1 ring-white/15";
+
+  if (imgSpec && !imgFailed) {
+    return (
+      <span
+        title={meta.labelAr}
+        className={`inline-flex items-center justify-center shrink-0 rounded-full overflow-hidden select-none ${SIZE_MAP[size]} ${ringClass} ${className}`}
+      >
+        <img
+          src={imgSpec.src}
+          alt={meta.labelAr}
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
+          className={`w-full h-full object-cover ${imgSpec.scaleClass}`}
+        />
+      </span>
+    );
+  }
+
+  return (
+    <span
+      title={meta.labelAr}
+      className={`inline-flex items-center justify-center shrink-0 rounded-full font-mono text-[10px] font-bold text-[#031B29] select-none ${SIZE_MAP[size]} ${ringClass} ${className}`}
+      style={{ backgroundColor: meta.color }}
+    >
+      {meta.symbol}
+    </span>
+  );
+}

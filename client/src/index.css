@@ -1,0 +1,98 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, monospace;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+:root,
+.dark {
+  --background: #062a40;
+  --foreground: #e6f2f8;
+  --card: #08334c;
+  --card-foreground: #e6f2f8;
+  --popover: #072d44;
+  --popover-foreground: #e6f2f8;
+  --primary: #20c5c7;
+  --primary-foreground: #031b29;
+  --secondary: #0c3d59;
+  --secondary-foreground: #d3e7f2;
+  --muted: #0b3954;
+  --muted-foreground: #8fb4c9;
+  --accent: #104969;
+  --accent-foreground: #e6f2f8;
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+  --border: rgba(143, 180, 201, 0.16);
+  --input: rgba(143, 180, 201, 0.2);
+  --ring: #20c5c7;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html,
+  body {
+    font-family: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+    background-color: #062a40;
+    color: #e6f2f8;
+  }
+
+  .font-mono {
+    font-family: "DM Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select:not(:disabled),
+  a[href] {
+    cursor: pointer;
+  }
+}
+
+/* Custom sleek scrollbar for dark ops-room panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(4, 30, 46, 0.6);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(32, 197, 199, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(32, 197, 199, 0.5);
+}
