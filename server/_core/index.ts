@@ -3,8 +3,22 @@ import fs from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { Chess } from "chess.js";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { nanoid } from "nanoid";
-import type { GameReviewResult } from "../../shared/chess";
+import {
+  CLASSIFICATION_META,
+  type CoachExplainResponse,
+  type EvalScore,
+  type ExplorerMove,
+  type ExplorerResponse,
+  type GameReviewResult,
+  type MoveClassification,
+  type TablebaseMove,
+  type TablebaseResponse,
+  type TacticalMotifSummary,
+} from "../../shared/chess";
+import { extractTacticalMotifs } from "../../shared/tacticalMotifs";
 import {
   fetchChessComUserGames,
   importGameFromUrl,
@@ -15,12 +29,70 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, "..", "..");
 
-// In-memory store for shared reviews (survives during session; client also persists in localStorage)
+// In-memory LRU-bounded caches
 const sharedReviews = new Map<string, GameReviewResult>();
+const coachCache = new Map<string, CoachExplainResponse>();
+const explorerCache = new Map<string, ExplorerResponse>();
+const tablebaseCache = new Map<string, TablebaseResponse>();
+
+function setBoundedCache<K, V>(map: Map<K, V>, key: K, val: V, limit: number) {
+  if (map.has(key)) map.delete(key);
+  map.set(key, val);
+  if (map.size > limit) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
+function formatScoreForPrompt(score?: EvalScore): string {
+  if (!score) return "غير متاح";
+  if (score.mate !== null) {
+    return score.mate > 0 ? `+M${score.mate}` : `-M${Math.abs(score.mate)}`;
+  }
+  const pawns = score.cp / 100;
+  return `${pawns >= 0 ? "+" : ""}${pawns.toFixed(2)}`;
+}
+
+function buildDeterministicCoachSummary(params: {
+  moveSan: string;
+  bestMoveSan?: string | null;
+  classification?: MoveClassification;
+  motifs: TacticalMotifSummary;
+}): string {
+  const { moveSan, bestMoveSan, classification, motifs } = params;
+  const clsLabel = classification
+    ? CLASSIFICATION_META[classification]?.labelAr ?? classification
+    : "نقلة";
+
+  if (motifs.factsAr.length > 0) {
+    return `تُصنَّف النقلة ${moveSan} (${clsLabel}). ${motifs.factsAr.slice(0, 2).join(" ")}`;
+  }
+  if (bestMoveSan && bestMoveSan !== moveSan) {
+    return `تُصنَّف النقلة ${moveSan} (${clsLabel})؛ كانت النقلة الأفضل وفق المحرك هي ${bestMoveSan} للحفاظ على المبادرة وتماسك القطع.`;
+  }
+  return `النقلة ${moveSan} (${clsLabel}) تنسجم مع متطلبات الموقف الحالي.`;
+}
+
+function countBoardPieces(board: Chess): number {
+  let count = 0;
+  for (const row of board.board()) {
+    for (const sq of row) {
+      if (sq) count++;
+    }
+  }
+  return count;
+}
 
 export function createApp() {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
+
+  // Enable Cross-Origin Isolation headers for multi-threaded Stockfish 18 WASM
+  app.use((_req, res, next) => {
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+    next();
+  });
 
   // Serve Stockfish 18 WASM & JS directly from node_modules on same-origin
   const stockfishBinDir = path.resolve(
@@ -35,10 +107,14 @@ export function createApp() {
       express.static(stockfishBinDir, {
         maxAge: "7d",
         setHeaders: (res, filePath) => {
+          res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
           if (filePath.endsWith(".wasm")) {
             res.setHeader("Content-Type", "application/wasm");
           } else if (filePath.endsWith(".js")) {
-            res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+            res.setHeader(
+              "Content-Type",
+              "application/javascript; charset=utf-8"
+            );
           }
         },
       })
@@ -46,7 +122,11 @@ export function createApp() {
   }
 
   app.get("/api/health", (_req, res) => {
-    res.json({ ok: true, engine: "stockfish-18-lite-single" });
+    res.json({
+      ok: true,
+      engine: "stockfish-18",
+      aiCoachConfigured: Boolean(process.env.GEMINI_API_KEY),
+    });
   });
 
   app.post("/api/import/url", async (req, res) => {
@@ -85,12 +165,7 @@ export function createApp() {
     }
     const shareId = review.id || nanoid(10);
     const saved: GameReviewResult = { ...review, id: shareId };
-    sharedReviews.set(shareId, saved);
-    // Keep memory bounded
-    if (sharedReviews.size > 100) {
-      const oldestKey = sharedReviews.keys().next().value;
-      if (oldestKey) sharedReviews.delete(oldestKey);
-    }
+    setBoundedCache(sharedReviews, shareId, saved, 100);
     res.json({ shareId });
   });
 
@@ -102,6 +177,345 @@ export function createApp() {
         .json({ error: "رابط المراجعة غير موجود أو انتهت الجلسة." });
     }
     res.json({ review: item });
+  });
+
+  // Hybrid Arabic AI Coach Endpoint (Deterministic Chess.js Motifs + Gemini 4 Hydrogen)
+  app.post("/api/coach/explain", async (req, res) => {
+    const {
+      fenBefore,
+      moveSan,
+      bestMoveUci,
+      bestMoveSan,
+      pvSan,
+      classification,
+      evalBefore,
+      evalAfter,
+      cpLoss,
+    } = req.body as {
+      fenBefore?: string;
+      moveSan?: string;
+      bestMoveUci?: string | null;
+      bestMoveSan?: string | null;
+      pvSan?: string[];
+      classification?: MoveClassification;
+      evalBefore?: EvalScore;
+      evalAfter?: EvalScore;
+      cpLoss?: number;
+    };
+
+    if (!fenBefore || !moveSan) {
+      return res
+        .status(400)
+        .json({ error: "بيانات الموضع والنقلة مطلوبة للشرح." });
+    }
+
+    try {
+      new Chess(fenBefore);
+    } catch {
+      return res.status(400).json({ error: "صيغة FEN غير صالحة." });
+    }
+
+    const cacheKey = `${fenBefore}_${moveSan}`;
+    const cachedHit = coachCache.get(cacheKey);
+    if (cachedHit) {
+      return res.json({ ...cachedHit, cached: true });
+    }
+
+    const motifs = extractTacticalMotifs({
+      fenBefore,
+      moveSan,
+      bestMoveUci,
+      bestMoveSan,
+    });
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      const payload: CoachExplainResponse = {
+        configured: false,
+        source: "tactical-engine",
+        explanationAr: buildDeterministicCoachSummary({
+          moveSan,
+          bestMoveSan,
+          classification,
+          motifs,
+        }),
+        motifs,
+      };
+      return res.json(payload);
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build",
+          },
+        },
+      });
+
+      const clsLabel = classification
+        ? CLASSIFICATION_META[classification]?.labelAr ?? classification
+        : "نقلة";
+
+      const prompt = [
+        `الموضع (FEN قبل النقلة): ${fenBefore}`,
+        `النقلة الملعوبة: ${moveSan} (التصنيف: ${clsLabel})`,
+        `التقييم قبل النقلة: ${formatScoreForPrompt(evalBefore)} | بعد النقلة: ${formatScoreForPrompt(evalAfter)} | الخسارة بالسنتي-بيدق: ${Math.round(cpLoss ?? 0)}`,
+        bestMoveSan ? `أفضل نقلة حسب Stockfish: ${bestMoveSan}` : "",
+        Array.isArray(pvSan) && pvSan.length > 0
+          ? `أفضل تسلسل متوقع (PV): ${pvSan.slice(0, 5).join(" ")}`
+          : "",
+        motifs.factsAr.length > 0
+          ? `حقائق تكتيكية مستخلصة من الرقعة:\n- ${motifs.factsAr.join("\n- ")}`
+          : "حقائق تكتيكية: لا توجد تهديدات فورية ظاهرة على القطع.",
+        "اشرح باللغة العربية الفصحى الواضحة في جملتين إلى 3 جمل كحد أقصى لماذا نجحت النقلة الملعوبة أو فشلت، وما الذي يحققه التفريع الأفضل.",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction:
+            "أنت مدرب شطرنج خبير يشرح باللغة العربية الفصحى السلسة والمباشرة. التزم بالحقائق المستخلصة من الرقعة وخطوط Stockfish فقط دون اختراع نقلات. أجب في جملتين إلى ثلاث جمل مركّزة ومفيدة للاعب دون مقدمات إنشائية.",
+        },
+      });
+
+      const text = (response.text || "").trim();
+      if (!text) {
+        throw new Error("استجابة فارغة من خدمة المدرب الذكي.");
+      }
+
+      const payload: CoachExplainResponse = {
+        configured: true,
+        source: "gemini",
+        cached: false,
+        explanationAr: text,
+        motifs,
+      };
+      setBoundedCache(coachCache, cacheKey, payload, 250);
+      return res.json(payload);
+    } catch (error) {
+      const msg =
+        error instanceof Error
+          ? error.message
+          : "تعذّر الحصول على شرح المدرب الذكي حاليًا.";
+      const fallbackPayload: CoachExplainResponse = {
+        configured: true,
+        source: "tactical-engine",
+        explanationAr: buildDeterministicCoachSummary({
+          moveSan,
+          bestMoveSan,
+          classification,
+          motifs,
+        }),
+        motifs,
+        error: msg,
+      };
+      return res.json(fallbackPayload);
+    }
+  });
+
+  // Lichess Masters & Opening Explorer Proxy
+  app.get("/api/explorer", async (req, res) => {
+    const fen = typeof req.query.fen === "string" ? req.query.fen.trim() : "";
+    if (!fen) {
+      return res.status(400).json({ error: "معامل fen مطلوب." });
+    }
+    try {
+      new Chess(fen);
+    } catch {
+      return res.status(400).json({ error: "صيغة FEN غير صالحة." });
+    }
+
+    const cached = explorerCache.get(fen);
+    if (cached) {
+      return res.json(cached);
+    }
+
+    try {
+      const headers = {
+        Accept: "application/json",
+        "User-Agent": "MirqabChessAnalyzer/1.0",
+      };
+
+      const parseExplorerJson = (
+        data: {
+          white?: number;
+          draws?: number;
+          black?: number;
+          opening?: { eco: string; name: string } | null;
+          moves?: Array<{
+            san: string;
+            uci: string;
+            white: number;
+            draws: number;
+            black: number;
+          }>;
+        },
+        source: "masters" | "lichess"
+      ): ExplorerResponse => {
+        const moves: ExplorerMove[] = (data.moves || [])
+          .slice(0, 3)
+          .map((m) => {
+            const total = m.white + m.draws + m.black;
+            const denom = total || 1;
+            return {
+              san: m.san,
+              uci: m.uci,
+              whitePct: Math.round((m.white / denom) * 100),
+              drawsPct: Math.round((m.draws / denom) * 100),
+              blackPct: Math.round((m.black / denom) * 100),
+              totalGames: total,
+            };
+          });
+        const totalGames =
+          (data.white || 0) + (data.draws || 0) + (data.black || 0);
+        return {
+          source,
+          opening: data.opening ?? null,
+          totalGames,
+          moves,
+        };
+      };
+
+      const mastersRes = await fetch(
+        `https://explorer.lichess.ovh/masters?fen=${encodeURIComponent(fen)}&topGames=0&moves=5`,
+        { headers, signal: AbortSignal.timeout(5000) }
+      );
+
+      let result: ExplorerResponse = {
+        source: "none",
+        opening: null,
+        totalGames: 0,
+        moves: [],
+      };
+
+      if (mastersRes.ok) {
+        const mastersJson = await mastersRes.json();
+        const parsedMasters = parseExplorerJson(mastersJson, "masters");
+        if (parsedMasters.moves.length > 0) {
+          result = parsedMasters;
+        }
+      }
+
+      if (result.moves.length === 0) {
+        const lichessRes = await fetch(
+          `https://explorer.lichess.ovh/lichess?fen=${encodeURIComponent(fen)}&speeds=blitz,rapid,classical&ratings=2000,2200,2500&topGames=0&moves=5`,
+          { headers, signal: AbortSignal.timeout(5000) }
+        );
+        if (lichessRes.ok) {
+          const lichessJson = await lichessRes.json();
+          const parsedLichess = parseExplorerJson(lichessJson, "lichess");
+          if (parsedLichess.moves.length > 0) {
+            result = parsedLichess;
+          }
+        }
+      }
+
+      setBoundedCache(explorerCache, fen, result, 200);
+      return res.json(result);
+    } catch {
+      return res.json({
+        source: "none",
+        opening: null,
+        totalGames: 0,
+        moves: [],
+      } satisfies ExplorerResponse);
+    }
+  });
+
+  // Lichess Syzygy 7-Piece Endgame Tablebase Proxy
+  app.get("/api/tablebase", async (req, res) => {
+    const fen = typeof req.query.fen === "string" ? req.query.fen.trim() : "";
+    if (!fen) {
+      return res.status(400).json({ error: "معامل fen مطلوب." });
+    }
+
+    let pieceCount = 32;
+    try {
+      const board = new Chess(fen);
+      pieceCount = countBoardPieces(board);
+    } catch {
+      return res.status(400).json({ error: "صيغة FEN غير صالحة." });
+    }
+
+    if (pieceCount > 7) {
+      return res.json({
+        eligible: false,
+        pieceCount,
+        moves: [],
+      } satisfies TablebaseResponse);
+    }
+
+    const cached = tablebaseCache.get(fen);
+    if (cached) {
+      return res.json(cached);
+    }
+
+    try {
+      const tbRes = await fetch(
+        `https://tablebase.lichess.ovh/standard?fen=${encodeURIComponent(fen)}`,
+        {
+          headers: {
+            Accept: "application/json",
+            "User-Agent": "MirqabChessAnalyzer/1.0",
+          },
+          signal: AbortSignal.timeout(5000),
+        }
+      );
+
+      if (!tbRes.ok) {
+        return res.json({
+          eligible: true,
+          pieceCount,
+          moves: [],
+        } satisfies TablebaseResponse);
+      }
+
+      const data = (await tbRes.json()) as {
+        category?: string;
+        dtz?: number | null;
+        dtm?: number | null;
+        moves?: Array<{
+          san: string;
+          uci: string;
+          category: string;
+          dtz: number | null;
+          dtm: number | null;
+        }>;
+      };
+
+      const moves: TablebaseMove[] = (data.moves || [])
+        .slice(0, 3)
+        .map((m) => ({
+          san: m.san,
+          uci: m.uci,
+          category: m.category,
+          dtz: m.dtz ?? null,
+          dtm: m.dtm ?? null,
+        }));
+
+      const payload: TablebaseResponse = {
+        eligible: true,
+        pieceCount,
+        category: data.category,
+        dtz: data.dtz ?? null,
+        dtm: data.dtm ?? null,
+        moves,
+      };
+      setBoundedCache(tablebaseCache, fen, payload, 200);
+      return res.json(payload);
+    } catch {
+      return res.json({
+        eligible: true,
+        pieceCount,
+        moves: [],
+      } satisfies TablebaseResponse);
+    }
   });
 
   return app;

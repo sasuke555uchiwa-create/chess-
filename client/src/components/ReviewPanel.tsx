@@ -3,7 +3,6 @@ import {
   Copy,
   Download,
   Share2,
-  Sparkles,
   Play,
   Filter,
   Cpu,
@@ -16,12 +15,18 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
+  Bot,
+  BookOpen,
+  Loader2,
 } from "lucide-react";
 import {
   CLASSIFICATION_META,
   type AnalyzedMove,
+  type CoachExplainResponse,
+  type ExplorerResponse,
   type GameReviewResult,
   type MoveClassification,
+  type TablebaseResponse,
 } from "@shared/chess";
 import {
   formatEvalDisplay,
@@ -47,8 +52,9 @@ interface ReviewPanelProps {
   moves: ParsedMoveStep[];
   review: GameReviewResult | null;
   currentPly: number;
+  activeFen: string;
   isAnalyzing: boolean;
-  analysisProgress: { done: number; total: number };
+  analysisProgress: { done: number; total: number; phaseLabelAr?: string };
   freeLines: EngineLine[];
   isBranchMode: boolean;
   canUndoBranch: boolean;
@@ -58,7 +64,9 @@ interface ReviewPanelProps {
   result?: string;
   detectedOpening?: { eco: string; nameAr: string } | null;
   onSelectPly: (ply: number) => void;
+  onCancelAnalysis?: () => void;
   onApplyBestMove: (uci: string) => void;
+  onApplyAlternative?: (move: AnalyzedMove) => void;
   onShowFollowUp: (move: AnalyzedMove) => void;
   onStartRetry: (move: AnalyzedMove) => void;
   onCancelRetry: () => void;
@@ -101,10 +109,39 @@ function formatResultLabel(result: string): string {
   return result || "*";
 }
 
+function countPiecesOnFen(fen: string): number {
+  const boardPart = fen.split(" ")[0] || "";
+  let count = 0;
+  for (const ch of boardPart) {
+    if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z")) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function translateTablebaseCategory(category?: string): string {
+  switch (category) {
+    case "win":
+      return "فوز إجباري لصاحب الدور";
+    case "cursed-win":
+      return "فوز نظري (مقيّد بقاعدة 50 نقلة)";
+    case "draw":
+      return "تعادل نظري";
+    case "blessed-loss":
+      return "خسارة نظرية (يمكن النجاة بقاعدة 50 نقلة)";
+    case "loss":
+      return "خسارة إجبارية لصاحب الدور";
+    default:
+      return "نهاية معروفة";
+  }
+}
+
 export function ReviewPanel({
   moves,
   review,
   currentPly,
+  activeFen,
   isAnalyzing,
   analysisProgress,
   freeLines,
@@ -116,7 +153,9 @@ export function ReviewPanel({
   result,
   detectedOpening,
   onSelectPly,
+  onCancelAnalysis,
   onApplyBestMove,
+  onApplyAlternative,
   onShowFollowUp,
   onStartRetry,
   onCancelRetry,
@@ -132,6 +171,22 @@ export function ReviewPanel({
   );
   const [activeTab, setActiveTab] = useState<PanelTab>("moves");
 
+  // On-demand Hybrid Arabic AI Coach state (keyed by `${fenBefore}_${san}`)
+  const [coachExplanations, setCoachExplanations] = useState<
+    Record<string, CoachExplainResponse>
+  >({});
+  const [coachLoadingKey, setCoachLoadingKey] = useState<string | null>(null);
+  const [coachError, setCoachError] = useState<string | null>(null);
+
+  // Lichess Opening Explorer & Syzygy Tablebase state
+  const [explorerData, setExplorerData] = useState<ExplorerResponse | null>(
+    null
+  );
+  const [tablebaseData, setTablebaseData] = useState<TablebaseResponse | null>(
+    null
+  );
+  const [cloudLoading, setCloudLoading] = useState(false);
+
   // Automatically present the Chess.com-style Game Review Report when analysis completes
   useEffect(() => {
     if (review && !isAnalyzing) {
@@ -140,6 +195,47 @@ export function ReviewPanel({
       setActiveTab("report");
     }
   }, [review?.id, isAnalyzing]);
+
+  // Fetch Lichess Explorer or Syzygy Tablebase when viewing the Engine tab
+  useEffect(() => {
+    if (activeTab !== "engine" || !activeFen) return;
+    let cancelled = false;
+    const pieceCount = countPiecesOnFen(activeFen);
+
+    const timer = window.setTimeout(async () => {
+      setCloudLoading(true);
+      try {
+        if (pieceCount <= 7) {
+          setExplorerData(null);
+          const res = await fetch(
+            `/api/tablebase?fen=${encodeURIComponent(activeFen)}`
+          );
+          if (!cancelled && res.ok) {
+            const json = (await res.json()) as TablebaseResponse;
+            setTablebaseData(json);
+          }
+        } else {
+          setTablebaseData(null);
+          const res = await fetch(
+            `/api/explorer?fen=${encodeURIComponent(activeFen)}`
+          );
+          if (!cancelled && res.ok) {
+            const json = (await res.json()) as ExplorerResponse;
+            setExplorerData(json);
+          }
+        }
+      } catch {
+        // ignore transient network errors
+      } finally {
+        if (!cancelled) setCloudLoading(false);
+      }
+    }, 320);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeTab, activeFen]);
 
   const analyzedMove: AnalyzedMove | null = useMemo(() => {
     if (!review || currentPly <= 0) return null;
@@ -234,6 +330,55 @@ export function ReviewPanel({
     setMoveFilter("all");
     setActiveTab("moves");
     onSelectPly(firstMatch.ply);
+  };
+
+  const activeCoachKey = analyzedMove
+    ? `${analyzedMove.fenBefore}_${analyzedMove.san}`
+    : null;
+  const activeCoachResponse = activeCoachKey
+    ? coachExplanations[activeCoachKey] ?? null
+    : null;
+
+  useEffect(() => {
+    setCoachError(null);
+  }, [activeCoachKey]);
+
+  const handleAskAiCoach = async (move: AnalyzedMove) => {
+    const key = `${move.fenBefore}_${move.san}`;
+    if (coachExplanations[key] || coachLoadingKey === key) return;
+    setCoachError(null);
+    setCoachLoadingKey(key);
+
+    try {
+      const res = await fetch("/api/coach/explain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fenBefore: move.fenBefore,
+          moveSan: move.san,
+          bestMoveUci: move.bestMoveUci,
+          bestMoveSan: move.bestMoveSan,
+          pvSan: move.pvSan,
+          classification: move.classification,
+          evalBefore: move.evalBefore,
+          evalAfter: move.evalAfter,
+          cpLoss: move.cpLoss,
+        }),
+      });
+      const data = (await res.json()) as CoachExplainResponse & {
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || "تعذّر جلب تحليل المدرب الذكي.");
+      }
+      setCoachExplanations((prev) => ({ ...prev, [key]: data }));
+    } catch (err) {
+      setCoachError(
+        err instanceof Error ? err.message : "تعذّر الاتصال بالمدرب الذكي."
+      );
+    } finally {
+      setCoachLoadingKey((prev) => (prev === key ? null : prev));
+    }
   };
 
   return (
@@ -333,14 +478,28 @@ export function ReviewPanel({
       {/* Analysis Progress */}
       {isAnalyzing && (
         <div className="rounded-lg bg-[#08334C] border border-[#20C5C7]/35 p-3 space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-[#20C5C7] flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-              جارٍ مراجعة المباراة بمحرك Stockfish 18...
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[#20C5C7] flex items-center gap-1.5 min-w-0 truncate">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span className="truncate">
+                {analysisProgress.phaseLabelAr ||
+                  "جارٍ مراجعة المباراة بمحرك Stockfish 18..."}
+              </span>
             </span>
-            <span className="font-mono tabular-nums text-[#D3E7F2]">
-              {analysisProgress.done} / {analysisProgress.total}
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="font-mono tabular-nums text-[#D3E7F2]">
+                {analysisProgress.done} / {analysisProgress.total}
+              </span>
+              {onCancelAnalysis && (
+                <button
+                  type="button"
+                  onClick={onCancelAnalysis}
+                  className="px-2 py-0.5 rounded bg-[#041E2E] hover:bg-[#EF4444]/20 text-[11px] text-[#FECACA] border border-white/10 whitespace-nowrap"
+                >
+                  إيقاف
+                </button>
+              )}
+            </div>
           </div>
           <div className="w-full h-1.5 rounded-full bg-[#041E2E] overflow-hidden">
             <div
@@ -480,13 +639,18 @@ export function ReviewPanel({
               </div>
             </div>
 
-            {/* Accuracy Row (الدقة) */}
+            {/* Accuracy Row (الدقة + تقييم الأداء + ACPL) */}
             <div className="grid grid-cols-[1fr_76px_34px_76px] items-center gap-2">
               <div className="flex flex-col">
                 <span className="text-xs font-bold text-[#E6F2F8]">الدقة</span>
                 <span className="text-[10px] text-[#8FB4C9]">
-                  تقييم الأداء
+                  تقييم الأداء التقديري
                 </span>
+                {review.acpl && (
+                  <span className="text-[10px] font-mono tabular-nums text-[#8FB4C9]/80 mt-0.5">
+                    خسارة {review.acpl.white} · {review.acpl.black} cp
+                  </span>
+                )}
               </div>
 
               {/* White Accuracy Box */}
@@ -494,8 +658,8 @@ export function ReviewPanel({
                 <div className="w-full py-1.5 px-2 rounded-md bg-[#EFF4F8] text-[#111827] font-mono tabular-nums text-base font-extrabold text-center shadow-sm">
                   {review.white.accuracy.toFixed(1)}%
                 </div>
-                <span className="text-[10px] font-mono tabular-nums text-[#8FB4C9]">
-                  {review.white.estimatedElo}
+                <span className="text-[10px] font-mono tabular-nums text-[#20C5C7] font-semibold">
+                  {review.estimatedElo?.white ?? review.white.estimatedElo}
                 </span>
               </div>
 
@@ -506,8 +670,8 @@ export function ReviewPanel({
                 <div className="w-full py-1.5 px-2 rounded-md bg-[#262D35] text-white border border-white/15 font-mono tabular-nums text-base font-extrabold text-center shadow-sm">
                   {review.black.accuracy.toFixed(1)}%
                 </div>
-                <span className="text-[10px] font-mono tabular-nums text-[#8FB4C9]">
-                  {review.black.estimatedElo}
+                <span className="text-[10px] font-mono tabular-nums text-[#20C5C7] font-semibold">
+                  {review.estimatedElo?.black ?? review.black.estimatedElo}
                 </span>
               </div>
             </div>
@@ -717,17 +881,57 @@ export function ReviewPanel({
                     </div>
                   </div>
 
-                  <span
-                    dir="ltr"
-                    className="font-mono tabular-nums text-xs font-bold px-2 py-0.5 rounded bg-[#041E2E]/90 text-[#EFF4F8] shrink-0"
-                  >
-                    {formatEvalDisplay(analyzedMove.evalAfter)}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {analyzedMove.deepened && (
+                      <span className="text-[10px] font-mono tabular-nums text-[#20C5C7] whitespace-nowrap">
+                        عمق 18
+                      </span>
+                    )}
+                    <span
+                      dir="ltr"
+                      className="font-mono tabular-nums text-xs font-bold px-2 py-0.5 rounded bg-[#041E2E]/90 text-[#EFF4F8]"
+                    >
+                      {formatEvalDisplay(analyzedMove.evalAfter)}
+                    </span>
+                  </div>
                 </div>
 
                 <p className="text-xs leading-relaxed text-[#E6F2F8]">
                   {analyzedMove.explanationAr}
                 </p>
+
+                {/* On-demand Hybrid Arabic AI Coach Explanation */}
+                {activeCoachResponse && (
+                  <div className="rounded-lg bg-[#041E2E]/85 border border-[#20C5C7]/35 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#20C5C7] font-semibold">
+                      <span className="flex items-center gap-1">
+                        <Bot className="w-3.5 h-3.5" />
+                        <span>تحليل المدرب الذكي</span>
+                      </span>
+                      <span className="text-[10px] text-[#8FB4C9] font-normal">
+                        {activeCoachResponse.source === "gemini"
+                          ? "تكتيكي + ذكاء اصطناعي"
+                          : "تحليل تكتيكي"}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-[#E6F2F8]">
+                      {activeCoachResponse.explanationAr}
+                    </p>
+                    {activeCoachResponse.motifs.factsAr.length > 0 && (
+                      <ul className="space-y-0.5 pt-1 border-t border-white/10 text-[11px] text-[#8FB4C9]">
+                        {activeCoachResponse.motifs.factsAr
+                          .slice(0, 3)
+                          .map((fact, idx) => (
+                            <li key={idx}>• {fact}</li>
+                          ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                {coachError && (
+                  <p className="text-[11px] text-[#FECACA]">{coachError}</p>
+                )}
 
                 {/* Best Alternative Strip */}
                 {analyzedMove.bestMoveSan &&
@@ -746,10 +950,13 @@ export function ReviewPanel({
                       </div>
                       <button
                         type="button"
-                        onClick={() =>
-                          analyzedMove.bestMoveUci &&
-                          onApplyBestMove(analyzedMove.bestMoveUci)
-                        }
+                        onClick={() => {
+                          if (onApplyAlternative) {
+                            onApplyAlternative(analyzedMove);
+                          } else if (analyzedMove.bestMoveUci) {
+                            onApplyBestMove(analyzedMove.bestMoveUci);
+                          }
+                        }}
                         className="px-2 py-0.5 rounded bg-[#69923E] hover:bg-[#77A646] text-white text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
                       >
                         <Play className="w-2.5 h-2.5" />
@@ -761,6 +968,26 @@ export function ReviewPanel({
                 {/* Chess.com Coach Action Footer */}
                 <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-1.5">
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={coachLoadingKey === activeCoachKey}
+                      onClick={() => handleAskAiCoach(analyzedMove)}
+                      className="px-2.5 py-1.5 rounded-md bg-[#041E2E]/90 hover:bg-[#08334C] disabled:opacity-50 text-xs font-semibold text-[#20C5C7] border border-[#20C5C7]/40 flex items-center gap-1 whitespace-nowrap shrink-0"
+                    >
+                      {coachLoadingKey === activeCoachKey ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Bot className="w-3 h-3" />
+                      )}
+                      <span>
+                        {coachLoadingKey === activeCoachKey
+                          ? "جارٍ الشرح..."
+                          : activeCoachResponse
+                            ? "تم الشرح"
+                            : "اسأل المدرب الذكي"}
+                      </span>
+                    </button>
+
                     {isImperfectMove && (
                       <button
                         type="button"
@@ -1045,6 +1272,135 @@ export function ReviewPanel({
                   </div>
                 ))}
               </div>
+            )}
+          </div>
+
+          {/* Lichess Opening Explorer / Syzygy Tablebase */}
+          <div className="rounded-lg bg-[#08334C]/75 border border-white/10 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-[#D3E7F2] flex items-center gap-1.5">
+                <BookOpen className="w-3.5 h-3.5 text-[#20C5C7]" />
+                <span>
+                  {tablebaseData?.eligible
+                    ? "قاعدة النهايات (Syzygy ≤ 7 قطع)"
+                    : "مستكشف الافتتاحيات (Lichess)"}
+                </span>
+              </h3>
+              {cloudLoading && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#20C5C7]" />
+              )}
+            </div>
+
+            {tablebaseData?.eligible ? (
+              <div className="space-y-2">
+                <div className="text-[11px] text-[#D3E7F2] flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-[#20C5C7]">
+                    {translateTablebaseCategory(tablebaseData.category)}
+                  </span>
+                  {typeof tablebaseData.dtm === "number" && (
+                    <span className="font-mono tabular-nums text-[#8FB4C9]">
+                      · DTM {Math.abs(tablebaseData.dtm)}
+                    </span>
+                  )}
+                  {typeof tablebaseData.dtz === "number" && (
+                    <span className="font-mono tabular-nums text-[#8FB4C9]">
+                      · DTZ {Math.abs(tablebaseData.dtz)}
+                    </span>
+                  )}
+                </div>
+
+                {tablebaseData.moves.length === 0 ? (
+                  <p className="text-xs text-[#8FB4C9]">
+                    لا توجد نقلات متاحة في جدول النهايات لهذا الموضع.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {tablebaseData.moves.slice(0, 3).map((m) => (
+                      <button
+                        key={m.uci}
+                        type="button"
+                        onClick={() => onApplyBestMove(m.uci)}
+                        className="w-full rounded-md bg-[#041E2E] hover:bg-[#0D4668] border border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs transition-colors"
+                      >
+                        <span
+                          dir="ltr"
+                          className="font-mono font-bold text-white"
+                        >
+                          {m.san}
+                        </span>
+                        <span className="text-[11px] text-[#8FB4C9] font-mono tabular-nums">
+                          {translateTablebaseCategory(m.category)}
+                          {typeof m.dtm === "number"
+                            ? ` · M${Math.abs(m.dtm)}`
+                            : typeof m.dtz === "number"
+                              ? ` · DTZ ${Math.abs(m.dtz)}`
+                              : ""}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : explorerData && explorerData.moves.length > 0 ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[11px] text-[#8FB4C9]">
+                  <span className="truncate">
+                    {explorerData.source === "masters"
+                      ? "مباريات الأساتذة"
+                      : "قاعدة Lichess"}
+                    {explorerData.opening?.name
+                      ? ` · ${explorerData.opening.name}`
+                      : ""}
+                  </span>
+                  <span className="font-mono tabular-nums shrink-0">
+                    {explorerData.totalGames.toLocaleString("en-US")} مباراة
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  {explorerData.moves.slice(0, 3).map((m) => (
+                    <button
+                      key={m.uci}
+                      type="button"
+                      onClick={() => onApplyBestMove(m.uci)}
+                      className="w-full rounded-md bg-[#041E2E] hover:bg-[#0D4668] border border-white/10 px-2.5 py-1.5 space-y-1 text-xs transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          dir="ltr"
+                          className="font-mono font-bold text-white"
+                        >
+                          {m.san}
+                        </span>
+                        <span className="font-mono tabular-nums text-[11px] text-[#8FB4C9]">
+                          {m.whitePct}% / {m.drawsPct}% / {m.blackPct}% ·{" "}
+                          {m.totalGames.toLocaleString("en-US")}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full overflow-hidden flex bg-[#08334C]">
+                        <div
+                          className="bg-[#EFF4F8]"
+                          style={{ width: `${m.whitePct}%` }}
+                        />
+                        <div
+                          className="bg-[#64748B]"
+                          style={{ width: `${m.drawsPct}%` }}
+                        />
+                        <div
+                          className="bg-[#1E293B]"
+                          style={{ width: `${m.blackPct}%` }}
+                        />
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-[#8FB4C9]">
+                {cloudLoading
+                  ? "جارٍ البحث في قاعدة المباريات..."
+                  : "خرج الموضع عن قاعدة الافتتاحيات المتاحة."}
+              </p>
             )}
           </div>
 

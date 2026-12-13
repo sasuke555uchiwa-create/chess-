@@ -169,6 +169,7 @@ function classifyMove(params: {
   opponentJustBlundered: boolean;
   isCheckmate: boolean;
   isOnlyGoodMove: boolean;
+  secondBestWinDrop: number;
   isSacrifice: boolean;
 }): MoveClassification {
   const {
@@ -186,6 +187,7 @@ function classifyMove(params: {
     opponentJustBlundered,
     isCheckmate,
     isOnlyGoodMove,
+    secondBestWinDrop,
     isSacrifice,
   } = params;
 
@@ -209,8 +211,16 @@ function classifyMove(params: {
     return "blunder";
   }
 
+  // Stricter Brilliant (!!): genuine sacrifice, not already winning > +3.0,
+  // and second-best engine line drops win probability by at least 8%
+  const qualifiesBrilliant =
+    isSacrifice &&
+    cpFromPlayerBefore <= 300 &&
+    secondBestWinDrop >= 8 &&
+    winAfter >= 44;
+
   if (isEngineTop) {
-    if (isSacrifice && cpFromPlayerBefore < 700 && winAfter >= 44) {
+    if (qualifiesBrilliant) {
       return "brilliant";
     }
     if (isOnlyGoodMove && winBefore >= 24 && winAfter >= 44) {
@@ -219,18 +229,10 @@ function classifyMove(params: {
     return "best";
   }
 
-  // Near-best brilliant sacrifice
-  if (
-    isSacrifice &&
-    cpFromPlayerBefore < 700 &&
-    cpLoss <= 18 &&
-    winDrop <= 2.2 &&
-    winAfter >= 44
-  ) {
+  if (qualifiesBrilliant && cpLoss <= 16 && winDrop <= 2.0) {
     return "brilliant";
   }
 
-  // Near-best only good move
   if (
     isOnlyGoodMove &&
     cpLoss <= 12 &&
@@ -492,32 +494,58 @@ function buildMoveExplanationAr(params: {
   }
 }
 
+export function supportsMultiThreadedStockfish(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof SharedArrayBuffer !== "undefined" &&
+    Boolean(window.crossOriginIsolated)
+  );
+}
+
 export class StockfishWorkerEngine {
   private worker: Worker | null = null;
   private readyPromise: Promise<void> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
+  private multiThreaded = false;
 
-  async init(): Promise<void> {
-    if (this.readyPromise) return this.readyPromise;
+  get isMultiThreaded(): boolean {
+    return this.multiThreaded;
+  }
 
-    this.readyPromise = new Promise<void>((resolve, reject) => {
+  private bootWorker(scriptPath: string, enableThreads: boolean): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
       try {
-        const worker = new Worker("/stockfish/stockfish-18-lite-single.js");
+        const worker = new Worker(scriptPath);
         this.worker = worker;
+        this.multiThreaded = enableThreads;
 
         let gotUciOk = false;
         const timeout = setTimeout(() => {
+          worker.terminate();
+          if (this.worker === worker) this.worker = null;
           reject(
             new Error(
               "تجاوز محرك Stockfish مهلة التهيئة. تحقق من اتصال الشبكة ثم أعد المحاولة."
             )
           );
-        }, 25000);
+        }, 18000);
 
         const onMessage = (event: MessageEvent<string>) => {
           const line = String(event.data || "").trim();
           if (line === "uciok") {
             gotUciOk = true;
+            try {
+              worker.postMessage("setoption name Hash value 64");
+              if (enableThreads) {
+                const threads = Math.min(
+                  4,
+                  Math.max(2, navigator?.hardwareConcurrency || 2)
+                );
+                worker.postMessage(`setoption name Threads value ${threads}`);
+              }
+            } catch {
+              // ignore optional UCI setoption failures
+            }
             worker.postMessage("isready");
           } else if (line === "readyok" && gotUciOk) {
             clearTimeout(timeout);
@@ -529,17 +557,17 @@ export class StockfishWorkerEngine {
         worker.addEventListener("message", onMessage);
         worker.addEventListener("error", () => {
           clearTimeout(timeout);
-          this.readyPromise = null;
+          worker.terminate();
+          if (this.worker === worker) this.worker = null;
           reject(
             new Error(
-              "تعذّر تشغيل عامل محرك Stockfish 18 داخل المتصفح. قد يمنع المتصفح WebAssembly أو العامل الخلفي."
+              "تعذّر تشغيل عامل محرك Stockfish 18 داخل المتصفح."
             )
           );
         });
 
         worker.postMessage("uci");
       } catch {
-        this.readyPromise = null;
         reject(
           new Error(
             "تعذّر إنشاء عامل محرك Stockfish 18 في هذا المتصفح."
@@ -547,17 +575,40 @@ export class StockfishWorkerEngine {
         );
       }
     });
+  }
+
+  async init(): Promise<void> {
+    if (this.readyPromise) return this.readyPromise;
+
+    this.readyPromise = (async () => {
+      if (supportsMultiThreadedStockfish()) {
+        try {
+          await this.bootWorker("/stockfish/stockfish-18-lite.js", true);
+          return;
+        } catch {
+          // Safe automatic fallback to single-threaded Stockfish
+        }
+      }
+
+      try {
+        await this.bootWorker("/stockfish/stockfish-18-lite-single.js", false);
+      } catch (err) {
+        this.readyPromise = null;
+        throw err;
+      }
+    })();
 
     return this.readyPromise;
   }
 
   evaluatePosition(
     fen: string,
-    depth = 11,
-    multiPv = 1
+    depth = 12,
+    multiPv = 2,
+    timeoutMs = 15000
   ): Promise<PositionEvalResult> {
     const task = this.queue.then(() =>
-      this.runEvaluation(fen, depth, multiPv)
+      this.runEvaluation(fen, depth, multiPv, timeoutMs)
     );
     this.queue = task.catch(() => undefined);
     return task;
@@ -566,7 +617,8 @@ export class StockfishWorkerEngine {
   private async runEvaluation(
     fen: string,
     depth: number,
-    multiPv: number
+    multiPv: number,
+    timeoutMs: number
   ): Promise<PositionEvalResult> {
     await this.init();
     const worker = this.worker;
@@ -583,18 +635,20 @@ export class StockfishWorkerEngine {
       const timeout = setTimeout(() => {
         worker.removeEventListener("message", onMessage);
         worker.postMessage("stop");
-        const top = linesMap.get(1);
+        const sortedLines = Array.from(linesMap.values()).sort(
+          (a, b) => a.multipv - b.multipv
+        );
+        const top = sortedLines[0];
+        const fallbackBest = top?.pvUci[0] ?? bestMoveUci;
         resolve({
           evalScore: top?.evalScore ?? { cp: 0, mate: null },
-          bestMoveUci,
-          bestMoveSan: bestMoveUci
-            ? uciLineToSan(fen, [bestMoveUci])[0] ?? null
+          bestMoveUci: fallbackBest,
+          bestMoveSan: fallbackBest
+            ? uciLineToSan(fen, [fallbackBest])[0] ?? null
             : null,
-          lines: Array.from(linesMap.values()).sort(
-            (a, b) => a.multipv - b.multipv
-          ),
+          lines: sortedLines,
         });
-      }, 15000);
+      }, timeoutMs);
 
       const onMessage = (event: MessageEvent<string>) => {
         const line = String(event.data || "").trim();
@@ -686,14 +740,38 @@ function emptyCounts(): Record<MoveClassification, number> {
   };
 }
 
-function estimateElo(accuracy: number, baseRating?: string): number {
-  const parsed = Number(baseRating);
-  const anchor = Number.isFinite(parsed) && parsed > 400 ? parsed : 1450;
-  const accuracyFactor = (accuracy - 72) * 14;
-  return Math.max(
-    400,
-    Math.min(2950, Math.round((anchor + accuracyFactor) / 10) * 10)
-  );
+export function computeWeightedAccuracy(
+  entries: Array<{ acc: number; winBefore: number }>
+): number {
+  if (entries.length === 0) return 0;
+  let weightedSum = 0;
+  let totalWeight = 0;
+
+  for (const { acc, winBefore } of entries) {
+    let w = 1.0;
+    if (winBefore >= 25 && winBefore <= 75) {
+      w = 1.5;
+    } else if (winBefore > 90 || winBefore < 10) {
+      w = 0.5;
+    }
+    weightedSum += acc * w;
+    totalWeight += w;
+  }
+
+  if (totalWeight === 0) return 0;
+  return Math.round((weightedSum / totalWeight) * 10) / 10;
+}
+
+export function estimateGamePerformanceElo(
+  weightedAccuracy: number,
+  acpl: number
+): number {
+  const clampedAcc = Math.max(0, Math.min(100, weightedAccuracy));
+  const clampedAcpl = Math.max(0, Math.min(250, acpl));
+  const eloFromAcc = 600 + clampedAcc * 22;
+  const eloFromAcpl = 2750 - clampedAcpl * 11;
+  const blended = 0.55 * eloFromAcc + 0.45 * eloFromAcpl;
+  return Math.max(400, Math.min(2950, Math.round(blended / 10) * 10));
 }
 
 const avgOrNull = (arr: number[]): number | null =>
@@ -704,10 +782,11 @@ const avgOrNull = (arr: number[]): number | null =>
 export async function analyzeGameWithStockfish(
   rawPgn: string,
   options: { depth?: number; id?: string } = {},
-  onProgress?: (completed: number, total: number) => void,
+  onProgress?: (completed: number, total: number, phaseLabelAr?: string) => void,
   signal?: AbortSignal
 ): Promise<GameReviewResult> {
-  const depth = options.depth ?? 11;
+  const pass1Depth = options.depth ?? 12;
+  const pass2Depth = 18;
   const parsed = parsePgnGame(rawPgn);
   const opening = !parsed.headers.FEN
     ? detectOpening(parsed.moves.map((m) => m.san))
@@ -719,7 +798,9 @@ export async function analyzeGameWithStockfish(
 
     const totalPositions = parsed.moves.length + 1;
     const positionEvals: PositionEvalResult[] = [];
+    const terminalFlags: boolean[] = [];
 
+    // PASS 1: Scan all positions at depth 12, MultiPV = 2
     for (let i = 0; i < totalPositions; i++) {
       if (signal?.aborted) {
         throw new Error("تم إيقاف التحليل.");
@@ -731,6 +812,7 @@ export async function analyzeGameWithStockfish(
 
       if (boardCheck.isCheckmate()) {
         const winnerSign = boardCheck.turn() === "w" ? -1 : 1;
+        terminalFlags.push(true);
         positionEvals.push({
           evalScore: { cp: winnerSign * 10000, mate: winnerSign * 1 },
           bestMoveUci: null,
@@ -738,6 +820,7 @@ export async function analyzeGameWithStockfish(
           lines: [],
         });
       } else if (boardCheck.isDraw()) {
+        terminalFlags.push(true);
         positionEvals.push({
           evalScore: { cp: 0, mate: null },
           bestMoveUci: null,
@@ -745,17 +828,87 @@ export async function analyzeGameWithStockfish(
           lines: [],
         });
       } else {
-        const res = await engine.evaluatePosition(fen, depth, 2);
+        terminalFlags.push(false);
+        const res = await engine.evaluatePosition(fen, pass1Depth, 2, 14000);
         positionEvals.push(res);
       }
 
-      onProgress?.(i + 1, totalPositions);
+      onProgress?.(
+        i + 1,
+        totalPositions,
+        `المسح الأولي (عمق ${pass1Depth})`
+      );
+      await new Promise((r) => setTimeout(r, 0));
+    }
+
+    // PASS 2 (Critical Moment Deepening): Identify critical positions where
+    // winDrop >= 8 OR |winBefore - 50| <= 22, and re-evaluate at depth = 18, MultiPV = 3
+    const deepenedSet = new Set<number>();
+    const pass2Candidates: Array<{ posIdx: number; priority: number }> = [];
+    const seenPos = new Set<number>();
+
+    for (let idx = 0; idx < parsed.moves.length; idx++) {
+      const step = parsed.moves[idx];
+      const beforeRes = positionEvals[idx];
+      const afterRes = positionEvals[idx + 1];
+      const wBefore = evalToWinProbability(beforeRes.evalScore);
+      const wAfter = evalToWinProbability(afterRes.evalScore);
+      const winBefore = step.color === "w" ? wBefore : 100 - wBefore;
+      const winAfter = step.color === "w" ? wAfter : 100 - wAfter;
+      const winDrop = Math.max(0, winBefore - winAfter);
+      const isSharpClose = Math.abs(winBefore - 50) <= 22;
+
+      if (winDrop >= 8 || isSharpClose) {
+        if (!terminalFlags[idx] && !seenPos.has(idx)) {
+          seenPos.add(idx);
+          pass2Candidates.push({
+            posIdx: idx,
+            priority: winDrop * 2 + (isSharpClose ? 12 : 0),
+          });
+        }
+        if (winDrop >= 8 && !terminalFlags[idx + 1] && !seenPos.has(idx + 1)) {
+          seenPos.add(idx + 1);
+          pass2Candidates.push({
+            posIdx: idx + 1,
+            priority: winDrop * 1.5,
+          });
+        }
+      }
+    }
+
+    // Prioritize highest-impact critical positions; cap at 18 positions to stay snappy on WASM
+    const pass2Queue = pass2Candidates
+      .sort((a, b) => b.priority - a.priority)
+      .slice(0, 18)
+      .sort((a, b) => a.posIdx - b.posIdx);
+
+    const grandTotal = totalPositions + pass2Queue.length;
+    for (let k = 0; k < pass2Queue.length; k++) {
+      if (signal?.aborted) {
+        throw new Error("تم إيقاف التحليل.");
+      }
+      const { posIdx } = pass2Queue[k];
+      const fen =
+        posIdx === 0 ? parsed.initialFen : parsed.moves[posIdx - 1].fenAfter;
+
+      const deepRes = await engine.evaluatePosition(fen, pass2Depth, 3, 10000);
+      positionEvals[posIdx] = deepRes;
+      deepenedSet.add(posIdx);
+
+      onProgress?.(
+        totalPositions + k + 1,
+        grandTotal,
+        `تعميق اللحظات الحرجة (عمق ${pass2Depth})`
+      );
+      await new Promise((r) => setTimeout(r, 0));
     }
 
     const whiteCounts = emptyCounts();
     const blackCounts = emptyCounts();
-    const whiteMoveAccs: number[] = [];
-    const blackMoveAccs: number[] = [];
+    const whiteMoveEntries: Array<{ acc: number; winBefore: number }> = [];
+    const blackMoveEntries: Array<{ acc: number; winBefore: number }> = [];
+    const whiteCpLosses: number[] = [];
+    const blackCpLosses: number[] = [];
 
     const whitePhase = {
       opening: [] as number[],
@@ -795,13 +948,16 @@ export async function analyzeGameWithStockfish(
       const isCheck = boardAfter.isCheck();
 
       const secondLine = beforeRes.lines[1];
-      const isOnlyGoodMove = Boolean(
-        secondLine &&
-          Math.abs(
-            evalToWinProbability(beforeRes.evalScore) -
-              evalToWinProbability(secondLine.evalScore)
-          ) >= 12
-      );
+      const secondBestWinDrop = secondLine
+        ? Math.max(
+            0,
+            Math.abs(
+              evalToWinProbability(beforeRes.evalScore) -
+                evalToWinProbability(secondLine.evalScore)
+            )
+          )
+        : 0;
+      const isOnlyGoodMove = secondBestWinDrop >= 12;
 
       const boardBefore = new Chess(step.fenBefore);
       const targetPiece = boardBefore.get(step.to as Square);
@@ -850,6 +1006,7 @@ export async function analyzeGameWithStockfish(
         opponentJustBlundered,
         isCheckmate,
         isOnlyGoodMove,
+        secondBestWinDrop,
         isSacrifice,
       });
 
@@ -867,13 +1024,16 @@ export async function analyzeGameWithStockfish(
             ? "opening"
             : "middlegame";
 
+      const cappedCpLoss = Math.min(600, cpLoss);
       if (step.color === "w") {
         whiteCounts[classification]++;
-        whiteMoveAccs.push(moveAcc);
+        whiteMoveEntries.push({ acc: moveAcc, winBefore: playerWinBefore });
+        whiteCpLosses.push(cappedCpLoss);
         whitePhase[phaseKey].push(moveAcc);
       } else {
         blackCounts[classification]++;
-        blackMoveAccs.push(moveAcc);
+        blackMoveEntries.push({ acc: moveAcc, winBefore: playerWinBefore });
+        blackCpLosses.push(cappedCpLoss);
         blackPhase[phaseKey].push(moveAcc);
       }
 
@@ -913,23 +1073,32 @@ export async function analyzeGameWithStockfish(
         evalAfter,
         bestMoveUci: beforeRes.bestMoveUci,
         bestMoveSan: beforeRes.bestMoveSan,
+        bestReplyUci: afterRes.bestMoveUci,
+        bestReplySan: afterRes.bestMoveSan,
         pvSan: beforeRes.lines[0]?.pvSan ?? [],
         pvUci: beforeRes.lines[0]?.pvUci ?? [],
+        replyPvSan: afterRes.lines[0]?.pvSan ?? [],
+        replyPvUci: afterRes.lines[0]?.pvUci ?? [],
         cpLoss,
         classification,
+        deepened: deepenedSet.has(idx) || deepenedSet.has(idx + 1),
         tacticalTagAr: tactical.tacticalTagAr,
         explanationAr,
       };
     });
 
-    const whiteAcc = avgOrNull(whiteMoveAccs) ?? 0;
-    const blackAcc = avgOrNull(blackMoveAccs) ?? 0;
+    const whiteAcc = computeWeightedAccuracy(whiteMoveEntries);
+    const blackAcc = computeWeightedAccuracy(blackMoveEntries);
+    const whiteAcpl = avgOrNull(whiteCpLosses) ?? 0;
+    const blackAcpl = avgOrNull(blackCpLosses) ?? 0;
+    const whitePerfElo = estimateGamePerformanceElo(whiteAcc, whiteAcpl);
+    const blackPerfElo = estimateGamePerformanceElo(blackAcc, blackAcpl);
 
     const white: PlayerSummary = {
       name: parsed.headers.White || "اللاعب الأبيض",
       rating: parsed.headers.WhiteElo,
       accuracy: whiteAcc,
-      estimatedElo: estimateElo(whiteAcc, parsed.headers.WhiteElo),
+      estimatedElo: whitePerfElo,
       counts: whiteCounts,
       phaseAccuracy: {
         opening: avgOrNull(whitePhase.opening),
@@ -942,7 +1111,7 @@ export async function analyzeGameWithStockfish(
       name: parsed.headers.Black || "اللاعب الأسود",
       rating: parsed.headers.BlackElo,
       accuracy: blackAcc,
-      estimatedElo: estimateElo(blackAcc, parsed.headers.BlackElo),
+      estimatedElo: blackPerfElo,
       counts: blackCounts,
       phaseAccuracy: {
         opening: avgOrNull(blackPhase.opening),
@@ -1007,11 +1176,19 @@ export async function analyzeGameWithStockfish(
       opening: opening ? { eco: opening.eco, nameAr: opening.nameAr } : null,
       white,
       black,
+      estimatedElo: {
+        white: whitePerfElo,
+        black: blackPerfElo,
+      },
+      acpl: {
+        white: whiteAcpl,
+        black: blackAcpl,
+      },
       result: parsed.result,
       moves: analyzedMoves,
       criticalPlies: scoredMoments.map((x) => x.ply),
       coachVerdictAr,
-      depth,
+      depth: pass2Queue.length > 0 ? pass2Depth : pass1Depth,
       analyzedAt: new Date().toISOString(),
     };
   } finally {

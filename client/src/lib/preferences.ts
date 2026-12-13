@@ -75,7 +75,7 @@ export const DEFAULT_PREFERENCES: StudioPreferences = {
   soundEnabled: true,
   animationsEnabled: true,
   showBestMoveArrow: true,
-  analysisDepth: 11,
+  analysisDepth: 12,
 };
 
 export function loadPreferences(): StudioPreferences {

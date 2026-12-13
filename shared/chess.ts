@@ -134,10 +134,15 @@ export interface AnalyzedMove {
   evalAfter: EvalScore;
   bestMoveUci: string | null;
   bestMoveSan: string | null;
+  bestReplyUci?: string | null;
+  bestReplySan?: string | null;
   pvSan: string[];
   pvUci?: string[];
+  replyPvSan?: string[];
+  replyPvUci?: string[];
   cpLoss: number;
   classification: MoveClassification;
+  deepened?: boolean;
   tacticalTagAr?: string;
   explanationAr: string;
 }
@@ -165,6 +170,8 @@ export interface GameReviewResult {
   opening?: { eco: string; nameAr: string } | null;
   white: PlayerSummary;
   black: PlayerSummary;
+  estimatedElo?: { white: number; black: number };
+  acpl?: { white: number; black: number };
   result: string;
   moves: AnalyzedMove[];
   criticalPlies: number[];
@@ -193,4 +200,61 @@ export interface ChessComUserGame {
 export interface ChessComUserGamesResponse {
   username: string;
   games: ChessComUserGame[];
+}
+
+export interface TacticalMotifSummary {
+  isCheck: boolean;
+  isCheckmate: boolean;
+  capturedPiece?: string;
+  castled: boolean;
+  lostCastlingRights: boolean;
+  hangingFriendlySquares: string[];
+  hangingEnemySquares: string[];
+  newlyLeftHanging: string[];
+  kingZonePressureDelta: number;
+  passedPawns: { white: string[]; black: string[] };
+  bestMoveMotifs: string[];
+  factsAr: string[];
+}
+
+export interface CoachExplainResponse {
+  configured: boolean;
+  source: "gemini" | "tactical-engine";
+  cached?: boolean;
+  explanationAr: string;
+  motifs: TacticalMotifSummary;
+  error?: string;
+}
+
+export interface ExplorerMove {
+  san: string;
+  uci: string;
+  whitePct: number;
+  drawsPct: number;
+  blackPct: number;
+  totalGames: number;
+}
+
+export interface ExplorerResponse {
+  source: "masters" | "lichess" | "none";
+  opening?: { eco: string; name: string } | null;
+  totalGames: number;
+  moves: ExplorerMove[];
+}
+
+export interface TablebaseMove {
+  san: string;
+  uci: string;
+  category: string;
+  dtz: number | null;
+  dtm: number | null;
+}
+
+export interface TablebaseResponse {
+  eligible: boolean;
+  pieceCount: number;
+  category?: string;
+  dtz?: number | null;
+  dtm?: number | null;
+  moves: TablebaseMove[];
 }

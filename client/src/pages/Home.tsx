@@ -84,7 +84,11 @@ export default function Home() {
   const [retryState, setRetryState] = useState<RetryState | null>(null);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [analysisProgress, setAnalysisProgress] = useState({ done: 0, total: 0 });
+  const [analysisProgress, setAnalysisProgress] = useState<{
+    done: number;
+    total: number;
+    phaseLabelAr?: string;
+  }>({ done: 0, total: 0 });
   const [engineError, setEngineError] = useState<string | null>(null);
   const [freeLines, setFreeLines] = useState<EngineLine[]>([]);
   const [liveEval, setLiveEval] = useState<EvalScore>({ cp: 20, mate: null });
@@ -188,21 +192,61 @@ export default function Home() {
     return liveEval;
   }, [latestBranch, currentAnalyzedMove, review, currentPly, liveEval]);
 
-  const bestMoveArrow = useMemo(() => {
-    // Hide the answer arrow while user is attempting a Retry Challenge!
-    if (retryState?.active && retryState.status !== "solved") return null;
-    if (!prefs.showBestMoveArrow) return null;
-    if (latestBranch && freeLines[0]?.pvUci[0]) {
-      const uci = freeLines[0].pvUci[0];
-      return { from: uci.slice(0, 2), to: uci.slice(2, 4) };
+  const { bestMoveArrow, threatArrow } = useMemo(() => {
+    // Hide engine arrows while user is attempting a Retry Challenge!
+    if (retryState?.active && retryState.status !== "solved") {
+      return { bestMoveArrow: null, threatArrow: null };
     }
-    if (currentAnalyzedMove?.bestMoveUci) {
+    if (!prefs.showBestMoveArrow) {
+      return { bestMoveArrow: null, threatArrow: null };
+    }
+
+    if (latestBranch) {
+      const uci = freeLines[0]?.pvUci[0];
       return {
-        from: currentAnalyzedMove.bestMoveUci.slice(0, 2),
-        to: currentAnalyzedMove.bestMoveUci.slice(2, 4),
+        bestMoveArrow: uci ? { from: uci.slice(0, 2), to: uci.slice(2, 4) } : null,
+        threatArrow: null,
       };
     }
-    return null;
+
+    const isImperfect = Boolean(
+      currentAnalyzedMove &&
+        (currentAnalyzedMove.classification === "inaccuracy" ||
+          currentAnalyzedMove.classification === "mistake" ||
+          currentAnalyzedMove.classification === "miss" ||
+          currentAnalyzedMove.classification === "blunder")
+    );
+
+    if (currentAnalyzedMove && isImperfect) {
+      const bestUci = currentAnalyzedMove.bestMoveUci;
+      const replyUci =
+        currentAnalyzedMove.bestReplyUci ?? freeLines[0]?.pvUci[0] ?? null;
+
+      const best =
+        bestUci && bestUci.length >= 4
+          ? { from: bestUci.slice(0, 2), to: bestUci.slice(2, 4) }
+          : null;
+      const threat =
+        replyUci &&
+        replyUci.length >= 4 &&
+        (!best ||
+          best.from !== replyUci.slice(0, 2) ||
+          best.to !== replyUci.slice(2, 4))
+          ? { from: replyUci.slice(0, 2), to: replyUci.slice(2, 4) }
+          : null;
+
+      return { bestMoveArrow: best, threatArrow: threat };
+    }
+
+    const nextBestUci =
+      freeLines[0]?.pvUci[0] ?? currentAnalyzedMove?.bestReplyUci ?? null;
+    return {
+      bestMoveArrow:
+        nextBestUci && nextBestUci.length >= 4
+          ? { from: nextBestUci.slice(0, 2), to: nextBestUci.slice(2, 4) }
+          : null,
+      threatArrow: null,
+    };
   }, [
     retryState,
     prefs.showBestMoveArrow,
@@ -310,13 +354,18 @@ export default function Home() {
       const controller = new AbortController();
       abortRef.current = controller;
       setIsAnalyzing(true);
-      setAnalysisProgress({ done: 0, total: nextGame.moves.length + 1 });
+      setAnalysisProgress({
+        done: 0,
+        total: nextGame.moves.length + 1,
+        phaseLabelAr: `المسح الأولي (عمق ${prefs.analysisDepth})`,
+      });
 
       try {
         const result = await analyzeGameWithStockfish(
           nextGame.pgn,
           { depth: prefs.analysisDepth },
-          (done, total) => setAnalysisProgress({ done, total }),
+          (done, total, phaseLabelAr) =>
+            setAnalysisProgress({ done, total, phaseLabelAr }),
           controller.signal
         );
 
@@ -340,6 +389,12 @@ export default function Home() {
     },
     [clearFollowUpTimers, prefs.analysisDepth]
   );
+
+  const handleCancelAnalysis = useCallback(() => {
+    abortRef.current?.abort();
+    setIsAnalyzing(false);
+    toast.info("تم إيقاف التحليل.");
+  }, []);
 
   const handleStartRetry = useCallback(
     (move: AnalyzedMove) => {
@@ -494,6 +549,37 @@ export default function Home() {
       );
     },
     [handleBoardMoveAttempt]
+  );
+
+  const handleApplyAlternative = useCallback(
+    (move: AnalyzedMove) => {
+      if (!move.bestMoveUci || move.bestMoveUci.length < 4) return;
+      try {
+        clearFollowUpTimers();
+        setIsAutoPlaying(false);
+        setRetryState(null);
+        const board = new Chess(move.fenBefore);
+        const played = board.move({
+          from: move.bestMoveUci.slice(0, 2),
+          to: move.bestMoveUci.slice(2, 4),
+          promotion:
+            move.bestMoveUci.length > 4 ? move.bestMoveUci[4] : "q",
+        });
+        if (!played) return;
+        setCurrentPly(move.ply - 1);
+        setBranchStack([{ fen: board.fen(), from: played.from, to: played.to }]);
+        if (board.inCheck()) {
+          playChessSound("check", prefs.soundEnabled);
+        } else if (played.isCapture()) {
+          playChessSound("capture", prefs.soundEnabled);
+        } else {
+          playChessSound("move", prefs.soundEnabled);
+        }
+      } catch {
+        // ignore invalid branch move
+      }
+    },
+    [clearFollowUpTimers, prefs.soundEnabled]
   );
 
   useEffect(() => {
@@ -866,7 +952,7 @@ export default function Home() {
                   عمق التحليل (Stockfish)
                 </label>
                 <div className="grid grid-cols-3 gap-1.5">
-                  {[9, 11, 13].map((d) => (
+                  {[10, 12, 14].map((d) => (
                     <button
                       key={d}
                       type="button"
@@ -1002,6 +1088,7 @@ export default function Home() {
               }
               moveClassification={currentAnalyzedMove?.classification ?? null}
               bestMoveArrow={bestMoveArrow}
+              threatArrow={threatArrow}
               animationsEnabled={prefs.animationsEnabled}
               onMoveAttempt={handleBoardMoveAttempt}
             />
@@ -1199,6 +1286,7 @@ export default function Home() {
           moves={parsedGame.moves}
           review={review}
           currentPly={currentPly}
+          activeFen={activeFen}
           isAnalyzing={isAnalyzing}
           analysisProgress={analysisProgress}
           freeLines={freeLines}
@@ -1213,7 +1301,9 @@ export default function Home() {
             setIsAutoPlaying(false);
             navigateToPly(ply);
           }}
+          onCancelAnalysis={handleCancelAnalysis}
           onApplyBestMove={handleApplyBestMove}
+          onApplyAlternative={handleApplyAlternative}
           onShowFollowUp={handleShowFollowUp}
           onStartRetry={handleStartRetry}
           onCancelRetry={() => {

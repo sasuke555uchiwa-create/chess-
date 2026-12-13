@@ -25,6 +25,7 @@ interface ChessBoardProps {
   lastMove?: { from: string; to: string } | null;
   moveClassification?: MoveClassification | null;
   bestMoveArrow?: { from: string; to: string } | null;
+  threatArrow?: { from: string; to: string } | null;
   animationsEnabled?: boolean;
   onMoveAttempt?: (from: string, to: string, promotion?: string) => boolean;
 }
@@ -60,6 +61,7 @@ export function ChessBoard({
   lastMove,
   moveClassification,
   bestMoveArrow,
+  threatArrow,
   animationsEnabled = true,
   onMoveAttempt,
 }: ChessBoardProps) {
@@ -464,6 +466,16 @@ export function ChessBoard({
             <polygon points="0 0, 4 2, 0 4" fill="#38BDF8" />
           </marker>
           <marker
+            id="arrow-threat"
+            markerWidth="4"
+            markerHeight="4"
+            refX="2.4"
+            refY="2"
+            orient="auto"
+          >
+            <polygon points="0 0, 4 2, 0 4" fill="#F97316" />
+          </marker>
+          <marker
             id="arrow-red"
             markerWidth="4"
             markerHeight="4"
@@ -506,6 +518,43 @@ export function ChessBoard({
                   strokeLinecap="round"
                   strokeOpacity="0.92"
                   markerEnd="url(#arrow-best)"
+                />
+              </g>
+            );
+          })()}
+
+        {threatArrow &&
+          (() => {
+            const p1 = squareToCoords(threatArrow.from, orientation);
+            const p2 = squareToCoords(threatArrow.to, orientation);
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            const len = Math.hypot(dx, dy) || 1;
+            const endX = p2.x - (dx / len) * 24;
+            const endY = p2.y - (dy / len) * 24;
+            return (
+              <g>
+                <line
+                  x1={p1.x}
+                  y1={p1.y}
+                  x2={endX}
+                  y2={endY}
+                  stroke="#041E2E"
+                  strokeWidth="18"
+                  strokeLinecap="round"
+                  strokeOpacity="0.28"
+                />
+                <line
+                  x1={p1.x}
+                  y1={p1.y}
+                  x2={endX}
+                  y2={endY}
+                  stroke="#F97316"
+                  strokeWidth="13"
+                  strokeLinecap="round"
+                  strokeOpacity="0.88"
+                  strokeDasharray="18 10"
+                  markerEnd="url(#arrow-threat)"
                 />
               </g>
             );
