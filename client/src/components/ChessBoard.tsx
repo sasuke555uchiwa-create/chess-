@@ -52,6 +52,7 @@ interface ChessBoardProps {
   bestMoveArrow?: { from: string; to: string } | null;
   threatArrow?: { from: string; to: string } | null;
   animationsEnabled?: boolean;
+  animationKey?: string | number;
   onMoveAttempt?: (from: string, to: string, promotion?: string) => boolean;
 }
 
@@ -200,6 +201,7 @@ export const ChessBoard = memo(function ChessBoard({
   bestMoveArrow,
   threatArrow,
   animationsEnabled = true,
+  animationKey,
   onMoveAttempt,
 }: ChessBoardProps) {
   const theme = BOARD_THEMES[themeKey];
@@ -607,13 +609,30 @@ export const ChessBoard = memo(function ChessBoard({
             );
 
             let bgColor = isLight ? theme.light : theme.dark;
-            if (isLastMove || isSelected) {
+            if (isSelected) {
               bgColor = isLight ? theme.highlightLight : theme.highlightDark;
             }
+
+            const lastMoveTint =
+              isLastMove && !isSelected
+                ? moveClassification
+                  ? CLASSIFICATION_META[moveClassification].squareTint
+                  : "rgba(245, 214, 70, 0.42)"
+                : null;
 
             const showRankLabel = cIdx === 0;
             const showFileLabel = rIdx === 7;
             const coordColor = isLight ? theme.coordLight : theme.coordDark;
+
+            const badgeAnimClass = animationsEnabled
+              ? moveClassification === "blunder" || moveClassification === "miss"
+                ? "animate-badge-shake"
+                : "animate-badge-pop"
+              : "";
+
+            const badgePosClass = `${rIdx === 0 ? "top-[3%]" : "-top-[14%]"} ${
+              cIdx === 7 ? "right-[3%]" : "-right-[14%]"
+            }`;
 
             return (
               <div
@@ -627,16 +646,35 @@ export const ChessBoard = memo(function ChessBoard({
                     : "none",
                 }}
               >
-                {/* Subtle Chess.com classification tint on destination square */}
-                {showBadge && moveClassification && !isSelected && (
+                {/* Classification-based square highlight on both from & to squares */}
+                {lastMoveTint && (
                   <div
                     className="absolute inset-0 pointer-events-none"
                     style={{
-                      backgroundColor:
-                        CLASSIFICATION_META[moveClassification].color,
-                      opacity: 0.2,
+                      backgroundColor: lastMoveTint,
+                      transition: animationsEnabled
+                        ? "background-color 150ms ease"
+                        : "none",
                     }}
                   />
+                )}
+
+                {/* Signature Square Ripple / Pulse Effects on Destination Square */}
+                {showBadge && moveClassification && animationsEnabled && (
+                  <React.Fragment
+                    key={`fx-${square}-${moveClassification}-${animationKey ?? "0"}`}
+                  >
+                    {moveClassification === "brilliant" && (
+                      <div className="absolute inset-1 rounded-md border-2 border-[#26C2A3] shadow-[0_0_18px_rgba(38,194,163,0.7)] pointer-events-none z-20 animate-brilliant-ripple" />
+                    )}
+                    {moveClassification === "great" && (
+                      <div className="absolute inset-1 rounded-md border-2 border-[#749BBF] pointer-events-none z-20 animate-great-ripple" />
+                    )}
+                    {(moveClassification === "blunder" ||
+                      moveClassification === "miss") && (
+                      <div className="absolute inset-1 rounded-md border-2 border-[#FA412D] bg-[#FA412D]/20 pointer-events-none z-20 animate-blunder-pulse" />
+                    )}
+                  </React.Fragment>
                 )}
 
                 {/* Drag hover ring for valid targets */}
@@ -689,15 +727,29 @@ export const ChessBoard = memo(function ChessBoard({
                   <span className="absolute inset-[5%] rounded-full border-[3px] border-[#062A40]/45 pointer-events-none z-10" />
                 )}
 
-                {/* Pinned move quality badge on top-right corner of destination square */}
+                {/* Proportional 38% Classification Badge pinned to top-right corner */}
                 {showBadge && moveClassification && (
-                  <div className="absolute -top-0.5 -right-0.5 sm:top-0.5 sm:right-0.5 z-30 pointer-events-none">
+                  <div
+                    key={`badge-${square}-${moveClassification}-${animationKey ?? "0"}`}
+                    className={`absolute ${badgePosClass} w-[38%] h-[38%] z-30 pointer-events-none ${badgeAnimClass}`}
+                  >
                     <MoveBadgeIcon
                       classification={moveClassification}
-                      size="sm"
+                      size="fill"
                       variant="board"
-                      className="sm:w-6 sm:h-6"
+                      className={
+                        moveClassification === "brilliant"
+                          ? "shadow-[0_0_18px_rgba(38,194,163,0.7)]"
+                          : ""
+                      }
                     />
+                    {animationsEnabled && moveClassification === "brilliant" && (
+                      <>
+                        <span className="absolute -top-1 -left-1 w-1.5 h-1.5 rounded-full bg-[#7FFFD4] animate-sparkle-twinkle" />
+                        <span className="absolute -bottom-1 -right-1 w-1.5 h-1.5 rounded-full bg-[#26C2A3] animate-sparkle-twinkle" />
+                        <span className="absolute -top-1.5 right-1/4 w-1 h-1 rounded-full bg-white animate-sparkle-twinkle" />
+                      </>
+                    )}
                   </div>
                 )}
               </div>

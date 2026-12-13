@@ -960,6 +960,7 @@ export default function Home() {
                 bestMoveArrow={bestMoveArrow}
                 threatArrow={threatArrow}
                 animationsEnabled={prefs.animationsEnabled}
+                animationKey={currentPly}
                 onMoveAttempt={handleBoardMoveAttempt}
               />
             </div>

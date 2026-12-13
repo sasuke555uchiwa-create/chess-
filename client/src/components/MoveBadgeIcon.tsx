@@ -6,7 +6,7 @@ import {
 
 interface MoveBadgeIconProps {
   classification: MoveClassification;
-  size?: "xs" | "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg" | "fill";
   variant?: "board" | "inline";
   className?: string;
 }
@@ -16,6 +16,7 @@ const SIZE_MAP: Record<NonNullable<MoveBadgeIconProps["size"]>, string> = {
   sm: "w-5 h-5",
   md: "w-7 h-7",
   lg: "w-9 h-9",
+  fill: "w-full h-full",
 };
 
 const GENERATED_BADGE_IMAGES: Record<
@@ -76,7 +77,7 @@ export function MoveBadgeIcon({
 
   const ringClass =
     variant === "board"
-      ? "ring-[2px] ring-[#121417] shadow-[0_3px_8px_rgba(0,0,0,0.65)]"
+      ? "ring-2 ring-black/25 shadow-lg"
       : "ring-1 ring-white/10";
 
   if (imgSpec && !imgFailed) {
@@ -99,7 +100,7 @@ export function MoveBadgeIcon({
   return (
     <span
       title={meta.labelAr}
-      className={`inline-flex items-center justify-center shrink-0 rounded-full font-mono text-[10px] font-bold text-[#031B29] select-none ${SIZE_MAP[size]} ${ringClass} ${className}`}
+      className={`inline-flex items-center justify-center shrink-0 rounded-full font-mono text-[11px] font-extrabold text-white select-none ${SIZE_MAP[size]} ${ringClass} ${className}`}
       style={{ backgroundColor: meta.color }}
     >
       {meta.symbol}

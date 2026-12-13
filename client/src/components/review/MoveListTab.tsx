@@ -253,6 +253,15 @@ export const MoveListTab = memo(function MoveListTab({
                       "classification" in m
                         ? (m as AnalyzedMove).classification
                         : null;
+                    const isNotable =
+                      cls === "brilliant" ||
+                      cls === "great" ||
+                      cls === "inaccuracy" ||
+                      cls === "mistake" ||
+                      cls === "miss" ||
+                      cls === "blunder";
+                    const textTintColor =
+                      isNotable && cls ? CLASSIFICATION_META[cls].color : undefined;
 
                     return (
                       <button
@@ -266,7 +275,14 @@ export const MoveListTab = memo(function MoveListTab({
                         }`}
                         dir="ltr"
                       >
-                        <span className="truncate">{m.san}</span>
+                        <span
+                          className="truncate"
+                          style={
+                            textTintColor ? { color: textTintColor } : undefined
+                          }
+                        >
+                          {m.san}
+                        </span>
                         {cls && (
                           <MoveBadgeIcon classification={cls} size="xs" />
                         )}
