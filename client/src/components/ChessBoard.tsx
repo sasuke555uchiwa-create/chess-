@@ -585,7 +585,8 @@ export const ChessBoard = memo(function ChessBoard({
       onPointerMove={handleBoardPointerMove}
       onPointerUp={(e) => finishPointerInteraction(e, false)}
       onPointerCancel={(e) => finishPointerInteraction(e, true)}
-      className="relative flex-1 min-w-0 w-full max-w-[min(100%,calc(100vh-235px))] aspect-square rounded-md overflow-hidden shadow-[0_18px_48px_rgba(0,0,0,0.45)] ring-1 ring-[var(--border-strong)] select-none touch-none"
+      className="relative flex-1 min-w-0 w-full max-w-[min(100%,calc(100vh-235px))] aspect-square rounded-md overflow-hidden border-2 shadow-[0_18px_48px_rgba(0,0,0,0.45)] select-none touch-none"
+      style={{ borderColor: theme.frame }}
     >
       {/* 8x8 Square Grid (backgrounds, highlights, coordinates, legal indicators, classification badges) */}
       <div className="grid grid-cols-8 grid-rows-8 w-full h-full">

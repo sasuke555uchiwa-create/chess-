@@ -38,11 +38,14 @@ import {
   deleteReviewFromHistory,
   loadPreferences,
   loadSavedReviews,
+  PIECE_STYLES,
   playChessSound,
   savePreferences,
   saveReviewToHistory,
+  SOUND_PACKS,
   type BoardThemeKey,
   type PieceStyleKey,
+  type SoundPackKey,
   type StudioPreferences,
 } from "@/lib/preferences";
 import { ChessBoard } from "@/components/ChessBoard";
@@ -294,19 +297,34 @@ export default function Home() {
       if (clamped > 0) {
         const step = parsedGame.moves[clamped - 1];
         if (step) {
-          if (step.san.includes("#") || step.san.includes("+")) {
-            playChessSound("check", prefs.soundEnabled);
+          if (step.san.includes("#")) {
+            playChessSound("end", prefs.soundEnabled, prefs.soundPack);
+          } else if (step.san.includes("+")) {
+            playChessSound("check", prefs.soundEnabled, prefs.soundPack);
           } else if (step.san.startsWith("O-O")) {
-            playChessSound("castle", prefs.soundEnabled);
+            playChessSound("castle", prefs.soundEnabled, prefs.soundPack);
           } else if (step.san.includes("x")) {
-            playChessSound("capture", prefs.soundEnabled);
+            playChessSound("capture", prefs.soundEnabled, prefs.soundPack);
           } else {
-            playChessSound("move", prefs.soundEnabled);
+            playChessSound("move", prefs.soundEnabled, prefs.soundPack);
+          }
+
+          const analyzedCls = review?.moves[clamped - 1]?.classification;
+          if (analyzedCls === "brilliant") {
+            playChessSound("brilliant", prefs.soundEnabled, prefs.soundPack);
+          } else if (analyzedCls === "blunder") {
+            playChessSound("blunder", prefs.soundEnabled, prefs.soundPack);
           }
         }
       }
     },
-    [clearFollowUpTimers, parsedGame.moves, prefs.soundEnabled]
+    [
+      clearFollowUpTimers,
+      parsedGame.moves,
+      prefs.soundEnabled,
+      prefs.soundPack,
+      review,
+    ]
   );
 
   // Auto-play timer effect
@@ -448,7 +466,7 @@ export default function Home() {
       sequence.forEach((step, idx) => {
         const timerId = window.setTimeout(() => {
           setBranchStack(sequence.slice(0, idx + 1));
-          playChessSound("move", prefs.soundEnabled);
+          playChessSound("move", prefs.soundEnabled, prefs.soundPack);
           if (idx === sequence.length - 1) {
             setIsPlayingFollowUp(false);
           }
@@ -456,7 +474,7 @@ export default function Home() {
         followUpTimersRef.current.push(timerId);
       });
     },
-    [clearFollowUpTimers, prefs.soundEnabled]
+    [clearFollowUpTimers, prefs.soundEnabled, prefs.soundPack]
   );
 
   const handleBoardMoveAttempt = useCallback(
@@ -479,7 +497,7 @@ export default function Home() {
 
           if (targetMove && expectedUci && playedUci === expectedUci) {
             setBranchStack([{ fen: board.fen(), from: move.from, to: move.to }]);
-            playChessSound("castle", prefs.soundEnabled);
+            playChessSound("castle", prefs.soundEnabled, prefs.soundPack);
             setRetryState({
               active: true,
               targetPly: targetMove.ply,
@@ -488,7 +506,7 @@ export default function Home() {
             });
             return true;
           } else {
-            playChessSound("move", prefs.soundEnabled);
+            playChessSound("move", prefs.soundEnabled, prefs.soundPack);
             setRetryState({
               active: true,
               targetPly: retryState.targetPly,
@@ -516,12 +534,14 @@ export default function Home() {
           { fen: board.fen(), from: move.from, to: move.to },
         ]);
 
-        if (board.inCheck()) {
-          playChessSound("check", prefs.soundEnabled);
+        if (board.isGameOver()) {
+          playChessSound("end", prefs.soundEnabled, prefs.soundPack);
+        } else if (board.inCheck()) {
+          playChessSound("check", prefs.soundEnabled, prefs.soundPack);
         } else if (move.isCapture()) {
-          playChessSound("capture", prefs.soundEnabled);
+          playChessSound("capture", prefs.soundEnabled, prefs.soundPack);
         } else {
-          playChessSound("move", prefs.soundEnabled);
+          playChessSound("move", prefs.soundEnabled, prefs.soundPack);
         }
         return true;
       } catch {
@@ -535,6 +555,7 @@ export default function Home() {
       navigateToPly,
       parsedGame.moves,
       prefs.soundEnabled,
+      prefs.soundPack,
       retryState,
       review,
     ]
@@ -570,17 +591,17 @@ export default function Home() {
         setCurrentPly(move.ply - 1);
         setBranchStack([{ fen: board.fen(), from: played.from, to: played.to }]);
         if (board.inCheck()) {
-          playChessSound("check", prefs.soundEnabled);
+          playChessSound("check", prefs.soundEnabled, prefs.soundPack);
         } else if (played.isCapture()) {
-          playChessSound("capture", prefs.soundEnabled);
+          playChessSound("capture", prefs.soundEnabled, prefs.soundPack);
         } else {
-          playChessSound("move", prefs.soundEnabled);
+          playChessSound("move", prefs.soundEnabled, prefs.soundPack);
         }
       } catch {
         // ignore invalid branch move
       }
     },
-    [clearFollowUpTimers, prefs.soundEnabled]
+    [clearFollowUpTimers, prefs.soundEnabled, prefs.soundPack]
   );
 
   useEffect(() => {
@@ -837,6 +858,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => setActiveModal("history")}
+              aria-label="السجل"
               className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-white border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <History className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
@@ -846,6 +868,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => setActiveModal("settings")}
+              aria-label="التخصيص"
               className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-white border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Settings className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
@@ -1169,7 +1192,9 @@ export default function Home() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-xl bg-[var(--surface-1)] border border-[var(--border-strong)] p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto"
+            className={`w-full ${
+              activeModal === "settings" ? "max-w-xl" : "max-w-lg"
+            } rounded-xl bg-[var(--surface-1)] border border-[var(--border-strong)] p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto`}
           >
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
               <h2 className="text-sm font-bold text-white flex items-center gap-2">
@@ -1268,31 +1293,38 @@ export default function Home() {
 
             {activeModal === "settings" && (
               <div className="space-y-4">
+                {/* Board Themes with 2x2 Mini Swatch */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  <label className="text-xs font-semibold text-[var(--text-secondary)] block">
                     لون الرقعة
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     {(Object.keys(BOARD_THEMES) as BoardThemeKey[]).map(
                       (key) => {
                         const t = BOARD_THEMES[key];
+                        const isSelected = prefs.boardTheme === key;
                         return (
                           <button
                             key={key}
                             type="button"
                             onClick={() => updatePrefs({ boardTheme: key })}
-                            className={`px-2.5 py-2 rounded-lg text-xs flex items-center gap-2 border ${
-                              prefs.boardTheme === key
+                            aria-pressed={isSelected}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 border transition-colors ${
+                              isSelected
                                 ? "bg-teal-500/20 border-[var(--accent-primary)] text-white font-semibold"
-                                : "bg-[var(--surface-2)]/60 border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                                : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
                             }`}
                           >
                             <span
-                              className="w-3.5 h-3.5 rounded-sm shrink-0 border border-white/20"
-                              style={{
-                                background: `linear-gradient(135deg, ${t.light} 50%, ${t.dark} 50%)`,
-                              }}
-                            />
+                              className="w-7 h-7 rounded overflow-hidden grid grid-cols-2 grid-rows-2 shrink-0 border-2 shadow-sm"
+                              style={{ borderColor: t.frame }}
+                              aria-hidden="true"
+                            >
+                              <span style={{ backgroundColor: t.light }} />
+                              <span style={{ backgroundColor: t.dark }} />
+                              <span style={{ backgroundColor: t.dark }} />
+                              <span style={{ backgroundColor: t.light }} />
+                            </span>
                             <span className="truncate">{t.labelAr}</span>
                           </button>
                         );
@@ -1301,36 +1333,107 @@ export default function Home() {
                   </div>
                 </div>
 
+                {/* Piece Styles with White King + Black Knight Live Preview */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  <label className="text-xs font-semibold text-[var(--text-secondary)] block">
                     نمط القطع
                   </label>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        { key: "classic", label: "كلاسيكي" },
-                        { key: "staunton", label: "ستاونتن" },
-                        { key: "modern", label: "حديث" },
-                      ] as Array<{ key: PieceStyleKey; label: string }>
-                    ).map((st) => (
-                      <button
-                        key={st.key}
-                        type="button"
-                        onClick={() => updatePrefs({ pieceStyle: st.key })}
-                        className={`py-1.5 px-2 rounded-lg text-xs border ${
-                          prefs.pieceStyle === st.key
-                            ? "bg-[var(--accent-primary)] text-[#071312] border-[var(--accent-primary)] font-bold"
-                            : "bg-[var(--surface-2)]/60 border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                        }`}
-                      >
-                        {st.label}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    {(Object.keys(PIECE_STYLES) as PieceStyleKey[]).map(
+                      (key) => {
+                        const st = PIECE_STYLES[key];
+                        const isSelected = prefs.pieceStyle === key;
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => updatePrefs({ pieceStyle: key })}
+                            aria-pressed={isSelected}
+                            className={`w-[calc(50%-3px)] sm:w-[calc(25%-5px)] py-1.5 px-2 rounded-lg text-[11px] border flex flex-col items-center justify-center gap-1 transition-colors ${
+                              isSelected
+                                ? "bg-teal-500/20 border-[var(--accent-primary)] text-white font-bold"
+                                : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                            }`}
+                          >
+                            <div
+                              className="flex items-center justify-center gap-1 rounded px-1.5 py-0.5"
+                              style={{
+                                backgroundColor:
+                                  BOARD_THEMES[prefs.boardTheme].dark,
+                              }}
+                              aria-hidden="true"
+                            >
+                              <div className="w-6 h-6">
+                                <ChessPieceSvg
+                                  type="k"
+                                  color="w"
+                                  styleKey={key}
+                                />
+                              </div>
+                              <div className="w-6 h-6">
+                                <ChessPieceSvg
+                                  type="n"
+                                  color="b"
+                                  styleKey={key}
+                                />
+                              </div>
+                            </div>
+                            <span className="truncate max-w-full whitespace-nowrap">
+                              {st.labelAr}
+                            </span>
+                          </button>
+                        );
+                      }
+                    )}
                   </div>
                 </div>
 
+                {/* Sound Packs + Preview Button */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                      حزمة المؤثرات الصوتية
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playChessSound("move", prefs.soundPack);
+                        window.setTimeout(() => {
+                          playChessSound("capture", prefs.soundPack);
+                        }, 180);
+                      }}
+                      className="px-2.5 py-1 rounded-md bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--accent-primary)] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                      <span>تجربة</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(Object.keys(SOUND_PACKS) as SoundPackKey[]).map((key) => {
+                      const pack = SOUND_PACKS[key];
+                      const isSelected = prefs.soundPack === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => updatePrefs({ soundPack: key })}
+                          aria-pressed={isSelected}
+                          className={`py-2 px-3 rounded-lg text-xs border text-right flex items-center justify-between gap-2 transition-colors ${
+                            isSelected
+                              ? "bg-teal-500/20 border-[var(--accent-primary)] text-white font-semibold"
+                              : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                          }`}
+                        >
+                          <span className="truncate">{pack.labelAr}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Engine Depth */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                  <label className="text-xs font-semibold text-[var(--text-secondary)] block">
                     عمق التحليل (Stockfish)
                   </label>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -1351,8 +1454,9 @@ export default function Home() {
                   </div>
                 </div>
 
-                <div className="space-y-2 pt-1">
-                  <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer">
+                {/* Behavior Toggles */}
+                <div className="space-y-2 pt-1 border-t border-[var(--border-subtle)]">
+                  <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer pt-2">
                     <span>إظهار سهم أفضل نقلة</span>
                     <input
                       type="checkbox"

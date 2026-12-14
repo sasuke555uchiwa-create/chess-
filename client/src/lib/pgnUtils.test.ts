@@ -284,6 +284,48 @@ describe("pgnUtils", () => {
       })
     ).toBe("great");
   });
+
+  it("exposes all 10 board themes, 7 piece styles, and 4 sound packs with valid metadata", async () => {
+    const {
+      BOARD_THEMES,
+      PIECE_STYLES,
+      SOUND_PACKS,
+      DEFAULT_PREFERENCES,
+      playChessSound,
+    } = await import("./preferences");
+
+    expect(Object.keys(BOARD_THEMES)).toHaveLength(10);
+    for (const theme of Object.values(BOARD_THEMES)) {
+      expect(theme.light).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(theme.dark).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(theme.coordLight).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(theme.coordDark).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(theme.frame).toMatch(/^#[0-9A-Fa-f]{6}$/);
+    }
+
+    expect(Object.keys(PIECE_STYLES)).toEqual([
+      "classic",
+      "staunton",
+      "modern",
+      "neo",
+      "alpha",
+      "royal",
+      "minimal",
+    ]);
+
+    expect(Object.keys(SOUND_PACKS)).toEqual([
+      "classic_wood",
+      "crisp_modern",
+      "soft_minimal",
+      "arcade_retro",
+    ]);
+    expect(DEFAULT_PREFERENCES.soundPack).toBe("classic_wood");
+
+    // Calling playChessSound in Node (without window) must not throw
+    expect(() => playChessSound("move", "classic_wood")).not.toThrow();
+    expect(() => playChessSound("brilliant", true, "arcade_retro")).not.toThrow();
+  });
 });
+
 
 
