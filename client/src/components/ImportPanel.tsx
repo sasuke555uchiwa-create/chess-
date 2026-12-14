@@ -235,7 +235,7 @@ export function ImportPanel({
             type="button"
             disabled={isAnalyzing || !pgnInput.trim()}
             onClick={() => onLoadAndAnalyze(pgnInput, true)}
-            className="w-full py-2.5 px-4 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-[#071312] text-sm font-bold flex items-center justify-center gap-2 shadow-sm"
+            className="btn-chess-primary w-full py-2.5 px-4 disabled:opacity-45 disabled:cursor-not-allowed text-sm flex items-center justify-center gap-2"
           >
             {isAnalyzing ? (
               <Loader2 className="w-4 h-4 animate-spin" />

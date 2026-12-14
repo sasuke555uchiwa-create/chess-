@@ -153,7 +153,7 @@ export const MoveListTab = memo(function MoveListTab({
                 onClick={() => onSelectPly(m.ply)}
                 className={`px-2 py-1 rounded-md border text-xs font-mono tabular-nums flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                   currentPly === m.ply
-                    ? "bg-teal-500/20 border-teal-500/50 text-teal-200 font-semibold"
+                    ? "bg-[#81B64C]/20 border-[#81B64C]/55 text-[#C5EA9E] font-semibold"
                     : "bg-[var(--surface-2)]/70 border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)]"
                 }`}
               >
@@ -180,7 +180,7 @@ export const MoveListTab = memo(function MoveListTab({
               <button
                 type="button"
                 onClick={onClearBadgeFilter}
-                className="px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-300 text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap"
+                className="px-1.5 py-0.5 rounded bg-[#81B64C]/20 text-[#A7E16C] text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap"
               >
                 <span>{CLASSIFICATION_META[badgeFilter].labelAr}</span>
                 <X className="w-3 h-3" />
@@ -206,7 +206,7 @@ export const MoveListTab = memo(function MoveListTab({
                 }}
                 className={`px-2 py-0.5 rounded text-[11px] whitespace-nowrap shrink-0 ${
                   !badgeFilter && moveFilter === tab.key
-                    ? "bg-[var(--accent-primary)] text-[#071312] font-semibold"
+                    ? "bg-[var(--accent-primary)] text-white font-semibold"
                     : "bg-[var(--surface-1)] text-[var(--text-muted)] hover:text-white disabled:opacity-40"
                 }`}
               >
@@ -270,7 +270,7 @@ export const MoveListTab = memo(function MoveListTab({
                         onClick={() => onSelectPly(m.ply)}
                         className={`px-2.5 py-1.5 rounded flex items-center justify-between gap-1.5 font-mono transition-colors ${
                           isActive
-                            ? "bg-teal-500/20 text-teal-300 font-semibold"
+                            ? "bg-[#81B64C]/20 text-[#C5EA9E] font-semibold"
                             : "text-[var(--text-secondary)] hover:bg-white/[0.04] hover:text-white"
                         }`}
                         dir="ltr"

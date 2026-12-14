@@ -21,10 +21,10 @@ export const PlayerCrest = memo(function PlayerCrest({
   if (imgFailed) {
     return (
       <div
-        className={`${dim} rounded-md flex items-center justify-center border border-[var(--border-strong)] shrink-0 ${
+        className={`${dim} rounded-md flex items-center justify-center border shrink-0 ${
           side === "w"
-            ? "bg-[#EFF4F8] text-[#111827]"
-            : "bg-[var(--surface-2)] text-[var(--accent-primary)]"
+            ? "bg-[#F3F4F6] text-[#18181B] border-white/20"
+            : "bg-[#1E1D1B] text-[var(--accent-primary)] border-white/15"
         }`}
       >
         <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
@@ -40,7 +40,7 @@ export const PlayerCrest = memo(function PlayerCrest({
       alt={side === "w" ? "شعار اللاعب الأبيض" : "شعار اللاعب الأسود"}
       referrerPolicy="no-referrer"
       onError={() => setImgFailed(true)}
-      className={`${dim} rounded-md object-cover border border-[var(--border-strong)] shrink-0`}
+      className={`${dim} rounded-md object-cover border border-white/15 shrink-0`}
     />
   );
 });

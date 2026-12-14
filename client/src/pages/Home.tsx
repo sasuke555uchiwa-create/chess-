@@ -835,23 +835,24 @@ export default function Home() {
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)] flex flex-col">
       {/* Slim Top Navbar */}
       <header className="h-14 border-b border-[var(--border-subtle)] bg-[var(--surface-1)] sticky top-0 z-30 shrink-0">
-        <div className="max-w-[1360px] mx-auto w-full h-full px-4 sm:px-6 flex items-center justify-between gap-3">
+        <div className="max-w-[1360px] mx-auto w-full h-full px-3 sm:px-6 flex items-center justify-between gap-2">
           {/* Logo Right (RTL Start) */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <MirqabLogo className="w-8 h-8 shrink-0" />
+          <div className="flex items-center gap-2 shrink-0">
+            <MirqabLogo className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
             <h1 className="text-sm sm:text-base font-bold text-white whitespace-nowrap">
-              مِرقاب الشطرنج
+              <span className="sm:hidden">مِرقاب</span>
+              <span className="hidden sm:inline">مِرقاب الشطرنج</span>
             </h1>
           </div>
 
           {/* Action Buttons Left (RTL End) */}
-          <nav className="flex items-center gap-2 shrink-0">
+          <nav className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setActiveModal("import")}
-              className="px-3 py-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[#071312] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="btn-chess-primary px-2.5 py-1.5 text-xs sm:px-3.5 sm:text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
-              <Import className="w-3.5 h-3.5" />
+              <Import className="w-3.5 h-3.5 shrink-0" />
               <span>استيراد مباراة</span>
             </button>
 
@@ -859,7 +860,7 @@ export default function Home() {
               type="button"
               onClick={() => setActiveModal("history")}
               aria-label="السجل"
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-white border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="btn-chess-secondary px-2 py-1.5 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <History className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               <span className="hidden sm:inline">السجل</span>
@@ -869,7 +870,7 @@ export default function Home() {
               type="button"
               onClick={() => setActiveModal("settings")}
               aria-label="التخصيص"
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-white border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="btn-chess-secondary px-2 py-1.5 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Settings className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               <span className="hidden sm:inline">التخصيص</span>
@@ -881,7 +882,8 @@ export default function Home() {
                 updatePrefs({ soundEnabled: !prefs.soundEnabled })
               }
               title={prefs.soundEnabled ? "كتم الصوت" : "تفعيل الصوت"}
-              className="p-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--accent-primary)] border border-[var(--border-subtle)] shrink-0"
+              aria-label={prefs.soundEnabled ? "كتم الصوت" : "تفعيل الصوت"}
+              className="btn-chess-secondary p-2 text-[var(--accent-primary)] shrink-0"
             >
               {prefs.soundEnabled ? (
                 <Volume2 className="w-4 h-4" />
@@ -894,10 +896,10 @@ export default function Home() {
       </header>
 
       {/* Main 2-Column Balanced Workspace */}
-      <div className="flex-1 w-full max-w-[1360px] mx-auto px-4 sm:px-6 py-3 grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(380px,0.85fr)] gap-5 items-start">
+      <div className="flex-1 w-full max-w-[1360px] mx-auto px-3 sm:px-6 py-3 grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(380px,0.85fr)] gap-5 items-start">
         {/* Column 1: Board Stage */}
         <main className="w-full flex flex-col items-center justify-start">
-          <div className="w-full max-w-[min(572px,calc(100vh-205px))] mx-auto flex flex-col gap-2">
+          <div className="w-full max-w-[min(560px,calc(100vh-260px))] mx-auto flex flex-col gap-2">
             {engineError && (
               <div
                 role="alert"
@@ -947,8 +949,8 @@ export default function Home() {
                   title="دقة اللعب"
                   className={`px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold shrink-0 ${
                     topSide === "w"
-                      ? "bg-[#EFF4F8] text-[#111827]"
-                      : "bg-[#262D35] text-white border border-[var(--border-strong)]"
+                      ? "bg-[#F3F4F6] text-[#18181B]"
+                      : "bg-[#1E1D1B] text-[#F3F4F6] border border-white/15"
                   }`}
                 >
                   {(topSide === "w"
@@ -1032,8 +1034,8 @@ export default function Home() {
                     title="دقة اللعب"
                     className={`px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold shrink-0 ${
                       bottomSide === "w"
-                        ? "bg-[#EFF4F8] text-[#111827]"
-                        : "bg-[#262D35] text-white border border-[var(--border-strong)]"
+                        ? "bg-[#F3F4F6] text-[#18181B]"
+                        : "bg-[#1E1D1B] text-[#F3F4F6] border border-white/15"
                     }`}
                   >
                     {(bottomSide === "w"
@@ -1046,15 +1048,16 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Single Clean Control Bar */}
-            <div className="w-full flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-1.5 sm:p-2">
-              <div className="flex items-center gap-1" dir="ltr">
+            {/* Unified Tactile Chess.com Bottom Control Bar */}
+            <div className="w-full rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-2 space-y-2">
+              <div className="grid grid-cols-5 gap-1.5 w-full" dir="ltr">
                 <button
                   type="button"
                   onClick={handleStepFirst}
                   disabled={currentPly === 0 && branchStack.length === 0}
                   title="البداية (Home)"
-                  className="p-1.5 sm:p-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-35 text-[var(--text-primary)]"
+                  aria-label="البداية"
+                  className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
                 >
                   <ChevronFirst className="w-4 h-4" />
                 </button>
@@ -1063,7 +1066,8 @@ export default function Home() {
                   onClick={handleStepPrev}
                   disabled={currentPly === 0 && branchStack.length === 0}
                   title="النقلة السابقة (ArrowLeft)"
-                  className="p-1.5 sm:p-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-35 text-[var(--text-primary)]"
+                  aria-label="النقلة السابقة"
+                  className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -1072,10 +1076,11 @@ export default function Home() {
                   type="button"
                   onClick={handleToggleAutoPlay}
                   title={isAutoPlaying ? "إيقاف التشغيل التلقائي" : "تشغيل تلقائي"}
-                  className={`p-1.5 sm:p-2 rounded-lg border ${
+                  aria-label={isAutoPlaying ? "إيقاف التشغيل التلقائي" : "تشغيل تلقائي"}
+                  className={`h-10 flex items-center justify-center ${
                     isAutoPlaying
-                      ? "bg-[var(--accent-primary)] text-[#071312] border-[var(--accent-primary)]"
-                      : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--accent-primary)] border-[var(--border-subtle)]"
+                      ? "btn-chess-primary"
+                      : "btn-chess-secondary text-[var(--accent-primary)]"
                   }`}
                 >
                   {isAutoPlaying ? (
@@ -1090,7 +1095,8 @@ export default function Home() {
                   onClick={handleStepNext}
                   disabled={currentPly >= parsedGame.moves.length}
                   title="النقلة التالية (ArrowRight)"
-                  className="p-1.5 sm:p-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-35 text-[var(--text-primary)]"
+                  aria-label="النقلة التالية"
+                  className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -1099,48 +1105,59 @@ export default function Home() {
                   onClick={handleStepLast}
                   disabled={currentPly >= parsedGame.moves.length}
                   title="النهاية (End)"
-                  className="p-1.5 sm:p-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-35 text-[var(--text-primary)]"
+                  aria-label="النهاية"
+                  className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
                 >
                   <ChevronLast className="w-4 h-4" />
                 </button>
-                <span className="px-1.5 font-mono tabular-nums text-[11px] sm:text-xs text-[var(--text-muted)]">
-                  {currentPly}/{parsedGame.moves.length}
-                </span>
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleToggleOrientation}
-                  title="قلب الرقعة"
-                  className="px-2 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-xs text-[var(--text-secondary)] flex items-center gap-1 border border-[var(--border-subtle)] whitespace-nowrap shrink-0"
-                >
-                  <FlipVertical2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                  <span>قلب</span>
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleToggleOrientation}
+                    title="قلب الرقعة"
+                    className="btn-chess-secondary h-9 px-3 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <FlipVertical2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    <span>قلب</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    updatePrefs({ showBestMoveArrow: !prefs.showBestMoveArrow })
-                  }
-                  title="إظهار أو إخفاء سهم النقلة الأفضل"
-                  className={`px-2 py-1.5 rounded-lg text-xs flex items-center gap-1 border whitespace-nowrap shrink-0 ${
-                    prefs.showBestMoveArrow
-                      ? "bg-teal-500/15 border-teal-500/45 text-teal-300"
-                      : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-muted)] border-[var(--border-subtle)]"
-                  }`}
-                >
-                  <Navigation className="w-3.5 h-3.5" />
-                  <span>سهم الأفضل</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updatePrefs({ showBestMoveArrow: !prefs.showBestMoveArrow })
+                    }
+                    title="إظهار أو إخفاء سهم النقلة الأفضل"
+                    aria-pressed={prefs.showBestMoveArrow}
+                    className={`btn-chess-secondary h-9 px-3 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                      prefs.showBestMoveArrow
+                        ? "text-[#A7E16C]"
+                        : "text-[var(--text-muted)]"
+                    }`}
+                  >
+                    <Navigation
+                      className={`w-3.5 h-3.5 ${
+                        prefs.showBestMoveArrow
+                          ? "text-[#81B64C]"
+                          : "text-[var(--text-muted)]"
+                      }`}
+                    />
+                    <span>سهم الأفضل</span>
+                  </button>
+
+                  <span className="px-1.5 font-mono tabular-nums text-xs text-[var(--text-muted)]">
+                    {currentPly}/{parsedGame.moves.length}
+                  </span>
+                </div>
 
                 {!review && (
                   <button
                     type="button"
                     disabled={isAnalyzing}
                     onClick={() => handleLoadAndAnalyze(parsedGame.pgn, true)}
-                    className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-50 text-[#071312] text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
+                    className="btn-chess-primary w-full sm:w-auto h-9 px-3.5 disabled:opacity-50 text-xs flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>{isAnalyzing ? "جارٍ التحليل..." : "حلّل المباراة"}</span>
@@ -1311,7 +1328,7 @@ export default function Home() {
                             aria-pressed={isSelected}
                             className={`px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 border transition-colors ${
                               isSelected
-                                ? "bg-teal-500/20 border-[var(--accent-primary)] text-white font-semibold"
+                                ? "bg-[#81B64C]/20 border-[var(--accent-primary)] text-white font-semibold"
                                 : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
                             }`}
                           >
@@ -1351,7 +1368,7 @@ export default function Home() {
                             aria-pressed={isSelected}
                             className={`w-[calc(50%-3px)] sm:w-[calc(25%-5px)] py-1.5 px-2 rounded-lg text-[11px] border flex flex-col items-center justify-center gap-1 transition-colors ${
                               isSelected
-                                ? "bg-teal-500/20 border-[var(--accent-primary)] text-white font-bold"
+                                ? "bg-[#81B64C]/20 border-[var(--accent-primary)] text-white font-bold"
                                 : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
                             }`}
                           >
@@ -1420,7 +1437,7 @@ export default function Home() {
                           aria-pressed={isSelected}
                           className={`py-2 px-3 rounded-lg text-xs border text-right flex items-center justify-between gap-2 transition-colors ${
                             isSelected
-                              ? "bg-teal-500/20 border-[var(--accent-primary)] text-white font-semibold"
+                              ? "bg-[#81B64C]/20 border-[var(--accent-primary)] text-white font-semibold"
                               : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
                           }`}
                         >
@@ -1444,7 +1461,7 @@ export default function Home() {
                         onClick={() => updatePrefs({ analysisDepth: d })}
                         className={`py-1.5 px-2 rounded-lg font-mono tabular-nums text-xs border ${
                           prefs.analysisDepth === d
-                            ? "bg-[var(--accent-primary)] text-[#071312] border-[var(--accent-primary)] font-bold"
+                            ? "bg-[var(--accent-primary)] text-white border-[var(--accent-primary)] font-bold"
                             : "bg-[var(--surface-2)]/60 border-[var(--border-subtle)] text-[var(--text-secondary)]"
                         }`}
                       >
@@ -1464,7 +1481,7 @@ export default function Home() {
                       onChange={(e) =>
                         updatePrefs({ showBestMoveArrow: e.target.checked })
                       }
-                      className="accent-[#14B8A6] w-4 h-4"
+                      className="accent-[#81B64C] w-4 h-4"
                     />
                   </label>
                   <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer">
@@ -1475,7 +1492,7 @@ export default function Home() {
                       onChange={(e) =>
                         updatePrefs({ animationsEnabled: e.target.checked })
                       }
-                      className="accent-[#14B8A6] w-4 h-4"
+                      className="accent-[#81B64C] w-4 h-4"
                     />
                   </label>
                 </div>

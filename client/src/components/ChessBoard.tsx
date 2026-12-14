@@ -585,7 +585,7 @@ export const ChessBoard = memo(function ChessBoard({
       onPointerMove={handleBoardPointerMove}
       onPointerUp={(e) => finishPointerInteraction(e, false)}
       onPointerCancel={(e) => finishPointerInteraction(e, true)}
-      className="relative flex-1 min-w-0 w-full max-w-[min(100%,calc(100vh-235px))] aspect-square rounded-md overflow-hidden border-2 shadow-[0_18px_48px_rgba(0,0,0,0.45)] select-none touch-none"
+      className="relative flex-1 min-w-0 w-full max-w-[min(100%,calc(100vh-260px))] aspect-square rounded-md overflow-hidden border-2 shadow-[0_18px_48px_rgba(0,0,0,0.45)] select-none touch-none"
       style={{ borderColor: theme.frame }}
     >
       {/* 8x8 Square Grid (backgrounds, highlights, coordinates, legal indicators, classification badges) */}
@@ -621,7 +621,7 @@ export const ChessBoard = memo(function ChessBoard({
                   : "rgba(245, 214, 70, 0.42)"
                 : null;
 
-            const showRankLabel = cIdx === 0;
+            const showRankLabel = cIdx === 7;
             const showFileLabel = rIdx === 7;
             const coordColor = isLight ? theme.coordLight : theme.coordDark;
 
@@ -705,7 +705,7 @@ export const ChessBoard = memo(function ChessBoard({
                 {/* Coordinates */}
                 {showRankLabel && (
                   <span
-                    className="absolute top-0.5 left-1 font-mono text-[10px] font-semibold leading-none pointer-events-none"
+                    className="absolute top-0.5 right-1 font-mono text-[10px] font-bold leading-none opacity-80 pointer-events-none"
                     style={{ color: coordColor }}
                   >
                     {rank}
@@ -713,7 +713,7 @@ export const ChessBoard = memo(function ChessBoard({
                 )}
                 {showFileLabel && (
                   <span
-                    className="absolute bottom-0.5 right-1 font-mono text-[10px] font-semibold leading-none pointer-events-none"
+                    className="absolute bottom-0.5 left-1 font-mono text-[10px] font-bold leading-none opacity-80 pointer-events-none"
                     style={{ color: coordColor }}
                   >
                     {file}

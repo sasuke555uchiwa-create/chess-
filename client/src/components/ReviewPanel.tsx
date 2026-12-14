@@ -193,7 +193,7 @@ export const ReviewPanel = memo(function ReviewPanel({
                 onClick={() => setActiveTab(id)}
                 className={`px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1 ${
                   isActive
-                    ? "bg-[var(--accent-primary)] text-[#071312] font-bold"
+                    ? "bg-[var(--accent-primary)] text-white font-bold shadow-xs"
                     : "text-[var(--text-muted)] hover:text-white"
                 }`}
               >
@@ -354,7 +354,7 @@ export const ReviewPanel = memo(function ReviewPanel({
               <button
                 type="button"
                 onClick={onExitBranch}
-                className="px-2.5 py-1 rounded bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[#071312] font-bold whitespace-nowrap"
+                className="btn-chess-primary px-2.5 py-1 text-xs whitespace-nowrap"
               >
                 العودة للمباراة
               </button>

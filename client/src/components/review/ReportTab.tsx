@@ -118,7 +118,7 @@ export const ReportTab = memo(function ReportTab({
           </div>
 
           <div className="flex flex-col items-center gap-1">
-            <div className="w-full py-1.5 px-2 rounded-md bg-[#EFF4F8] text-[#111827] font-mono tabular-nums text-base font-extrabold text-center shadow-sm">
+            <div className="w-full py-1.5 px-2 rounded-md bg-[#F3F4F6] text-[#18181B] font-mono tabular-nums text-base font-extrabold text-center shadow-sm">
               {review.white.accuracy.toFixed(1)}%
             </div>
             <span className="text-[10px] font-mono tabular-nums text-[var(--accent-primary)] font-semibold">
@@ -129,7 +129,7 @@ export const ReportTab = memo(function ReportTab({
           <div aria-hidden="true" />
 
           <div className="flex flex-col items-center gap-1">
-            <div className="w-full py-1.5 px-2 rounded-md bg-[#262D35] text-white border border-[var(--border-strong)] font-mono tabular-nums text-base font-extrabold text-center shadow-sm">
+            <div className="w-full py-1.5 px-2 rounded-md bg-[#1E1D1B] text-[#F3F4F6] border border-white/15 font-mono tabular-nums text-base font-extrabold text-center shadow-sm">
               {review.black.accuracy.toFixed(1)}%
             </div>
             <span className="text-[10px] font-mono tabular-nums text-[var(--accent-primary)] font-semibold">
@@ -184,9 +184,17 @@ export const ReportTab = memo(function ReportTab({
 
         {/* Coach Overall Summary Verdict */}
         {review.coachVerdictAr && (
-          <div className="pt-2 border-t border-[var(--border-subtle)] flex items-start gap-2.5 text-xs text-[var(--text-secondary)] leading-relaxed">
-            <MirqabLogo className="w-7 h-7 shrink-0 mt-0.5" />
-            <p>{review.coachVerdictAr}</p>
+          <div className="pt-2.5 border-t border-[var(--border-subtle)] flex items-start gap-2.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+            <div className="w-8 h-8 rounded-full bg-[#262522] border border-[#81B64C]/50 flex items-center justify-center shrink-0">
+              <MirqabLogo className="w-6 h-6" />
+            </div>
+            <div className="flex-1 min-w-0 bg-[#262522] border border-white/10 rounded-xl relative px-3 py-2">
+              <span
+                aria-hidden="true"
+                className="w-2.5 h-2.5 rotate-45 bg-[#262522] border-t border-r border-white/10 absolute top-3 -right-[6px]"
+              />
+              <p>{review.coachVerdictAr}</p>
+            </div>
           </div>
         )}
 
@@ -194,7 +202,7 @@ export const ReportTab = memo(function ReportTab({
         <button
           type="button"
           onClick={onStartReview}
-          className="w-full py-2.5 px-4 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[#071312] text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-black/25 whitespace-nowrap"
+          className="btn-chess-primary w-full py-2.5 px-4 text-sm flex items-center justify-center gap-2 whitespace-nowrap"
         >
           <span>بدء المراجعة</span>
           <ChevronLeft className="w-4 h-4" />

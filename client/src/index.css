@@ -33,29 +33,29 @@
 
 :root,
 .dark {
-  --background: #121417;
-  --foreground: #f1f5f9;
-  --surface-1: #1a1d21;
-  --surface-2: #22262b;
-  --surface-3: #2a2f36;
-  --accent-primary: #14b8a6;
-  --accent-primary-hover: #0d9488;
-  --accent-teal: #14b8a6;
-  --accent-teal-hover: #0d9488;
-  --accent-green: #14b8a6;
-  --accent-green-hover: #0d9488;
-  --text-primary: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-  --border-subtle: rgba(255, 255, 255, 0.06);
-  --border-strong: rgba(255, 255, 255, 0.12);
+  --background: #302E2B;
+  --foreground: #F3F4F6;
+  --surface-1: #262522;
+  --surface-2: #3C3A37;
+  --surface-3: #4A4844;
+  --accent-primary: #81B64C;
+  --accent-primary-hover: #95BB4A;
+  --accent-teal: #81B64C;
+  --accent-teal-hover: #95BB4A;
+  --accent-green: #81B64C;
+  --accent-green-hover: #95BB4A;
+  --text-primary: #F3F4F6;
+  --text-secondary: #E5E5E5;
+  --text-muted: #A8A6A1;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.15);
 
   --card: var(--surface-1);
   --card-foreground: var(--foreground);
-  --popover: #1a1d21;
+  --popover: #262522;
   --popover-foreground: var(--foreground);
   --primary: var(--accent-primary);
-  --primary-foreground: #071312;
+  --primary-foreground: #FFFFFF;
   --secondary: var(--surface-2);
   --secondary-foreground: var(--text-secondary);
   --muted: var(--surface-2);
@@ -100,13 +100,51 @@
       background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
       border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
       color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1),
       transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
       opacity 150ms ease;
   }
 
-  button:not(:disabled):active {
+  button:not(:disabled):not(.btn-chess-primary):not(.btn-chess-secondary):active {
     transform: scale(0.98);
   }
+}
+
+/* Chess.com Signature 3D Tactile Buttons */
+.btn-chess-primary {
+  background-color: #81B64C;
+  color: #FFFFFF;
+  font-weight: 700;
+  border-radius: 8px;
+  box-shadow: 0 4px 0 #45753C;
+  transition: all 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-chess-primary:hover:not(:disabled) {
+  background-color: #95BB4A;
+}
+
+.btn-chess-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #45753C;
+}
+
+.btn-chess-secondary {
+  background-color: #3C3A37;
+  color: #E5E5E5;
+  border-radius: 8px;
+  box-shadow: 0 3px 0 #21201D;
+  transition: all 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-chess-secondary:hover:not(:disabled) {
+  background-color: #4A4844;
+  color: #FFFFFF;
+}
+
+.btn-chess-secondary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #21201D;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -125,16 +163,16 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(18, 20, 23, 0.7);
+  background: rgba(38, 37, 34, 0.75);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.16);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(20, 184, 166, 0.45);
+  background: rgba(129, 182, 76, 0.5);
 }
 
 /* Chess.com Game Review signature move badge & square animations */
