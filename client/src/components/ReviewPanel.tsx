@@ -49,6 +49,10 @@ interface ReviewPanelProps {
   headers: Record<string, string>;
   result?: string;
   detectedOpening?: { eco: string; nameAr: string } | null;
+  whiteAvatar?: string | null;
+  blackAvatar?: string | null;
+  whiteTitle?: string | null;
+  blackTitle?: string | null;
   onSelectPly: (ply: number) => void;
   onCancelAnalysis?: () => void;
   onApplyBestMove: (uci: string) => void;
@@ -78,6 +82,10 @@ export const ReviewPanel = memo(function ReviewPanel({
   headers,
   result,
   detectedOpening,
+  whiteAvatar,
+  blackAvatar,
+  whiteTitle,
+  blackTitle,
   onSelectPly,
   onCancelAnalysis,
   onApplyBestMove,
@@ -398,6 +406,10 @@ export const ReviewPanel = memo(function ReviewPanel({
             review={review}
             whiteName={whiteName}
             blackName={blackName}
+            whiteAvatar={whiteAvatar}
+            blackAvatar={blackAvatar}
+            whiteTitle={whiteTitle}
+            blackTitle={blackTitle}
             currentPly={currentPly}
             onJumpToClassification={handleJumpToClassification}
             onStartReview={handleStartReviewFromReport}

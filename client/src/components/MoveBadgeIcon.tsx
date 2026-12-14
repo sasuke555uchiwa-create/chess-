@@ -19,9 +19,8 @@ const SIZE_MAP: Record<NonNullable<MoveBadgeIconProps["size"]>, string> = {
   fill: "w-full h-full",
 };
 
-const GENERATED_BADGE_IMAGES: Record<
-  MoveClassification,
-  { src: string; scaleClass: string }
+const GENERATED_BADGE_IMAGES: Partial<
+  Record<MoveClassification, { src: string; scaleClass: string }>
 > = {
   brilliant: {
     src: "/assets/badge_brilliant_1797162688062.jpg",
@@ -93,6 +92,30 @@ export function MoveBadgeIcon({
           onError={() => setImgFailed(true)}
           className={`w-full h-full object-cover ${imgSpec.scaleClass}`}
         />
+      </span>
+    );
+  }
+
+  if (classification === "forced") {
+    return (
+      <span
+        title={meta.labelAr}
+        aria-label={meta.labelAr}
+        className={`inline-flex items-center justify-center shrink-0 rounded-full text-white select-none bg-[#64748B] ${SIZE_MAP[size]} ${ringClass} ${className}`}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          className="w-[62%] h-[62%]"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M5 12h14" />
+          <path d="m13 6 6 6-6 6" />
+        </svg>
       </span>
     );
   }

@@ -53,6 +53,7 @@ interface ChessBoardProps {
   threatArrow?: { from: string; to: string } | null;
   animationsEnabled?: boolean;
   animationKey?: string | number;
+  gameEndResult?: "1-0" | "0-1" | "1/2-1/2" | null;
   onMoveAttempt?: (from: string, to: string, promotion?: string) => boolean;
 }
 
@@ -202,6 +203,7 @@ export const ChessBoard = memo(function ChessBoard({
   threatArrow,
   animationsEnabled = true,
   animationKey,
+  gameEndResult = null,
   onMoveAttempt,
 }: ChessBoardProps) {
   const theme = BOARD_THEMES[themeKey];
@@ -294,6 +296,16 @@ export const ChessBoard = memo(function ChessBoard({
     const kingSquares = chess.findPiece({ type: "k", color: turn });
     return kingSquares[0] ?? null;
   }, [chess]);
+
+  const { whiteKingSquare, blackKingSquare } = useMemo(() => {
+    if (!gameEndResult) {
+      return { whiteKingSquare: null, blackKingSquare: null };
+    }
+    return {
+      whiteKingSquare: chess.findPiece({ type: "k", color: "w" })[0] ?? null,
+      blackKingSquare: chess.findPiece({ type: "k", color: "b" })[0] ?? null,
+    };
+  }, [chess, gameEndResult]);
 
   const orderedRanks = useMemo(
     () => (orientation === "w" ? RANKS : [...RANKS].reverse()),
@@ -609,6 +621,19 @@ export const ChessBoard = memo(function ChessBoard({
               moveClassification && lastMove?.to === square
             );
 
+            let kingEndBadge: "win" | "loss" | "draw" | null = null;
+            if (gameEndResult === "1-0") {
+              if (square === whiteKingSquare) kingEndBadge = "win";
+              else if (square === blackKingSquare) kingEndBadge = "loss";
+            } else if (gameEndResult === "0-1") {
+              if (square === blackKingSquare) kingEndBadge = "win";
+              else if (square === whiteKingSquare) kingEndBadge = "loss";
+            } else if (gameEndResult === "1/2-1/2") {
+              if (square === whiteKingSquare || square === blackKingSquare) {
+                kingEndBadge = "draw";
+              }
+            }
+
             let bgColor = isLight ? theme.light : theme.dark;
             if (isSelected) {
               bgColor = isLight ? theme.highlightLight : theme.highlightDark;
@@ -750,6 +775,51 @@ export const ChessBoard = memo(function ChessBoard({
                         <span className="absolute -bottom-1 -right-1 w-1.5 h-1.5 rounded-full bg-[#26C2A3] animate-sparkle-twinkle" />
                         <span className="absolute -top-1.5 right-1/4 w-1 h-1 rounded-full bg-white animate-sparkle-twinkle" />
                       </>
+                    )}
+                  </div>
+                )}
+
+                {/* End-of-Game King Crown / Loss / Draw Badge */}
+                {kingEndBadge && (
+                  <div
+                    data-king-badge={kingEndBadge}
+                    aria-label={
+                      kingEndBadge === "win"
+                        ? "الملك الفائز"
+                        : kingEndBadge === "loss"
+                          ? "الملك الخاسر"
+                          : "تعادل"
+                    }
+                    className={`absolute ${
+                      showBadge
+                        ? `${rIdx === 0 ? "top-[3%]" : "-top-[14%]"} ${cIdx === 0 ? "left-[3%]" : "-left-[14%]"}`
+                        : badgePosClass
+                    } w-[36%] h-[36%] z-30 pointer-events-none rounded-full flex items-center justify-center text-white ring-2 ring-black/35 shadow-lg ${
+                      animationsEnabled ? "animate-badge-pop" : ""
+                    } ${
+                      kingEndBadge === "win"
+                        ? "bg-[#81B64C]"
+                        : kingEndBadge === "loss"
+                          ? "bg-[#CA3431]"
+                          : "bg-[#6B7280]"
+                    }`}
+                  >
+                    {kingEndBadge === "win" ? (
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="w-[62%] h-[62%] fill-current text-[#FEF08A]"
+                        aria-hidden="true"
+                      >
+                        <path d="M5 16L3 6l5.5 4.5L12 4l3.5 6.5L21 6l-2 10H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z" />
+                      </svg>
+                    ) : kingEndBadge === "loss" ? (
+                      <span className="font-mono font-black text-[11px] sm:text-xs leading-none">
+                        #
+                      </span>
+                    ) : (
+                      <span className="font-mono font-black text-[11px] sm:text-xs leading-none">
+                        ½
+                      </span>
                     )}
                   </div>
                 )}

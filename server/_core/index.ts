@@ -14,15 +14,19 @@ import {
   type ExplorerResponse,
   type GameReviewResult,
   type MoveClassification,
+  type PlayerProfileInfo,
   type TablebaseMove,
   type TablebaseResponse,
   type TacticalMotifSummary,
 } from "../../shared/chess";
 import { extractTacticalMotifs } from "../../shared/tacticalMotifs";
 import {
+  fetchChessComPlayerProfile,
   fetchChessComUserGames,
   importGameFromUrl,
   ImportError,
+  normalizePlayerLookupName,
+  sanitizeExternalHttpsUrl,
 } from "../importService";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -34,6 +38,7 @@ const sharedReviews = new Map<string, GameReviewResult>();
 const coachCache = new Map<string, CoachExplainResponse>();
 const explorerCache = new Map<string, ExplorerResponse>();
 const tablebaseCache = new Map<string, TablebaseResponse>();
+const playerProfileCache = new Map<string, PlayerProfileInfo>();
 
 function setBoundedCache<K, V>(map: Map<K, V>, key: K, val: V, limit: number) {
   if (map.has(key)) map.delete(key);
@@ -147,6 +152,150 @@ export function createApp() {
       return res
         .status(500)
         .json({ error: "تعذّر جلب مباريات الحساب من Chess.com." });
+    }
+  });
+
+  // Cached Player Avatar & Title Lookup (Chess.com, Lichess, Wikipedia historical portraits)
+  app.get("/api/player-profile", async (req, res) => {
+    const rawName =
+      typeof req.query.name === "string"
+        ? req.query.name.replace(/[\r\n\t]+/g, " ").trim().slice(0, 120)
+        : "";
+    const rawSource =
+      typeof req.query.source === "string"
+        ? req.query.source.trim().toLowerCase()
+        : "auto";
+
+    if (!rawName) {
+      return res.json({
+        name: "",
+        avatarUrl: null,
+        title: null,
+      } satisfies PlayerProfileInfo);
+    }
+
+    const source =
+      rawSource === "chesscom" ||
+      rawSource === "lichess" ||
+      rawSource === "wikipedia" ||
+      rawSource === "pgn"
+        ? rawSource
+        : "auto";
+
+    const normalizedName = normalizePlayerLookupName(rawName);
+    const cacheKey = `${source}:${(normalizedName || rawName).toLowerCase()}`;
+    const cached = playerProfileCache.get(cacheKey);
+    if (cached) {
+      return res.json(cached);
+    }
+
+    const genericNames = new Set([
+      "white",
+      "black",
+      "الأبيض",
+      "الأسود",
+      "player",
+      "unknown",
+      "anonymous",
+      "anon",
+    ]);
+
+    if (
+      !normalizedName ||
+      genericNames.has(normalizedName.toLowerCase()) ||
+      genericNames.has(rawName.toLowerCase())
+    ) {
+      return res.json({
+        name: rawName,
+        avatarUrl: null,
+        title: null,
+      } satisfies PlayerProfileInfo);
+    }
+
+    try {
+      if (source === "chesscom") {
+        const cc = await fetchChessComPlayerProfile(rawName);
+        const payload: PlayerProfileInfo = {
+          name: rawName,
+          avatarUrl: cc.avatar,
+          title: cc.title,
+          source: "chesscom",
+        };
+        setBoundedCache(playerProfileCache, cacheKey, payload, 300);
+        return res.json(payload);
+      }
+
+      if (source === "lichess") {
+        let title: string | null = null;
+        if (/^[a-z0-9_-]{2,32}$/i.test(rawName)) {
+          const lichessRes = await fetch(
+            `https://lichess.org/api/user/${encodeURIComponent(rawName)}`,
+            {
+              headers: {
+                Accept: "application/json",
+                "User-Agent": "MirqabChessAnalyzer/1.0",
+              },
+              signal: AbortSignal.timeout(4000),
+            }
+          );
+          if (lichessRes.ok) {
+            const userJson = (await lichessRes.json()) as { title?: unknown };
+            if (typeof userJson.title === "string" && userJson.title.trim()) {
+              title = userJson.title.trim().toUpperCase();
+            }
+          }
+        }
+        const payload: PlayerProfileInfo = {
+          name: rawName,
+          avatarUrl: null,
+          title,
+          source: "lichess",
+        };
+        setBoundedCache(playerProfileCache, cacheKey, payload, 300);
+        return res.json(payload);
+      }
+
+      // Wikipedia historical / famous player portrait lookup
+      let avatarUrl: string | null = null;
+      const slug = normalizedName.replace(/\s+/g, "_");
+      const wikiRes = await fetch(
+        `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(slug)}`,
+        {
+          headers: {
+            Accept: "application/json",
+            "User-Agent": "MirqabChessAnalyzer/1.0 (+https://chess-analyzer.local)",
+          },
+          signal: AbortSignal.timeout(4500),
+        }
+      );
+
+      if (wikiRes.ok) {
+        const wikiJson = (await wikiRes.json()) as {
+          type?: string;
+          thumbnail?: { source?: string };
+        };
+        if (wikiJson.type === "standard") {
+          const thumb = sanitizeExternalHttpsUrl(wikiJson.thumbnail?.source);
+          if (thumb && !/\.svg(?:\?|$)/i.test(thumb)) {
+            avatarUrl = thumb;
+          }
+        }
+      }
+
+      const payload: PlayerProfileInfo = {
+        name: rawName,
+        avatarUrl,
+        title: null,
+        source: "wikipedia",
+      };
+      setBoundedCache(playerProfileCache, cacheKey, payload, 300);
+      return res.json(payload);
+    } catch {
+      return res.json({
+        name: rawName,
+        avatarUrl: null,
+        title: null,
+      } satisfies PlayerProfileInfo);
     }
   });
 

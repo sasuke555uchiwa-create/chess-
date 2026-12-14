@@ -1,7 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { ImportError, parseGameUrl } from "./importService";
+import axios from "axios";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  ImportError,
+  importGameFromUrl,
+  normalizePlayerLookupName,
+  parseGameUrl,
+  sanitizeExternalHttpsUrl,
+} from "./importService";
 
 describe("parseGameUrl", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("parses standard Lichess URLs and black orientation suffix", () => {
     expect(parseGameUrl("https://lichess.org/AbCd1234/black")).toEqual({
       source: "lichess",
@@ -40,5 +51,60 @@ describe("parseGameUrl", () => {
     expect(() => parseGameUrl("https://example.com/game/123")).toThrowError(
       ImportError
     );
+  });
+
+  it("normalizes Last, First and Arabic famous player names and validates HTTPS URLs", () => {
+    expect(normalizePlayerLookupName("Morphy, Paul")).toBe("Paul Morphy");
+    expect(normalizePlayerLookupName("Carlsen, Magnus")).toBe("Magnus Carlsen");
+    expect(normalizePlayerLookupName("بول مورفي")).toBe("Paul Morphy");
+    expect(normalizePlayerLookupName("?")).toBe("");
+
+    expect(
+      sanitizeExternalHttpsUrl("https://images.chesscomfiles.com/avatar.jpg")
+    ).toBe("https://images.chesscomfiles.com/avatar.jpg");
+    expect(sanitizeExternalHttpsUrl("http://insecure.example.com/a.jpg")).toBeNull();
+    expect(sanitizeExternalHttpsUrl("javascript:alert(1)")).toBeNull();
+  });
+
+  it("attaches whiteAvatar, blackAvatar, whiteTitle, and blackTitle on Chess.com URL import", async () => {
+    vi.spyOn(axios, "get").mockImplementation(async (url: string) => {
+      if (url.includes("/callback/live/game/")) {
+        return {
+          data: {
+            pgn: '[Event "Live Chess"]\n[White "Hikaru"]\n[Black "MagnusCarlsen"]\n\n1. e4 e5 1-0',
+          },
+        } as any;
+      }
+      if (url.endsWith("/pub/player/hikaru")) {
+        return {
+          data: {
+            avatar: "https://images.chesscomfiles.com/hikaru.jpeg",
+            title: "GM",
+          },
+        } as any;
+      }
+      if (url.endsWith("/pub/player/magnuscarlsen")) {
+        return {
+          data: {
+            avatar: "https://images.chesscomfiles.com/magnus.jpeg",
+            title: "gm",
+          },
+        } as any;
+      }
+      throw new Error(`Unexpected url: ${url}`);
+    });
+
+    const imported = await importGameFromUrl(
+      "https://www.chess.com/game/live/1234567890"
+    );
+    expect(imported.source).toBe("chesscom");
+    expect(imported.whiteAvatar).toBe(
+      "https://images.chesscomfiles.com/hikaru.jpeg"
+    );
+    expect(imported.blackAvatar).toBe(
+      "https://images.chesscomfiles.com/magnus.jpeg"
+    );
+    expect(imported.whiteTitle).toBe("GM");
+    expect(imported.blackTitle).toBe("GM");
   });
 });

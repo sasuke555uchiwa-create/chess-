@@ -41,6 +41,7 @@ describe("pgnUtils", () => {
           excellent: 0,
           good: 0,
           book: 0,
+          forced: 0,
           inaccuracy: 0,
           mistake: 0,
           miss: 0,
@@ -58,6 +59,7 @@ describe("pgnUtils", () => {
           excellent: 0,
           good: 0,
           book: 0,
+          forced: 0,
           inaccuracy: 0,
           mistake: 0,
           miss: 0,
@@ -324,6 +326,40 @@ describe("pgnUtils", () => {
     // Calling playChessSound in Node (without window) must not throw
     expect(() => playChessSound("move", "classic_wood")).not.toThrow();
     expect(() => playChessSound("brilliant", true, "arcade_retro")).not.toThrow();
+  });
+
+  it("classifies single-legal-move positions as forced immediately", async () => {
+    const { Chess } = await import("chess.js");
+    const { CLASSIFICATION_META } = await import("@shared/chess");
+    const { classifyMove } = await import("./chessEngine");
+
+    expect(CLASSIFICATION_META.forced.labelAr).toBe("إجبارية");
+    expect(CLASSIFICATION_META.forced.squareTint).toBe("rgba(148, 163, 184, 0.35)");
+
+    const parsed = parsePgnGame(SAMPLE_TRAINING_PGN);
+    const nxb8Step = parsed.moves.find((m) => m.san === "Nxb8");
+    expect(nxb8Step).toBeDefined();
+    expect(new Chess(nxb8Step!.fenBefore).moves()).toHaveLength(1);
+
+    expect(
+      classifyMove({
+        ply: nxb8Step!.ply,
+        inOpeningBook: false,
+        playedUci: nxb8Step!.uci,
+        bestMoveUci: nxb8Step!.uci,
+        winBefore: 10,
+        winAfter: 10,
+        cpLoss: 0,
+        evalAfter: { cp: 10000, mate: 1 },
+        color: "b",
+        missedForcedMate: false,
+        opponentJustBlundered: false,
+        isCheckmate: false,
+        isForced: true,
+        secondLine: null,
+        isSacrifice: false,
+      })
+    ).toBe("forced");
   });
 });
 

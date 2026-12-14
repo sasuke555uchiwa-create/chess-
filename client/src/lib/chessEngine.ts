@@ -167,6 +167,7 @@ export interface ClassifyMoveParams {
   missedForcedMate: boolean;
   opponentJustBlundered: boolean;
   isCheckmate: boolean;
+  isForced?: boolean;
   secondLine?: { evalScore: EvalScore } | null;
   isSacrifice: boolean;
 }
@@ -253,10 +254,12 @@ export function classifyMove(params: ClassifyMoveParams): MoveClassification {
     missedForcedMate,
     opponentJustBlundered,
     isCheckmate,
+    isForced,
     secondLine,
     isSacrifice,
   } = params;
 
+  if (isForced) return "forced";
   if (isCheckmate) return "best";
   if (inOpeningBook && cpLoss <= 38) return "book";
   if (ply <= 4 && cpLoss <= 20) return "book";
@@ -531,6 +534,8 @@ function buildMoveExplanationAr(params: {
       return openingName
         ? `نقلة كتاب ضمن ${openingName} (${san}) تطوّر القطع وفق المبادئ الافتتاحية.`
         : `نقلة افتتاحية نظرية (${san}) تساعد على انتشار القطع والسيطرة على الوسط.`;
+    case "forced":
+      return `نقلة إجبارية (${san})؛ وهي النقلة القانونية الوحيدة المتاحة في هذا الموقف.`;
     case "best":
       if (tactical.isFork) {
         return `أفضل نقلة (${san})؛ تصنع هجومًا مزدوجًا يضع قطع المنافس تحت ضغط مباشر.`;
@@ -601,34 +606,105 @@ export class StockfishWorkerEngine {
   private readyPromise: Promise<void> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private multiThreaded = false;
+  private isSearching = false;
+  private lastMultiPv: number | null = null;
+  private runtimeErrorHandler: ((err: Error) => void) | null = null;
+  private bestMoveWaiters: Array<() => void> = [];
+  private bootTimeoutMs: number;
+
+  constructor(options: { bootTimeoutMs?: number } = {}) {
+    this.bootTimeoutMs = options.bootTimeoutMs ?? 45000;
+  }
 
   get isMultiThreaded(): boolean {
     return this.multiThreaded;
   }
 
-  private bootWorker(scriptPath: string, enableThreads: boolean): Promise<void> {
+  private notifyBestMoveWaiters(): void {
+    const waiters = this.bestMoveWaiters.splice(0, this.bestMoveWaiters.length);
+    for (const resolve of waiters) resolve();
+  }
+
+  private resetWorker(): void {
+    const w = this.worker;
+    this.worker = null;
+    this.readyPromise = null;
+    this.isSearching = false;
+    this.lastMultiPv = null;
+    this.runtimeErrorHandler = null;
+    this.notifyBestMoveWaiters();
+    if (w) {
+      try {
+        w.terminate();
+      } catch {
+        // ignore terminate error
+      }
+    }
+  }
+
+  private async stopAndWait(worker: Worker, waitMs = 2500): Promise<boolean> {
+    if (!this.isSearching) return true;
+
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const idx = this.bestMoveWaiters.indexOf(onBestMove);
+        if (idx >= 0) this.bestMoveWaiters.splice(idx, 1);
+        resolve(ok);
+      };
+
+      const onBestMove = () => done(true);
+      this.bestMoveWaiters.push(onBestMove);
+
+      const timer = setTimeout(() => done(false), waitMs);
+
+      try {
+        worker.postMessage("stop");
+      } catch {
+        done(false);
+      }
+    });
+  }
+
+  private bootWorker(
+    scriptPath: string,
+    enableThreads: boolean,
+    bootTimeoutMs = this.bootTimeoutMs
+  ): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       let settled = false;
       try {
         const worker = new Worker(scriptPath);
         this.worker = worker;
         this.multiThreaded = enableThreads;
+        this.isSearching = false;
+        this.lastMultiPv = null;
 
         let gotUciOk = false;
 
-        const cleanup = () => {
+        const cleanupInit = () => {
           clearTimeout(timeout);
-          worker.removeEventListener("message", onMessage);
-          worker.removeEventListener("error", onError);
-          worker.removeEventListener("messageerror", onMessageError);
+          worker.removeEventListener("message", onInitMessage);
+          worker.removeEventListener("error", onInitError);
+          worker.removeEventListener("messageerror", onInitMessageError);
         };
 
-        const fail = (err: Error) => {
+        const failInit = (err: Error) => {
           if (settled) return;
           settled = true;
-          cleanup();
-          worker.terminate();
-          if (this.worker === worker) this.worker = null;
+          cleanupInit();
+          if (this.worker === worker) {
+            this.resetWorker();
+          } else {
+            try {
+              worker.terminate();
+            } catch {
+              // ignore
+            }
+          }
           reject(err);
         };
 
@@ -636,19 +712,58 @@ export class StockfishWorkerEngine {
           const timeoutErr = new Error(
             "تجاوز محرك Stockfish مهلة التهيئة. تحقق من اتصال الشبكة ثم أعد المحاولة."
           );
-          console.error("[StockfishWorkerEngine] Init timeout:", {
+          console.warn("[StockfishWorkerEngine] Init timeout:", {
             scriptPath,
             gotUciOk,
+            bootTimeoutMs,
           });
-          fail(timeoutErr);
-        }, 18000);
+          failInit(timeoutErr);
+        }, bootTimeoutMs);
 
-        const onMessage = (event: MessageEvent<string>) => {
+        const attachPersistentListeners = () => {
+          worker.addEventListener("message", (event: MessageEvent<string>) => {
+            const line = String(event.data || "").trim();
+            if (line.startsWith("bestmove ")) {
+              this.isSearching = false;
+              this.notifyBestMoveWaiters();
+            }
+          });
+          worker.addEventListener("error", (event: ErrorEvent) => {
+            const detail =
+              event?.message ||
+              (event?.error instanceof Error ? event.error.message : "") ||
+              "Unknown worker error";
+            console.error("[StockfishWorkerEngine] Runtime worker error:", {
+              scriptPath,
+              detail,
+            });
+            const cb = this.runtimeErrorHandler;
+            if (this.worker === worker) {
+              this.resetWorker();
+            }
+            cb?.(
+              new Error(
+                `حدث خطأ داخلي في عامل محرك Stockfish 18 (${detail}).`
+              )
+            );
+          });
+          worker.addEventListener("messageerror", () => {
+            const cb = this.runtimeErrorHandler;
+            if (this.worker === worker) {
+              this.resetWorker();
+            }
+            cb?.(
+              new Error("حدث خطأ في قناة اتصال محرك Stockfish 18 داخل المتصفح.")
+            );
+          });
+        };
+
+        const onInitMessage = (event: MessageEvent<string>) => {
           const line = String(event.data || "").trim();
           if (line === "uciok") {
             gotUciOk = true;
             try {
-              worker.postMessage("setoption name Hash value 64");
+              worker.postMessage("setoption name Hash value 32");
               if (enableThreads) {
                 const threads = Math.min(
                   4,
@@ -663,17 +778,18 @@ export class StockfishWorkerEngine {
           } else if (line === "readyok" && gotUciOk) {
             if (settled) return;
             settled = true;
-            cleanup();
+            cleanupInit();
+            attachPersistentListeners();
             resolve();
           }
         };
 
-        const onError = (event: ErrorEvent) => {
+        const onInitError = (event: ErrorEvent) => {
           const detail =
             event?.message ||
             (event?.error instanceof Error ? event.error.message : "") ||
             "Unknown worker error";
-          console.error("[StockfishWorkerEngine] Worker error:", {
+          console.warn("[StockfishWorkerEngine] Worker error:", {
             scriptPath,
             message: event?.message,
             filename: event?.filename,
@@ -681,30 +797,30 @@ export class StockfishWorkerEngine {
             colno: event?.colno,
             error: event?.error,
           });
-          fail(
+          failInit(
             new Error(
               `تعذّر تشغيل عامل محرك Stockfish 18 داخل المتصفح (${detail}).`
             )
           );
         };
 
-        const onMessageError = (event: MessageEvent) => {
-          console.error("[StockfishWorkerEngine] Worker messageerror:", {
+        const onInitMessageError = (event: MessageEvent) => {
+          console.warn("[StockfishWorkerEngine] Worker messageerror:", {
             scriptPath,
             event,
           });
-          fail(
+          failInit(
             new Error("حدث خطأ في قناة اتصال محرك Stockfish 18 داخل المتصفح.")
           );
         };
 
-        worker.addEventListener("message", onMessage);
-        worker.addEventListener("error", onError);
-        worker.addEventListener("messageerror", onMessageError);
+        worker.addEventListener("message", onInitMessage);
+        worker.addEventListener("error", onInitError);
+        worker.addEventListener("messageerror", onInitMessageError);
 
         worker.postMessage("uci");
       } catch (err) {
-        console.error("[StockfishWorkerEngine] Sync Worker creation failed:", {
+        console.warn("[StockfishWorkerEngine] Sync Worker creation failed:", {
           scriptPath,
           err,
         });
@@ -724,22 +840,47 @@ export class StockfishWorkerEngine {
     this.readyPromise = (async () => {
       if (supportsMultiThreadedStockfish()) {
         try {
-          await this.bootWorker("/stockfish/stockfish-18-lite.js", true);
+          await this.bootWorker(
+            "/stockfish/stockfish-18-lite.js",
+            true,
+            Math.min(this.bootTimeoutMs, 20000)
+          );
           return;
         } catch (mtErr) {
-          console.error(
-            "[StockfishWorkerEngine] Multi-threaded boot failed, falling back to single-threaded:",
+          console.warn(
+            "[StockfishWorkerEngine] Multi-threaded boot failed, falling back to single-threaded WASM:",
             mtErr
           );
         }
       }
 
       try {
-        await this.bootWorker("/stockfish/stockfish-18-lite-single.js", false);
-      } catch (err) {
-        console.error("[StockfishWorkerEngine] Single-threaded boot failed:", err);
+        await this.bootWorker(
+          "/stockfish/stockfish-18-lite-single.js",
+          false,
+          this.bootTimeoutMs
+        );
+        return;
+      } catch (wasmErr) {
+        console.warn(
+          "[StockfishWorkerEngine] Single-threaded WASM boot failed, falling back to asm.js:",
+          wasmErr
+        );
+      }
+
+      try {
+        await this.bootWorker(
+          "/stockfish/stockfish-18-asm.js",
+          false,
+          this.bootTimeoutMs
+        );
+      } catch (asmErr) {
+        console.error(
+          "[StockfishWorkerEngine] All engine backends failed:",
+          asmErr
+        );
         this.readyPromise = null;
-        throw err;
+        throw asmErr;
       }
     })();
 
@@ -750,10 +891,11 @@ export class StockfishWorkerEngine {
     fen: string,
     depth = 12,
     multiPv = 2,
-    timeoutMs = 15000
+    timeoutMs = 15000,
+    signal?: AbortSignal
   ): Promise<PositionEvalResult> {
     const task = this.queue.then(() =>
-      this.runEvaluation(fen, depth, multiPv, timeoutMs)
+      this.runEvaluation(fen, depth, multiPv, timeoutMs, signal)
     );
     this.queue = task.catch(() => undefined);
     return task;
@@ -763,36 +905,135 @@ export class StockfishWorkerEngine {
     fen: string,
     depth: number,
     multiPv: number,
-    timeoutMs: number
+    timeoutMs: number,
+    signal?: AbortSignal
   ): Promise<PositionEvalResult> {
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+
+    try {
+      const boardCheck = new Chess(fen);
+      if (boardCheck.isCheckmate()) {
+        const winnerSign = boardCheck.turn() === "w" ? -1 : 1;
+        return {
+          evalScore: { cp: winnerSign * 10000, mate: winnerSign * 1 },
+          bestMoveUci: null,
+          bestMoveSan: null,
+          lines: [],
+        };
+      }
+      if (boardCheck.isDraw()) {
+        return {
+          evalScore: { cp: 0, mate: null },
+          bestMoveUci: null,
+          bestMoveSan: null,
+          lines: [],
+        };
+      }
+    } catch {
+      // let Stockfish handle or fail gracefully if invalid FEN
+    }
+
     await this.init();
-    const worker = this.worker;
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+
+    let worker = this.worker;
     if (!worker) {
       throw new Error("عامل محرك Stockfish غير متاح حاليًا.");
     }
 
+    // Ensure no search is unwinding before ever sending setoption / position fen
+    if (this.isSearching) {
+      const stoppedCleanly = await this.stopAndWait(worker, 2500);
+      if (!stoppedCleanly) {
+        this.resetWorker();
+        await this.init();
+        worker = this.worker;
+        if (!worker) {
+          throw new Error("عامل محرك Stockfish غير متاح حاليًا.");
+        }
+      }
+    }
+
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+
+    const activeWorker = worker;
     const turn = fen.split(" ")[1] === "b" ? "b" : "w";
+    const searchBudgetMs = Math.max(2500, timeoutMs - 2000);
 
     return new Promise<PositionEvalResult>((resolve, reject) => {
       const linesMap = new Map<number, EngineLine>();
       let bestMoveUci: string | null = null;
+      let finished = false;
+      let stopping = false;
 
-      const timeout = setTimeout(() => {
-        worker.removeEventListener("message", onMessage);
-        worker.postMessage("stop");
+      const buildResult = (): PositionEvalResult => {
         const sortedLines = Array.from(linesMap.values()).sort(
           (a, b) => a.multipv - b.multipv
         );
         const top = sortedLines[0];
-        const fallbackBest = top?.pvUci[0] ?? bestMoveUci;
-        resolve({
+        const fallbackBest = bestMoveUci ?? top?.pvUci[0] ?? null;
+        return {
           evalScore: top?.evalScore ?? { cp: 0, mate: null },
           bestMoveUci: fallbackBest,
           bestMoveSan: fallbackBest
             ? uciLineToSan(fen, [fallbackBest])[0] ?? null
             : null,
           lines: sortedLines,
+        };
+      };
+
+      const cleanup = () => {
+        clearTimeout(timeout);
+        activeWorker.removeEventListener("message", onMessage);
+        signal?.removeEventListener("abort", onAbort);
+        if (this.runtimeErrorHandler === onRuntimeErr) {
+          this.runtimeErrorHandler = null;
+        }
+      };
+
+      const onRuntimeErr = (err: Error) => {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        reject(err);
+      };
+
+      const requestStopAndFinalize = (aborted: boolean) => {
+        if (finished || stopping) return;
+        stopping = true;
+        clearTimeout(timeout);
+
+        const finalize = () => {
+          if (finished) return;
+          finished = true;
+          cleanup();
+          if (aborted) {
+            reject(new DOMException("Aborted", "AbortError"));
+          } else {
+            resolve(buildResult());
+          }
+        };
+
+        this.stopAndWait(activeWorker, 2500).then((stoppedCleanly) => {
+          if (!stoppedCleanly && this.worker === activeWorker) {
+            this.resetWorker();
+          }
+          finalize();
         });
+      };
+
+      const onAbort = () => {
+        requestStopAndFinalize(true);
+      };
+
+      const timeout = setTimeout(() => {
+        requestStopAndFinalize(false);
       }, timeoutMs);
 
       const onMessage = (event: MessageEvent<string>) => {
@@ -828,45 +1069,42 @@ export class StockfishWorkerEngine {
             depth: infoDepth,
           });
         } else if (line.startsWith("bestmove ")) {
-          clearTimeout(timeout);
-          worker.removeEventListener("message", onMessage);
+          this.isSearching = false;
           const parts = line.split(/\s+/);
           bestMoveUci = parts[1] && parts[1] !== "(none)" ? parts[1] : null;
-          const sortedLines = Array.from(linesMap.values()).sort(
-            (a, b) => a.multipv - b.multipv
-          );
-          const top = sortedLines[0];
-          resolve({
-            evalScore: top?.evalScore ?? { cp: 0, mate: null },
-            bestMoveUci,
-            bestMoveSan: bestMoveUci
-              ? uciLineToSan(fen, [bestMoveUci])[0] ?? null
-              : null,
-            lines: sortedLines,
-          });
+          if (!stopping && !finished) {
+            finished = true;
+            cleanup();
+            resolve(buildResult());
+          }
         }
       };
 
+      this.runtimeErrorHandler = onRuntimeErr;
+      signal?.addEventListener("abort", onAbort, { once: true });
+
       try {
-        worker.addEventListener("message", onMessage);
-        worker.postMessage("stop");
-        worker.postMessage(`setoption name MultiPV value ${multiPv}`);
-        worker.postMessage(`position fen ${fen}`);
-        worker.postMessage(`go depth ${depth}`);
+        activeWorker.addEventListener("message", onMessage);
+        if (this.lastMultiPv !== multiPv) {
+          activeWorker.postMessage(`setoption name MultiPV value ${multiPv}`);
+          this.lastMultiPv = multiPv;
+        }
+        activeWorker.postMessage(`position fen ${fen}`);
+        this.isSearching = true;
+        activeWorker.postMessage(
+          `go depth ${depth} movetime ${searchBudgetMs}`
+        );
       } catch (err) {
-        clearTimeout(timeout);
-        worker.removeEventListener("message", onMessage);
+        this.isSearching = false;
+        finished = true;
+        cleanup();
         reject(err);
       }
     });
   }
 
   terminate(): void {
-    if (this.worker) {
-      this.worker.terminate();
-      this.worker = null;
-      this.readyPromise = null;
-    }
+    this.resetWorker();
   }
 }
 
@@ -878,6 +1116,7 @@ function emptyCounts(): Record<MoveClassification, number> {
     excellent: 0,
     good: 0,
     book: 0,
+    forced: 0,
     inaccuracy: 0,
     mistake: 0,
     miss: 0,
@@ -935,9 +1174,18 @@ const avgOrNull = (arr: number[]): number | null =>
     ? null
     : Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10;
 
+let sharedStockfishEngine: StockfishWorkerEngine | null = null;
+
+export function getSharedStockfishEngine(): StockfishWorkerEngine {
+  if (!sharedStockfishEngine) {
+    sharedStockfishEngine = new StockfishWorkerEngine();
+  }
+  return sharedStockfishEngine;
+}
+
 export async function analyzeGameWithStockfish(
   rawPgn: string,
-  options: { depth?: number; id?: string } = {},
+  options: { depth?: number; id?: string; engine?: StockfishWorkerEngine } = {},
   onProgress?: (completed: number, total: number, phaseLabelAr?: string) => void,
   signal?: AbortSignal
 ): Promise<GameReviewResult> {
@@ -947,7 +1195,8 @@ export async function analyzeGameWithStockfish(
   const opening = !parsed.headers.FEN
     ? detectOpening(parsed.moves.map((m) => m.san))
     : null;
-  const engine = new StockfishWorkerEngine();
+  const ownsEngine = !options.engine;
+  const engine = options.engine ?? new StockfishWorkerEngine();
 
   try {
     await engine.init();
@@ -955,8 +1204,9 @@ export async function analyzeGameWithStockfish(
     const totalPositions = parsed.moves.length + 1;
     const positionEvals: PositionEvalResult[] = [];
     const terminalFlags: boolean[] = [];
+    const singleLegalFlags: boolean[] = [];
 
-    // PASS 1: Scan all positions at depth 12, MultiPV = 2
+    // PASS 1: Scan all positions at depth 12, MultiPV = 2 (skip checkmates, draws, and single-legal-move forced positions)
     for (let i = 0; i < totalPositions; i++) {
       if (signal?.aborted) {
         throw new Error("تم إيقاف التحليل.");
@@ -965,10 +1215,12 @@ export async function analyzeGameWithStockfish(
       const fen =
         i === 0 ? parsed.initialFen : parsed.moves[i - 1].fenAfter;
       const boardCheck = new Chess(fen);
+      const legalVerbose = boardCheck.moves({ verbose: true });
 
       if (boardCheck.isCheckmate()) {
         const winnerSign = boardCheck.turn() === "w" ? -1 : 1;
         terminalFlags.push(true);
+        singleLegalFlags.push(false);
         positionEvals.push({
           evalScore: { cp: winnerSign * 10000, mate: winnerSign * 1 },
           bestMoveUci: null,
@@ -977,15 +1229,34 @@ export async function analyzeGameWithStockfish(
         });
       } else if (boardCheck.isDraw()) {
         terminalFlags.push(true);
+        singleLegalFlags.push(false);
         positionEvals.push({
           evalScore: { cp: 0, mate: null },
           bestMoveUci: null,
           bestMoveSan: null,
           lines: [],
         });
+      } else if (i < parsed.moves.length && legalVerbose.length === 1) {
+        // Only 1 legal move in this position: skip Stockfish evaluation and mark as forced
+        const onlyMove = legalVerbose[0];
+        terminalFlags.push(false);
+        singleLegalFlags.push(true);
+        positionEvals.push({
+          evalScore: { cp: 0, mate: null },
+          bestMoveUci: onlyMove.lan,
+          bestMoveSan: onlyMove.san,
+          lines: [],
+        });
       } else {
         terminalFlags.push(false);
-        const res = await engine.evaluatePosition(fen, pass1Depth, 2, 14000);
+        singleLegalFlags.push(false);
+        const res = await engine.evaluatePosition(
+          fen,
+          pass1Depth,
+          2,
+          14000,
+          signal
+        );
         positionEvals.push(res);
       }
 
@@ -997,6 +1268,17 @@ export async function analyzeGameWithStockfish(
       await new Promise((r) => setTimeout(r, 0));
     }
 
+    // Backfill evalScore for single-legal-move positions from their unique successor position
+    for (let i = totalPositions - 2; i >= 0; i--) {
+      if (singleLegalFlags[i] && positionEvals[i + 1]) {
+        positionEvals[i] = {
+          ...positionEvals[i],
+          evalScore: positionEvals[i + 1].evalScore,
+          lines: positionEvals[i + 1].lines,
+        };
+      }
+    }
+
     // PASS 2 (Critical Moment Deepening): Identify critical positions where
     // winDrop >= 8 OR |winBefore - 50| <= 22, and re-evaluate at depth = 18, MultiPV = 3
     const deepenedSet = new Set<number>();
@@ -1004,6 +1286,7 @@ export async function analyzeGameWithStockfish(
     const seenPos = new Set<number>();
 
     for (let idx = 0; idx < parsed.moves.length; idx++) {
+      if (singleLegalFlags[idx]) continue;
       const step = parsed.moves[idx];
       const beforeRes = positionEvals[idx];
       const afterRes = positionEvals[idx + 1];
@@ -1015,14 +1298,19 @@ export async function analyzeGameWithStockfish(
       const isSharpClose = Math.abs(winBefore - 50) <= 22;
 
       if (winDrop >= 8 || isSharpClose) {
-        if (!terminalFlags[idx] && !seenPos.has(idx)) {
+        if (!terminalFlags[idx] && !singleLegalFlags[idx] && !seenPos.has(idx)) {
           seenPos.add(idx);
           pass2Candidates.push({
             posIdx: idx,
             priority: winDrop * 2 + (isSharpClose ? 12 : 0),
           });
         }
-        if (winDrop >= 8 && !terminalFlags[idx + 1] && !seenPos.has(idx + 1)) {
+        if (
+          winDrop >= 8 &&
+          !terminalFlags[idx + 1] &&
+          !singleLegalFlags[idx + 1] &&
+          !seenPos.has(idx + 1)
+        ) {
           seenPos.add(idx + 1);
           pass2Candidates.push({
             posIdx: idx + 1,
@@ -1047,7 +1335,13 @@ export async function analyzeGameWithStockfish(
       const fen =
         posIdx === 0 ? parsed.initialFen : parsed.moves[posIdx - 1].fenAfter;
 
-      const deepRes = await engine.evaluatePosition(fen, pass2Depth, 3, 12000);
+      const deepRes = await engine.evaluatePosition(
+        fen,
+        pass2Depth,
+        3,
+        14000,
+        signal
+      );
       if (deepRes.bestMoveUci || deepRes.lines.length > 0) {
         positionEvals[posIdx] = deepRes;
         deepenedSet.add(posIdx);
@@ -1095,11 +1389,15 @@ export async function analyzeGameWithStockfish(
       const playerWinAfter =
         step.color === "w" ? whiteWinAfter : 100 - whiteWinAfter;
 
+      const isForced = Boolean(singleLegalFlags[idx]);
+
       const cpFromPlayerBefore =
         step.color === "w" ? evalBefore.cp : -evalBefore.cp;
       const cpFromPlayerAfter =
         step.color === "w" ? evalAfter.cp : -evalAfter.cp;
-      const cpLoss = Math.max(0, cpFromPlayerBefore - cpFromPlayerAfter);
+      const cpLoss = isForced
+        ? 0
+        : Math.max(0, cpFromPlayerBefore - cpFromPlayerAfter);
 
       const boardAfter = new Chess(step.fenAfter);
       const isCheckmate = boardAfter.isCheckmate();
@@ -1107,22 +1405,25 @@ export async function analyzeGameWithStockfish(
 
       const secondLine = beforeRes.lines[1] ?? null;
       const prevStep = idx > 0 ? parsed.moves[idx - 1] : null;
-      const isSacrifice = detectPieceSacrifice({
-        fenBefore: step.fenBefore,
-        fenAfter: step.fenAfter,
-        from: step.from,
-        to: step.to,
-        color: step.color,
-        prevMove: prevStep
-          ? {
-              to: prevStep.to,
-              wasCapture: prevStep.san.includes("x"),
-            }
-          : null,
-      });
+      const isSacrifice = isForced
+        ? false
+        : detectPieceSacrifice({
+            fenBefore: step.fenBefore,
+            fenAfter: step.fenAfter,
+            from: step.from,
+            to: step.to,
+            color: step.color,
+            prevMove: prevStep
+              ? {
+                  to: prevStep.to,
+                  wasCapture: prevStep.san.includes("x"),
+                }
+              : null,
+          });
 
       const inOpeningBook = Boolean(opening && step.ply <= opening.matchedPlies);
       const missedForcedMate =
+        !isForced &&
         evalBefore.mate !== null &&
         ((step.color === "w" && evalBefore.mate > 0) ||
           (step.color === "b" && evalBefore.mate < 0)) &&
@@ -1144,15 +1445,20 @@ export async function analyzeGameWithStockfish(
         missedForcedMate,
         opponentJustBlundered,
         isCheckmate,
+        isForced,
         secondLine,
         isSacrifice,
       });
 
-      const winDrop = Math.max(0, playerWinBefore - playerWinAfter);
-      const moveAcc = Math.max(
-        0,
-        Math.min(100, 103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669)
-      );
+      const winDrop = isForced
+        ? 0
+        : Math.max(0, playerWinBefore - playerWinAfter);
+      const moveAcc = isForced
+        ? 100
+        : Math.max(
+            0,
+            Math.min(100, 103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669)
+          );
 
       const remainingMat = getRemainingNonKingMaterial(step.fenBefore);
       const phaseKey: keyof PhaseAccuracy =
@@ -1171,6 +1477,7 @@ export async function analyzeGameWithStockfish(
         ((step.color === "w" && evalAfter.mate > 0) ||
           (step.color === "b" && evalAfter.mate < 0));
       const alreadyCompletelyWinning =
+        isForced ||
         (playerWinBefore >= 96 && playerWinAfter >= 96) ||
         (playerHadForcedMate && playerHasForcedMate);
       const acplLoss = alreadyCompletelyWinning ? 0 : Math.min(200, cpLoss);
@@ -1356,7 +1663,9 @@ export async function analyzeGameWithStockfish(
       analyzedAt: new Date().toISOString(),
     };
   } finally {
-    engine.terminate();
+    if (ownsEngine) {
+      engine.terminate();
+    }
   }
 }
 

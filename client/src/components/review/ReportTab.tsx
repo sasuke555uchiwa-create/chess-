@@ -8,13 +8,17 @@ import {
 import { EvalChart } from "../EvalChart";
 import { MirqabLogo } from "../MirqabLogo";
 import { MoveBadgeIcon } from "../MoveBadgeIcon";
-import { PlayerCrest } from "../PlayerCrest";
+import { PlayerCrest, PlayerTitleBadge } from "../PlayerCrest";
 import { ORDERED_BADGES } from "./constants";
 
 interface ReportTabProps {
   review: GameReviewResult | null;
   whiteName: string;
   blackName: string;
+  whiteAvatar?: string | null;
+  blackAvatar?: string | null;
+  whiteTitle?: string | null;
+  blackTitle?: string | null;
   currentPly: number;
   onJumpToClassification: (clsKey: MoveClassification) => void;
   onStartReview: () => void;
@@ -37,6 +41,10 @@ export const ReportTab = memo(function ReportTab({
   review,
   whiteName,
   blackName,
+  whiteAvatar,
+  blackAvatar,
+  whiteTitle,
+  blackTitle,
   currentPly,
   onJumpToClassification,
   onStartReview,
@@ -56,6 +64,11 @@ export const ReportTab = memo(function ReportTab({
     );
   }
 
+  const resolvedWhiteAvatar = whiteAvatar ?? review.white.avatarUrl;
+  const resolvedBlackAvatar = blackAvatar ?? review.black.avatarUrl;
+  const resolvedWhiteTitle = whiteTitle ?? review.white.title;
+  const resolvedBlackTitle = blackTitle ?? review.black.title;
+
   return (
     <div className="space-y-3">
       {/* Players + Accuracy Cards */}
@@ -63,13 +76,21 @@ export const ReportTab = memo(function ReportTab({
         {/* Player Header Cards */}
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 pb-2.5 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-2 min-w-0">
-            <PlayerCrest side="w" size="sm" />
+            <PlayerCrest
+              side="w"
+              size="sm"
+              avatarUrl={resolvedWhiteAvatar}
+              altName={whiteName}
+            />
             <div className="min-w-0 flex-1">
-              <div
-                title={whiteName}
-                className="text-xs font-semibold text-[var(--text-primary)] truncate"
-              >
-                {whiteName}
+              <div className="flex items-center gap-1 min-w-0">
+                <PlayerTitleBadge title={resolvedWhiteTitle} />
+                <div
+                  title={whiteName}
+                  className="text-xs font-semibold text-[var(--text-primary)] truncate"
+                >
+                  {whiteName}
+                </div>
               </div>
               {review.white.rating && (
                 <div className="font-mono tabular-nums text-[10px] text-[var(--text-muted)]">
@@ -85,11 +106,14 @@ export const ReportTab = memo(function ReportTab({
 
           <div className="flex items-center justify-end gap-2 min-w-0">
             <div className="min-w-0 flex-1 text-left">
-              <div
-                title={blackName}
-                className="text-xs font-semibold text-[var(--text-primary)] truncate"
-              >
-                {blackName}
+              <div className="flex items-center justify-end gap-1 min-w-0">
+                <div
+                  title={blackName}
+                  className="text-xs font-semibold text-[var(--text-primary)] truncate"
+                >
+                  {blackName}
+                </div>
+                <PlayerTitleBadge title={resolvedBlackTitle} />
               </div>
               {review.black.rating && (
                 <div className="font-mono tabular-nums text-[10px] text-[var(--text-muted)]">
@@ -97,7 +121,12 @@ export const ReportTab = memo(function ReportTab({
                 </div>
               )}
             </div>
-            <PlayerCrest side="b" size="sm" />
+            <PlayerCrest
+              side="b"
+              size="sm"
+              avatarUrl={resolvedBlackAvatar}
+              altName={blackName}
+            />
           </div>
         </div>
 
@@ -139,13 +168,16 @@ export const ReportTab = memo(function ReportTab({
         </div>
 
 
-        {/* 10-Row Interactive Classification Breakdown */}
+        {/* Classification Breakdown */}
         <div className="divide-y divide-white/[0.06] border-t border-[var(--border-subtle)] pt-1">
           {ORDERED_BADGES.map((clsKey) => {
             const meta = CLASSIFICATION_META[clsKey];
             const whiteCount = review.white.counts[clsKey] ?? 0;
             const blackCount = review.black.counts[clsKey] ?? 0;
             const hasMoves = whiteCount + blackCount > 0;
+            if (clsKey === "forced" && !hasMoves) {
+              return null;
+            }
 
             return (
               <button

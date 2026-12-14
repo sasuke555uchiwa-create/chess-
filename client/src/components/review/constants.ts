@@ -7,6 +7,7 @@ export const ORDERED_BADGES: MoveClassification[] = [
   "excellent",
   "good",
   "book",
+  "forced",
   "inaccuracy",
   "mistake",
   "miss",

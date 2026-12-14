@@ -19,10 +19,16 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { AnalyzedMove, EvalScore, GameReviewResult } from "@shared/chess";
+import type {
+  AnalyzedMove,
+  EvalScore,
+  GameReviewResult,
+  PlayerProfileInfo,
+} from "@shared/chess";
 import {
   analyzeGameWithStockfish,
   computeMaterialSummary,
+  getSharedStockfishEngine,
   StockfishWorkerEngine,
   type EngineLine,
 } from "@/lib/chessEngine";
@@ -51,9 +57,9 @@ import {
 import { ChessBoard } from "@/components/ChessBoard";
 import { ChessPieceSvg } from "@/components/ChessPieces";
 import { EvalBar } from "@/components/EvalBar";
-import { ImportPanel } from "@/components/ImportPanel";
+import { ImportPanel, type LoadedGameMeta } from "@/components/ImportPanel";
 import { MirqabLogo } from "@/components/MirqabLogo";
-import { PlayerCrest } from "@/components/PlayerCrest";
+import { PlayerCrest, PlayerTitleBadge } from "@/components/PlayerCrest";
 import { ReviewPanel, type RetryState } from "@/components/ReviewPanel";
 
 type ActiveModal = "import" | "history" | "settings" | null;
@@ -95,6 +101,20 @@ export default function Home() {
   const [engineError, setEngineError] = useState<string | null>(null);
   const [freeLines, setFreeLines] = useState<EngineLine[]>([]);
   const [liveEval, setLiveEval] = useState<EvalScore>({ cp: 20, mate: null });
+  const [gameSourceHint, setGameSourceHint] = useState<
+    "chesscom" | "lichess" | "pgn"
+  >("pgn");
+  const [playerProfiles, setPlayerProfiles] = useState<{
+    w: { avatarUrl?: string | null; title?: string | null };
+    b: { avatarUrl?: string | null; title?: string | null };
+  }>({
+    w: {},
+    b: {},
+  });
+  const parsedGameRef = useRef(parsedGame);
+  parsedGameRef.current = parsedGame;
+  const playerProfilesRef = useRef(playerProfiles);
+  playerProfilesRef.current = playerProfiles;
 
   const abortRef = useRef<AbortController | null>(null);
   const freeEngineRef = useRef<StockfishWorkerEngine | null>(null);
@@ -128,6 +148,16 @@ export default function Home() {
         const shared = data.review;
         setParsedGame(parsePgnGame(shared.pgn));
         setReview(shared);
+        setPlayerProfiles({
+          w: {
+            avatarUrl: shared.white.avatarUrl ?? null,
+            title: shared.white.title ?? null,
+          },
+          b: {
+            avatarUrl: shared.black.avatarUrl ?? null,
+            title: shared.black.title ?? null,
+          },
+        });
         setPgnInput(shared.pgn);
         setCurrentPly(0);
         setBranchStack([]);
@@ -135,6 +165,73 @@ export default function Home() {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const whiteName = parsedGame.headers.White?.trim() || "";
+    const blackName = parsedGame.headers.Black?.trim() || "";
+    const headerWhiteTitle = parsedGame.headers.WhiteTitle?.trim() || null;
+    const headerBlackTitle = parsedGame.headers.BlackTitle?.trim() || null;
+
+    const site = (parsedGame.headers.Site || "").toLowerCase();
+    const detectedSource: "chesscom" | "lichess" | "pgn" =
+      gameSourceHint !== "pgn"
+        ? gameSourceHint
+        : site.includes("chess.com")
+          ? "chesscom"
+          : site.includes("lichess")
+            ? "lichess"
+            : "pgn";
+
+    let cancelled = false;
+    const controller = new AbortController();
+
+    const fetchSide = async (
+      name: string,
+      side: "w" | "b",
+      fallbackTitle: string | null
+    ) => {
+      if (!name) return;
+      const existing = playerProfilesRef.current[side];
+      if (existing.avatarUrl && (existing.title || fallbackTitle)) {
+        return;
+      }
+      try {
+        const res = await fetch(
+          `/api/player-profile?name=${encodeURIComponent(name)}&source=${encodeURIComponent(detectedSource)}`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as PlayerProfileInfo;
+        if (cancelled) return;
+        setPlayerProfiles((prev) => ({
+          ...prev,
+          [side]: {
+            avatarUrl: prev[side].avatarUrl ?? data.avatarUrl ?? null,
+            title: prev[side].title ?? fallbackTitle ?? data.title ?? null,
+          },
+        }));
+      } catch {
+        // ignore network/abort errors
+      }
+    };
+
+    void Promise.all([
+      fetchSide(whiteName, "w", headerWhiteTitle),
+      fetchSide(blackName, "b", headerBlackTitle),
+    ]);
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [
+    parsedGame.headers.White,
+    parsedGame.headers.Black,
+    parsedGame.headers.WhiteTitle,
+    parsedGame.headers.BlackTitle,
+    parsedGame.headers.Site,
+    gameSourceHint,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -260,31 +357,56 @@ export default function Home() {
 
   useEffect(() => {
     if (isAnalyzing) return;
+
+    if (activeBoardStatus.isCheckmate || activeBoardStatus.isDraw) {
+      setFreeLines([]);
+      if (activeBoardStatus.isDraw) {
+        setLiveEval({ cp: 0, mate: null });
+      } else {
+        const turn = activeFen.split(" ")[1] === "b" ? "b" : "w";
+        const winnerSign = turn === "b" ? 1 : -1;
+        setLiveEval({ cp: winnerSign * 10000, mate: winnerSign });
+      }
+      return;
+    }
+
     let cancelled = false;
+    const controller = new AbortController();
 
     const timer = setTimeout(async () => {
+      if (cancelled || controller.signal.aborted) return;
       try {
         if (!freeEngineRef.current) {
-          freeEngineRef.current = new StockfishWorkerEngine();
+          freeEngineRef.current = getSharedStockfishEngine();
         }
         const res = await freeEngineRef.current.evaluatePosition(
           activeFen,
           10,
-          3
+          3,
+          15000,
+          controller.signal
         );
-        if (cancelled) return;
+        if (cancelled || controller.signal.aborted) return;
         setFreeLines(res.lines);
         setLiveEval(res.evalScore);
-      } catch {
+      } catch (err) {
+        if (
+          cancelled ||
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          return;
+        }
         // ignore rapid scrub errors
       }
-    }, 180);
+    }, 400);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      controller.abort();
     };
-  }, [activeFen, isAnalyzing]);
+  }, [activeFen, isAnalyzing, activeBoardStatus.isCheckmate, activeBoardStatus.isDraw]);
 
   const navigateToPly = useCallback(
     (targetPly: number) => {
@@ -341,7 +463,7 @@ export default function Home() {
   }, [isAutoPlaying, currentPly, parsedGame.moves.length, navigateToPly]);
 
   const handleLoadAndAnalyze = useCallback(
-    async (rawPgn: string, autoAnalyze = true) => {
+    async (rawPgn: string, autoAnalyze = true, meta?: LoadedGameMeta) => {
       setEngineError(null);
       setIsAutoPlaying(false);
       clearFollowUpTimers();
@@ -359,6 +481,43 @@ export default function Home() {
       }
 
       abortRef.current?.abort();
+      const siteLower = (nextGame.headers.Site || "").toLowerCase();
+      const nextSource: "chesscom" | "lichess" | "pgn" =
+        meta?.source ??
+        (siteLower.includes("chess.com")
+          ? "chesscom"
+          : siteLower.includes("lichess")
+            ? "lichess"
+            : "pgn");
+
+      setGameSourceHint(nextSource);
+      const prevHeaders = parsedGameRef.current.headers;
+      const samePlayers =
+        !meta &&
+        (nextGame.headers.White?.trim() || "") ===
+          (prevHeaders.White?.trim() || "") &&
+        (nextGame.headers.Black?.trim() || "") ===
+          (prevHeaders.Black?.trim() || "") &&
+        (nextGame.headers.Site?.trim() || "") ===
+          (prevHeaders.Site?.trim() || "");
+      setPlayerProfiles((prev) => ({
+        w: {
+          avatarUrl:
+            meta?.whiteAvatar ?? (samePlayers ? (prev.w.avatarUrl ?? null) : null),
+          title:
+            meta?.whiteTitle ??
+            nextGame.headers.WhiteTitle ??
+            (samePlayers ? (prev.w.title ?? null) : null),
+        },
+        b: {
+          avatarUrl:
+            meta?.blackAvatar ?? (samePlayers ? (prev.b.avatarUrl ?? null) : null),
+          title:
+            meta?.blackTitle ??
+            nextGame.headers.BlackTitle ??
+            (samePlayers ? (prev.b.title ?? null) : null),
+        },
+      }));
       setParsedGame(nextGame);
       setReview(null);
       setBranchStack([]);
@@ -380,17 +539,34 @@ export default function Home() {
       });
 
       try {
+        const sharedEngine =
+          freeEngineRef.current ?? getSharedStockfishEngine();
+        freeEngineRef.current = sharedEngine;
         const result = await analyzeGameWithStockfish(
           nextGame.pgn,
-          { depth: prefs.analysisDepth },
+          { depth: prefs.analysisDepth, engine: sharedEngine },
           (done, total, phaseLabelAr) =>
             setAnalysisProgress({ done, total, phaseLabelAr }),
           controller.signal
         );
 
         if (controller.signal.aborted) return;
-        setReview(result);
-        setHistory(saveReviewToHistory(result));
+        const latestProfiles = playerProfilesRef.current;
+        const enrichedResult: GameReviewResult = {
+          ...result,
+          white: {
+            ...result.white,
+            avatarUrl: latestProfiles.w.avatarUrl ?? null,
+            title: latestProfiles.w.title ?? null,
+          },
+          black: {
+            ...result.black,
+            avatarUrl: latestProfiles.b.avatarUrl ?? null,
+            title: latestProfiles.b.title ?? null,
+          },
+        };
+        setReview(enrichedResult);
+        setHistory(saveReviewToHistory(enrichedResult));
         toast.success("اكتمل تحليل المباراة بنجاح.");
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -831,6 +1007,60 @@ export default function Home() {
         ? Math.abs(material.advantage)
         : 0;
 
+  const whiteAvatar = playerProfiles.w.avatarUrl ?? review?.white.avatarUrl ?? null;
+  const blackAvatar = playerProfiles.b.avatarUrl ?? review?.black.avatarUrl ?? null;
+  const whiteTitle =
+    playerProfiles.w.title ??
+    review?.white.title ??
+    parsedGame.headers.WhiteTitle ??
+    null;
+  const blackTitle =
+    playerProfiles.b.title ??
+    review?.black.title ??
+    parsedGame.headers.BlackTitle ??
+    null;
+
+  const topAvatar = topSide === "w" ? whiteAvatar : blackAvatar;
+  const bottomAvatar = bottomSide === "w" ? whiteAvatar : blackAvatar;
+  const topTitle = topSide === "w" ? whiteTitle : blackTitle;
+  const bottomTitle = bottomSide === "w" ? whiteTitle : blackTitle;
+
+  const boardEndResult = useMemo<"1-0" | "0-1" | "1/2-1/2" | null>(() => {
+    if (
+      latestBranch ||
+      parsedGame.moves.length === 0 ||
+      currentPly !== parsedGame.moves.length
+    ) {
+      return null;
+    }
+    if (activeBoardStatus.isCheckmate) {
+      const turn = activeFen.split(" ")[1] === "b" ? "b" : "w";
+      return turn === "b" ? "1-0" : "0-1";
+    }
+    if (activeBoardStatus.isDraw) {
+      return "1/2-1/2";
+    }
+    if (
+      parsedGame.result === "1-0" ||
+      parsedGame.result === "0-1" ||
+      parsedGame.result === "1/2-1/2"
+    ) {
+      return parsedGame.result;
+    }
+    if (parsedGame.result === "½-½") {
+      return "1/2-1/2";
+    }
+    return null;
+  }, [
+    latestBranch,
+    parsedGame.moves.length,
+    parsedGame.result,
+    currentPly,
+    activeBoardStatus.isCheckmate,
+    activeBoardStatus.isDraw,
+    activeFen,
+  ]);
+
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)] flex flex-col">
       {/* Slim Top Navbar */}
@@ -912,9 +1142,15 @@ export default function Home() {
             {/* Top Player Bar */}
             <div className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]">
               <div className="flex items-center gap-2.5 min-w-0">
-                <PlayerCrest side={topSide} size="sm" />
+                <PlayerCrest
+                  side={topSide}
+                  size="sm"
+                  avatarUrl={topAvatar}
+                  altName={topPlayerName}
+                />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 min-w-0">
+                    <PlayerTitleBadge title={topTitle} />
                     <span className="text-sm font-semibold text-white truncate">
                       {topPlayerName}
                     </span>
@@ -986,6 +1222,7 @@ export default function Home() {
                 threatArrow={threatArrow}
                 animationsEnabled={prefs.animationsEnabled}
                 animationKey={currentPly}
+                gameEndResult={boardEndResult}
                 onMoveAttempt={handleBoardMoveAttempt}
               />
             </div>
@@ -993,9 +1230,15 @@ export default function Home() {
             {/* Bottom Player Bar */}
             <div className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]">
               <div className="flex items-center gap-2.5 min-w-0">
-                <PlayerCrest side={bottomSide} size="sm" />
+                <PlayerCrest
+                  side={bottomSide}
+                  size="sm"
+                  avatarUrl={bottomAvatar}
+                  altName={bottomPlayerName}
+                />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 min-w-0">
+                    <PlayerTitleBadge title={bottomTitle} />
                     <span className="text-sm font-semibold text-white truncate">
                       {bottomPlayerName}
                     </span>
@@ -1184,6 +1427,10 @@ export default function Home() {
           headers={parsedGame.headers}
           result={parsedGame.result}
           detectedOpening={detectedOpening}
+          whiteAvatar={whiteAvatar}
+          blackAvatar={blackAvatar}
+          whiteTitle={whiteTitle}
+          blackTitle={blackTitle}
           onSelectPly={handleSelectPlyFromPanel}
           onCancelAnalysis={handleCancelAnalysis}
           onApplyBestMove={handleApplyBestMove}
@@ -1272,6 +1519,17 @@ export default function Home() {
                         <button
                           type="button"
                           onClick={() => {
+                            setGameSourceHint("pgn");
+                            setPlayerProfiles({
+                              w: {
+                                avatarUrl: item.white.avatarUrl ?? null,
+                                title: item.white.title ?? null,
+                              },
+                              b: {
+                                avatarUrl: item.black.avatarUrl ?? null,
+                                title: item.black.title ?? null,
+                              },
+                            });
                             setParsedGame(parsePgnGame(item.pgn));
                             setReview(item);
                             setPgnInput(item.pgn);

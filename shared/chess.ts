@@ -5,6 +5,7 @@ export type MoveClassification =
   | "excellent"
   | "good"
   | "book"
+  | "forced"
   | "inaccuracy"
   | "mistake"
   | "miss"
@@ -81,6 +82,16 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
     bg: "rgba(213, 164, 125, 0.16)",
     border: "rgba(213, 164, 125, 0.5)",
     squareTint: "rgba(213, 164, 125, 0.42)",
+  },
+  forced: {
+    key: "forced",
+    labelAr: "إجبارية",
+    shortAr: "إجبارية",
+    symbol: "→",
+    color: "#94A3B8",
+    bg: "rgba(148, 163, 184, 0.16)",
+    border: "rgba(148, 163, 184, 0.5)",
+    squareTint: "rgba(148, 163, 184, 0.35)",
   },
   inaccuracy: {
     key: "inaccuracy",
@@ -164,9 +175,18 @@ export interface PhaseAccuracy {
   endgame: number | null;
 }
 
+export interface PlayerProfileInfo {
+  name: string;
+  avatarUrl?: string | null;
+  title?: string | null;
+  source?: "chesscom" | "lichess" | "wikipedia" | "pgn";
+}
+
 export interface PlayerSummary {
   name: string;
   rating?: string;
+  avatarUrl?: string | null;
+  title?: string | null;
   accuracy: number;
   estimatedElo: number;
   counts: Record<MoveClassification, number>;
@@ -195,6 +215,10 @@ export interface ImportedGameResponse {
   pgn: string;
   source: "lichess" | "chesscom";
   sourceUrl: string;
+  whiteAvatar?: string | null;
+  blackAvatar?: string | null;
+  whiteTitle?: string | null;
+  blackTitle?: string | null;
 }
 
 export interface ChessComUserGame {
@@ -204,8 +228,24 @@ export interface ChessComUserGame {
   timeClass: string;
   endTime: number;
   rated: boolean;
-  white: { username: string; rating: number; result: string };
-  black: { username: string; rating: number; result: string };
+  white: {
+    username: string;
+    rating: number;
+    result: string;
+    avatar?: string | null;
+    title?: string | null;
+  };
+  black: {
+    username: string;
+    rating: number;
+    result: string;
+    avatar?: string | null;
+    title?: string | null;
+  };
+  whiteAvatar?: string | null;
+  blackAvatar?: string | null;
+  whiteTitle?: string | null;
+  blackTitle?: string | null;
 }
 
 export interface ChessComUserGamesResponse {

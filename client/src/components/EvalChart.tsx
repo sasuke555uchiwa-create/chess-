@@ -129,10 +129,42 @@ const StaticEvalAreaChart = memo(function StaticEvalAreaChart({
               key={`dot-${payload.ply}`}
               cx={cx}
               cy={cy}
-              r={3.2}
+              r={3.8}
               fill={payload.color}
               stroke="#1A1D21"
-              strokeWidth={1.2}
+              strokeWidth={1.3}
+              data-eval-dot={payload.classification}
+              data-ply={payload.ply}
+              aria-label={`${payload.label}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectPly(payload.ply);
+              }}
+              className="cursor-pointer hover:opacity-90"
+            />
+          );
+        }}
+        activeDot={(props) => {
+          const { cx, cy, payload } = props as {
+            cx?: number;
+            cy?: number;
+            payload?: ChartPoint;
+          };
+          if (typeof cx !== "number" || typeof cy !== "number" || !payload) {
+            return <g key="empty-active" />;
+          }
+          return (
+            <circle
+              cx={cx}
+              cy={cy}
+              r={payload.isNotable ? 5.2 : 4}
+              fill={payload.isNotable ? payload.color : "#EFF4F8"}
+              stroke="#FFFFFF"
+              strokeWidth={1.5}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectPly(payload.ply);
+              }}
               className="cursor-pointer"
             />
           );

@@ -1,20 +1,35 @@
 import React, { useRef, useState } from "react";
 import {
+  BookOpen,
+  ClipboardPaste,
   FileUp,
   Link2,
   Loader2,
   Play,
   Sparkles,
+  Trash2,
   UserSearch,
-  BookOpen,
 } from "lucide-react";
-import type { ChessComUserGame } from "@shared/chess";
+import { toast } from "sonner";
+import type { ChessComUserGame, ImportedGameResponse } from "@shared/chess";
 import { SAMPLE_TRAINING_PGN } from "@/lib/pgnUtils";
+
+export interface LoadedGameMeta {
+  source?: "chesscom" | "lichess" | "pgn";
+  whiteAvatar?: string | null;
+  blackAvatar?: string | null;
+  whiteTitle?: string | null;
+  blackTitle?: string | null;
+}
 
 interface ImportPanelProps {
   pgnInput: string;
   onPgnInputChange: (val: string) => void;
-  onLoadAndAnalyze: (pgn: string, autoAnalyze?: boolean) => void;
+  onLoadAndAnalyze: (
+    pgn: string,
+    autoAnalyze?: boolean,
+    meta?: LoadedGameMeta
+  ) => void;
   isAnalyzing: boolean;
 }
 
@@ -25,6 +40,7 @@ export function ImportPanel({
   isAnalyzing,
 }: ImportPanelProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pgnTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [urlInput, setUrlInput] = useState("");
   const [usernameInput, setUsernameInput] = useState("");
   const [userGames, setUserGames] = useState<ChessComUserGame[]>([]);
@@ -43,13 +59,21 @@ export function ImportPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: urlInput.trim() }),
       });
-      const data = (await res.json()) as { pgn?: string; error?: string };
+      const data = (await res.json()) as Partial<ImportedGameResponse> & {
+        error?: string;
+      };
       if (!res.ok || !data.pgn) {
         setErrorMsg(data.error || "تعذّر استيراد المباراة من الرابط.");
         return;
       }
       onPgnInputChange(data.pgn);
-      onLoadAndAnalyze(data.pgn, true);
+      onLoadAndAnalyze(data.pgn, true, {
+        source: data.source,
+        whiteAvatar: data.whiteAvatar,
+        blackAvatar: data.blackAvatar,
+        whiteTitle: data.whiteTitle,
+        blackTitle: data.blackTitle,
+      });
     } catch {
       setErrorMsg("تعذّر الاتصال بالخادم لاستيراد الرابط.");
     } finally {
@@ -101,6 +125,31 @@ export function ImportPanel({
     e.target.value = "";
   };
 
+  const handlePastePgn = async () => {
+    setErrorMsg(null);
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+        const clipText = await navigator.clipboard.readText();
+        if (clipText.trim()) {
+          onPgnInputChange(clipText);
+          toast.success("تم لصق نص PGN.");
+          return;
+        }
+      }
+      pgnTextareaRef.current?.focus();
+      toast.info("الحافظة فارغة أو اضغط Ctrl+V للصق النص داخل المربع.");
+    } catch {
+      pgnTextareaRef.current?.focus();
+      toast.info("اضغط Ctrl+V للصق النص داخل المربع.");
+    }
+  };
+
+  const handleClearPgn = () => {
+    setErrorMsg(null);
+    onPgnInputChange("");
+    pgnTextareaRef.current?.focus();
+  };
+
   return (
     <div className="space-y-4">
       {errorMsg && (
@@ -125,12 +174,14 @@ export function ImportPanel({
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
             placeholder="https://lichess.org/... أو chess.com/game/live/..."
-            className="flex-1 min-w-0 rounded-lg bg-[var(--background)] border border-[var(--border-strong)] px-2.5 py-2 text-xs font-mono text-white placeholder:text-[var(--text-muted)]/60 focus:outline-none focus:border-[var(--accent-primary)]"
+            className={`flex-1 min-w-0 h-10 rounded-lg bg-[var(--background)] border border-[var(--border-strong)] px-3 py-2 text-[13px] leading-6 ${
+              urlInput ? "font-mono" : "font-sans"
+            } text-white placeholder:font-sans placeholder:text-[var(--text-muted)]/65 focus:outline-none focus:border-[var(--accent-primary)]`}
           />
           <button
             type="submit"
             disabled={loadingUrl || !urlInput.trim()}
-            className="px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-40 text-xs font-semibold text-[var(--accent-primary)] border border-[var(--border-subtle)] shrink-0 flex items-center gap-1 whitespace-nowrap"
+            className="h-10 px-3.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-40 text-xs font-semibold text-[var(--accent-primary)] border border-[var(--border-subtle)] shrink-0 flex items-center gap-1 whitespace-nowrap"
           >
             {loadingUrl ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -150,16 +201,18 @@ export function ImportPanel({
         <div className="flex gap-1.5">
           <input
             type="text"
-            dir="ltr"
+            dir={usernameInput ? "ltr" : "rtl"}
             value={usernameInput}
             onChange={(e) => setUsernameInput(e.target.value)}
-            placeholder="اسم المستخدم (مثل Hikaru)"
-            className="flex-1 min-w-0 rounded-lg bg-[var(--background)] border border-[var(--border-strong)] px-2.5 py-2 text-xs font-mono text-white placeholder:text-[var(--text-muted)]/60 focus:outline-none focus:border-[var(--accent-primary)]"
+            placeholder="اسم المستخدم (مثل: Hikaru)"
+            className={`flex-1 min-w-0 h-10 rounded-lg bg-[var(--background)] border border-[var(--border-strong)] px-3 py-2 text-[13px] leading-6 ${
+              usernameInput ? "font-mono" : "font-sans"
+            } text-white placeholder:font-sans placeholder:text-[var(--text-muted)]/65 focus:outline-none focus:border-[var(--accent-primary)]`}
           />
           <button
             type="submit"
             disabled={loadingUser || !usernameInput.trim()}
-            className="px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-40 text-xs font-semibold text-[var(--accent-primary)] border border-[var(--border-subtle)] shrink-0 flex items-center gap-1 whitespace-nowrap"
+            className="h-10 px-3.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-40 text-xs font-semibold text-[var(--accent-primary)] border border-[var(--border-subtle)] shrink-0 flex items-center gap-1 whitespace-nowrap"
           >
             {loadingUser ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -177,14 +230,22 @@ export function ImportPanel({
                 type="button"
                 onClick={() => {
                   onPgnInputChange(g.pgn);
-                  onLoadAndAnalyze(g.pgn, true);
+                  onLoadAndAnalyze(g.pgn, true, {
+                    source: "chesscom",
+                    whiteAvatar: g.whiteAvatar ?? g.white.avatar ?? null,
+                    blackAvatar: g.blackAvatar ?? g.black.avatar ?? null,
+                    whiteTitle: g.whiteTitle ?? g.white.title ?? null,
+                    blackTitle: g.blackTitle ?? g.black.title ?? null,
+                  });
                 }}
                 className="w-full text-right rounded-md bg-[var(--surface-1)] hover:bg-[var(--surface-2)] px-2.5 py-2 text-xs border border-[var(--border-subtle)]"
               >
                 <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[var(--text-primary)]">
                   <span className="truncate" dir="ltr">
-                    {g.white.username} ({g.white.rating}) × {g.black.username} (
-                    {g.black.rating})
+                    {g.whiteTitle || g.white.title ? `[${g.whiteTitle || g.white.title}] ` : ""}
+                    {g.white.username} ({g.white.rating}) ×{" "}
+                    {g.blackTitle || g.black.title ? `[${g.blackTitle || g.black.title}] ` : ""}
+                    {g.black.username} ({g.black.rating})
                   </span>
                   <span className="text-[11px] text-[var(--accent-primary)] shrink-0">
                     {g.timeClass}
@@ -205,6 +266,16 @@ export function ImportPanel({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              onClick={handlePastePgn}
+              aria-label="لصق نص PGN"
+              title="لصق من الحافظة"
+              className="px-2 py-1 rounded bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[11px] text-[var(--accent-primary)] flex items-center gap-1 border border-[var(--border-subtle)] whitespace-nowrap"
+            >
+              <ClipboardPaste className="w-3 h-3" />
+              لصق
+            </button>
+            <button
+              type="button"
               onClick={() => fileInputRef.current?.click()}
               className="px-2 py-1 rounded bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[11px] text-[var(--text-secondary)] flex items-center gap-1 border border-[var(--border-subtle)] whitespace-nowrap"
             >
@@ -221,14 +292,28 @@ export function ImportPanel({
           </div>
         </div>
 
-        <textarea
-          dir="ltr"
-          rows={5}
-          value={pgnInput}
-          onChange={(e) => onPgnInputChange(e.target.value)}
-          placeholder='[Event "..."]&#10;1. e4 e5 2. Nf3 Nc6 ...'
-          className="w-full rounded-lg bg-[var(--background)] border border-[var(--border-strong)] p-2.5 text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 focus:outline-none focus:border-[var(--accent-primary)] resize-y"
-        />
+        <div className="relative">
+          <textarea
+            ref={pgnTextareaRef}
+            dir="ltr"
+            rows={5}
+            value={pgnInput}
+            onChange={(e) => onPgnInputChange(e.target.value)}
+            placeholder='[Event "..."]&#10;1. e4 e5 2. Nf3 Nc6 ...'
+            className="w-full rounded-lg bg-[var(--background)] border border-[var(--border-strong)] p-2.5 pb-10 text-xs leading-5 font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 focus:outline-none focus:border-[var(--accent-primary)] resize-y"
+          />
+          <button
+            type="button"
+            disabled={pgnInput.length === 0}
+            onClick={handleClearPgn}
+            aria-label="حذف نص PGN"
+            title="حذف نص PGN"
+            className="absolute bottom-2.5 right-3 z-10 px-2.5 py-1 rounded-md bg-[var(--surface-2)]/95 hover:bg-[#CA3431]/25 disabled:opacity-35 disabled:cursor-not-allowed text-[11px] font-semibold text-[#FCA5A5] disabled:text-[var(--text-muted)] border border-[#CA3431]/40 disabled:border-[var(--border-subtle)] shadow-sm flex items-center gap-1 whitespace-nowrap"
+          >
+            <Trash2 className="w-3 h-3" />
+            <span>حذف</span>
+          </button>
+        </div>
 
         <div className="flex flex-col gap-2">
           <button
