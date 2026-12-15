@@ -330,3 +330,29 @@ export interface TablebaseResponse {
   dtm?: number | null;
   moves: TablebaseMove[];
 }
+
+export interface TacticalPuzzle {
+  id: string;
+  fenBefore: string;
+  bestMoveUci: string;
+  bestMoveSan: string;
+  playedSan: string;
+  classification: "blunder" | "miss";
+  evalSwing: number;
+  gameTitle: string;
+  createdAt: string;
+  attempts: number;
+  solved: boolean;
+  nextReviewAt: string;
+  ply: number;
+  color: "w" | "b";
+}
+
+export interface SyncedPreferencesPayload {
+  boardTheme: string;
+  pieceStyle: string;
+  soundPack: string;
+  soundEnabled: boolean;
+  boardSizePx: number | null;
+}
+

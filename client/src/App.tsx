@@ -1,11 +1,12 @@
 import React from "react";
 import { Route, Switch } from "wouter";
 import { Toaster } from "sonner";
+import { AuthProvider } from "./contexts/AuthContext";
 import Home from "./pages/Home";
 
 export default function App() {
   return (
-    <>
+    <AuthProvider>
       <Toaster
         position="bottom-center"
         toastOptions={{
@@ -21,6 +22,7 @@ export default function App() {
         <Route path="/" component={Home} />
         <Route component={Home} />
       </Switch>
-    </>
+    </AuthProvider>
   );
 }
+

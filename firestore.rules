@@ -1,0 +1,287 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPreferences(data) {
+      return data.keys().hasAll([
+          'boardTheme',
+          'pieceStyle',
+          'soundPack',
+          'soundEnabled'
+        ])
+        && data.keys().hasOnly([
+          'boardTheme',
+          'pieceStyle',
+          'soundPack',
+          'soundEnabled',
+          'boardSizePx',
+          'updatedAt'
+        ])
+        && data.boardTheme is string
+        && data.boardTheme.size() <= 40
+        && data.boardTheme in [
+          'wood',
+          'petrol',
+          'emerald',
+          'slate',
+          'tournament_green',
+          'icy_blue',
+          'walnut',
+          'marble',
+          'midnight_violet',
+          'amber_sand'
+        ]
+        && data.pieceStyle is string
+        && data.pieceStyle.size() <= 40
+        && data.pieceStyle in [
+          'classic',
+          'staunton',
+          'modern',
+          'neo',
+          'alpha',
+          'royal',
+          'minimal'
+        ]
+        && data.soundPack is string
+        && data.soundPack.size() <= 40
+        && data.soundPack in [
+          'classic_wood',
+          'crisp_modern',
+          'soft_minimal',
+          'arcade_retro'
+        ]
+        && data.soundEnabled is bool
+        && (
+          !('boardSizePx' in data)
+          || data.boardSizePx == null
+          || (
+            data.boardSizePx is number
+            && data.boardSizePx >= 340
+            && data.boardSizePx <= 820
+          )
+        )
+        && (
+          !('updatedAt' in data)
+          || (data.updatedAt is string && data.updatedAt.size() <= 64)
+          || data.updatedAt is timestamp
+        );
+    }
+
+    function isValidSavedGame(data, gameId) {
+      return data.keys().hasAll([
+          'id',
+          'pgn',
+          'whiteName',
+          'blackName',
+          'whiteAcc',
+          'blackAcc',
+          'openingName',
+          'result',
+          'depth',
+          'analyzedAt',
+          'summary'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'pgn',
+          'whiteName',
+          'blackName',
+          'whiteAcc',
+          'blackAcc',
+          'openingName',
+          'result',
+          'depth',
+          'analyzedAt',
+          'summary'
+        ])
+        && data.id is string
+        && data.id == gameId
+        && isValidId(data.id)
+        && data.pgn is string
+        && data.pgn.size() >= 1
+        && data.pgn.size() <= 65536
+        && data.whiteName is string
+        && data.whiteName.size() <= 160
+        && data.blackName is string
+        && data.blackName.size() <= 160
+        && data.whiteAcc is number
+        && data.whiteAcc >= 0
+        && data.whiteAcc <= 100
+        && data.blackAcc is number
+        && data.blackAcc >= 0
+        && data.blackAcc <= 100
+        && data.openingName is string
+        && data.openingName.size() <= 200
+        && data.result is string
+        && data.result.size() <= 24
+        && data.depth is number
+        && data.depth >= 1
+        && data.depth <= 30
+        && data.analyzedAt is string
+        && data.analyzedAt.size() <= 64
+        && data.summary is map
+        && data.summary.keys().hasOnly([
+          'initialFen',
+          'headers',
+          'opening',
+          'white',
+          'black',
+          'estimatedElo',
+          'acpl',
+          'moves',
+          'criticalPlies',
+          'coachVerdictAr'
+        ])
+        && (
+          !('moves' in data.summary)
+          || (data.summary.moves is list && data.summary.moves.size() <= 500)
+        );
+    }
+
+    function isValidPuzzle(data, puzzleId) {
+      return data.keys().hasAll([
+          'id',
+          'fenBefore',
+          'bestMoveUci',
+          'bestMoveSan',
+          'playedSan',
+          'classification',
+          'evalSwing',
+          'gameTitle',
+          'createdAt',
+          'attempts',
+          'solved',
+          'nextReviewAt',
+          'ply',
+          'color'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'fenBefore',
+          'bestMoveUci',
+          'bestMoveSan',
+          'playedSan',
+          'classification',
+          'evalSwing',
+          'gameTitle',
+          'createdAt',
+          'attempts',
+          'solved',
+          'nextReviewAt',
+          'ply',
+          'color'
+        ])
+        && data.id is string
+        && data.id == puzzleId
+        && isValidId(data.id)
+        && data.fenBefore is string
+        && data.fenBefore.size() >= 10
+        && data.fenBefore.size() <= 120
+        && data.bestMoveUci is string
+        && data.bestMoveUci.size() >= 4
+        && data.bestMoveUci.size() <= 10
+        && data.bestMoveSan is string
+        && data.bestMoveSan.size() >= 1
+        && data.bestMoveSan.size() <= 24
+        && data.playedSan is string
+        && data.playedSan.size() >= 1
+        && data.playedSan.size() <= 24
+        && data.classification is string
+        && data.classification.size() <= 20
+        && data.classification in ['blunder', 'miss']
+        && data.evalSwing is number
+        && data.evalSwing >= 0
+        && data.evalSwing <= 10000
+        && data.gameTitle is string
+        && data.gameTitle.size() <= 240
+        && data.createdAt is string
+        && data.createdAt.size() <= 64
+        && data.attempts is number
+        && data.attempts >= 0
+        && data.attempts <= 100000
+        && data.solved is bool
+        && data.nextReviewAt is string
+        && data.nextReviewAt.size() <= 64
+        && data.ply is number
+        && data.ply >= 1
+        && data.ply <= 1000
+        && data.color is string
+        && data.color.size() <= 2
+        && data.color in ['w', 'b'];
+    }
+
+    match /users/{userId}/preferences/{prefId} {
+      allow get: if isValidId(userId) && prefId == 'settings' && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId);
+      allow create, update: if isValidId(userId)
+        && prefId == 'settings'
+        && isOwner(userId)
+        && isValidPreferences(incoming());
+      allow delete: if isValidId(userId) && prefId == 'settings' && isOwner(userId);
+    }
+
+    match /users/{userId}/games/{gameId} {
+      allow get: if isValidId(userId) && isValidId(gameId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId)
+        && isValidId(gameId)
+        && isOwner(userId)
+        && isValidSavedGame(incoming(), gameId);
+      allow update: if isValidId(userId)
+        && isValidId(gameId)
+        && isOwner(userId)
+        && isValidSavedGame(incoming(), gameId)
+        && incoming().id == existing().id;
+      allow delete: if isValidId(userId) && isValidId(gameId) && isOwner(userId);
+    }
+
+    match /users/{userId}/puzzles/{puzzleId} {
+      allow get: if isValidId(userId) && isValidId(puzzleId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId)
+        && isValidId(puzzleId)
+        && isOwner(userId)
+        && isValidPuzzle(incoming(), puzzleId);
+      allow update: if isValidId(userId)
+        && isValidId(puzzleId)
+        && isOwner(userId)
+        && isValidPuzzle(incoming(), puzzleId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'attempts',
+          'solved',
+          'nextReviewAt'
+        ]);
+      allow delete: if isValidId(userId) && isValidId(puzzleId) && isOwner(userId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

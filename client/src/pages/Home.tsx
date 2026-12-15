@@ -1,21 +1,27 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import {
+  ChevronDown,
   ChevronFirst,
   ChevronLast,
   ChevronLeft,
   ChevronRight,
+  Cloud,
   FlipVertical2,
   History,
   Import,
+  LogIn,
+  LogOut,
   Navigation,
   Pause,
   Play,
+  Puzzle,
   RotateCcw,
   Settings,
   SmilePlus,
   Sparkles,
   Trash2,
+  User as UserIcon,
   Volume2,
   VolumeX,
   X,
@@ -28,7 +34,9 @@ import type {
   EvalScore,
   GameReviewResult,
   PlayerProfileInfo,
+  TacticalPuzzle,
 } from "@shared/chess";
+import { useAuth } from "@/contexts/AuthContext";
 import { getCachedAnalysis, saveCachedAnalysis } from "@/lib/analysisCache";
 import {
   analyzeGameWithStockfish,
@@ -39,6 +47,16 @@ import {
   type EngineLine,
   type PositionEvalResult,
 } from "@/lib/chessEngine";
+import {
+  deleteCloudGame,
+  fetchCloudGames,
+  fetchCloudPreferences,
+  fetchCloudPuzzles,
+  normalizeGameDocId,
+  saveCloudGame,
+  saveCloudPreferences,
+  saveCloudPuzzles,
+} from "@/lib/cloudSync";
 import { nanoid } from "nanoid";
 import { detectOpening } from "@/lib/openingBook";
 import {
@@ -64,6 +82,12 @@ import {
   type StudioPreferences,
 } from "@/lib/preferences";
 import {
+  extractTacticalPuzzles,
+  loadLocalPuzzles,
+  mergeExtractedPuzzles,
+  saveLocalPuzzles,
+} from "@/lib/puzzleExtractor";
+import {
   BoardAnnotationPalette,
   type BoardStampId,
 } from "@/components/BoardAnnotationPalette";
@@ -75,7 +99,7 @@ import { MirqabLogo } from "@/components/MirqabLogo";
 import { PlayerCrest, PlayerTitleBadge } from "@/components/PlayerCrest";
 import { ReviewPanel, type RetryState } from "@/components/ReviewPanel";
 
-type ActiveModal = "import" | "history" | "settings" | null;
+type ActiveModal = "import" | "history" | "settings" | "puzzles" | null;
 
 interface BranchStep {
   fen: string;
@@ -84,13 +108,25 @@ interface BranchStep {
 }
 
 export default function Home() {
+  const {
+    user,
+    authReady,
+    loading: authLoading,
+    signInWithGoogle,
+    signOut,
+  } = useAuth();
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [pgnInput, setPgnInput] = useState("");
 
   const [prefs, setPrefs] = useState<StudioPreferences>(() => loadPreferences());
   const [history, setHistory] = useState<GameReviewResult[]>(() =>
     loadSavedReviews()
   );
+  const [puzzles, setPuzzles] = useState<TacticalPuzzle[]>(() =>
+    loadLocalPuzzles()
+  );
+  const [cloudLoading, setCloudLoading] = useState(false);
 
   const [parsedGame, setParsedGame] = useState<ParsedGame>(() =>
     parsePgnGame(SAMPLE_TRAINING_PGN)
@@ -157,6 +193,14 @@ export default function Home() {
   );
   const freeEngineRef = useRef<StockfishWorkerEngine | null>(null);
   const followUpTimersRef = useRef<number[]>([]);
+  const userRef = useRef(user);
+  userRef.current = user;
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const puzzlesRef = useRef(puzzles);
+  puzzlesRef.current = puzzles;
+  const prefsSyncTimerRef = useRef<number | null>(null);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const shared = getSharedStockfishEngine();
@@ -197,9 +241,121 @@ export default function Home() {
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
       savePreferences(next);
+
+      const syncRelevant =
+        "boardTheme" in patch ||
+        "pieceStyle" in patch ||
+        "soundPack" in patch ||
+        "soundEnabled" in patch ||
+        "boardSizePx" in patch;
+      const uid = userRef.current?.uid;
+      if (syncRelevant && uid) {
+        if (prefsSyncTimerRef.current !== null) {
+          window.clearTimeout(prefsSyncTimerRef.current);
+        }
+        prefsSyncTimerRef.current = window.setTimeout(() => {
+          prefsSyncTimerRef.current = null;
+          void saveCloudPreferences(uid, next).catch(() => {});
+        }, 900);
+      }
+
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (prefsSyncTimerRef.current !== null) {
+        window.clearTimeout(prefsSyncTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        accountMenuRef.current &&
+        !accountMenuRef.current.contains(e.target as Node)
+      ) {
+        setAccountMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [accountMenuOpen]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    const uid = user?.uid;
+    if (!uid) {
+      setAccountMenuOpen(false);
+      setHistory(loadSavedReviews());
+      setPuzzles(loadLocalPuzzles());
+      return;
+    }
+
+    let cancelled = false;
+    setCloudLoading(true);
+
+    void Promise.allSettled([
+      fetchCloudPreferences(uid),
+      fetchCloudGames(uid),
+      fetchCloudPuzzles(uid),
+    ])
+      .then(([prefsRes, gamesRes, puzzlesRes]) => {
+        if (cancelled) return;
+
+        if (prefsRes.status === "fulfilled") {
+          const cloudPrefs = prefsRes.value;
+          if (cloudPrefs) {
+            setPrefs((prev) => {
+              const merged = { ...prev, ...cloudPrefs };
+              savePreferences(merged);
+              return merged;
+            });
+          } else {
+            void saveCloudPreferences(uid, prefsRef.current).catch(() => {});
+          }
+        }
+
+        if (gamesRes.status === "fulfilled") {
+          const cloudGames = gamesRes.value;
+          const localGames = loadSavedReviews();
+          const byKey = new Map<string, GameReviewResult>();
+          for (const g of cloudGames) {
+            byKey.set(normalizeGameDocId(g.pgn), g);
+          }
+          for (const g of localGames) {
+            const key = normalizeGameDocId(g.pgn);
+            if (!byKey.has(key)) {
+              byKey.set(key, g);
+            }
+          }
+          const mergedGames = Array.from(byKey.values()).sort((a, b) =>
+            (b.analyzedAt || "").localeCompare(a.analyzedAt || "")
+          );
+          setHistory(mergedGames);
+        }
+
+        if (puzzlesRes.status === "fulfilled") {
+          const cloudPuzzles = puzzlesRes.value;
+          const localPuzzles = loadLocalPuzzles();
+          const mergedPuzzles = mergeExtractedPuzzles(
+            cloudPuzzles,
+            localPuzzles
+          );
+          setPuzzles(mergedPuzzles);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCloudLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user?.uid]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -783,7 +939,40 @@ export default function Home() {
         setReview(enrichedResult);
         setHistory(saveReviewToHistory(enrichedResult));
         void saveCachedAnalysis(enrichedResult, prefs.analysisDepth);
-        toast.success("اكتمل تحليل المباراة بنجاح.");
+
+        const extracted = extractTacticalPuzzles(enrichedResult, 5);
+        const currentUser = userRef.current;
+        if (extracted.length > 0) {
+          const existingIds = new Set(puzzlesRef.current.map((p) => p.id));
+          const { puzzles: localMerged } = saveLocalPuzzles(extracted);
+          setPuzzles((prev) => mergeExtractedPuzzles(prev, extracted));
+          if (currentUser) {
+            void saveCloudPuzzles(currentUser.uid, extracted, existingIds).catch(
+              () => {}
+            );
+          } else {
+            setPuzzles(localMerged);
+          }
+        }
+        if (currentUser) {
+          void saveCloudGame(currentUser.uid, enrichedResult).catch(() => {});
+        }
+
+        toast.success(
+          extracted.length === 1
+            ? currentUser
+              ? "اكتمل تحليل المباراة واستُخرج لغز تكتيكي واحد لحسابك."
+              : "اكتمل تحليل المباراة واستُخرج لغز تكتيكي واحد في بنك الألغاز."
+            : extracted.length === 2
+              ? currentUser
+                ? "اكتمل تحليل المباراة واستُخرج لغزان تكتيكيان لحسابك."
+                : "اكتمل تحليل المباراة واستُخرج لغزان تكتيكيان في بنك الألغاز."
+              : extracted.length > 2
+                ? currentUser
+                  ? `اكتمل تحليل المباراة واستُخرج ${extracted.length} ألغاز تكتيكية لحسابك.`
+                  : `اكتمل تحليل المباراة واستُخرج ${extracted.length} ألغاز تكتيكية في بنك الألغاز.`
+                : "اكتمل تحليل المباراة بنجاح."
+        );
       } catch (err) {
         if (controller.signal.aborted) return;
         const msg =
@@ -1372,10 +1561,17 @@ export default function Home() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && activeModal) {
-        e.preventDefault();
-        setActiveModal(null);
-        return;
+      if (e.key === "Escape") {
+        if (accountMenuOpen) {
+          e.preventDefault();
+          setAccountMenuOpen(false);
+          return;
+        }
+        if (activeModal) {
+          e.preventDefault();
+          setActiveModal(null);
+          return;
+        }
       }
 
       const target = e.target as HTMLElement | null;
@@ -1414,6 +1610,7 @@ export default function Home() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    accountMenuOpen,
     activeModal,
     bestMoveArrow,
     handleApplyBestMove,
@@ -1782,6 +1979,117 @@ export default function Home() {
                 <VolumeX className="w-4 h-4 text-[var(--text-muted)]" />
               )}
             </button>
+
+            {!user ? (
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={() => void signInWithGoogle()}
+                data-testid="google-signin-button"
+                className="btn-chess-secondary px-2 py-1.5 sm:px-3 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
+              >
+                <LogIn className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                <span className="hidden sm:inline">تسجيل الدخول</span>
+                <span className="sm:hidden">دخول</span>
+              </button>
+            ) : (
+              <div ref={accountMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAccountMenuOpen((prev) => !prev)}
+                  aria-expanded={accountMenuOpen}
+                  aria-haspopup="menu"
+                  data-testid="user-menu-button"
+                  className="btn-chess-secondary px-1.5 py-1 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={user.displayName || "المستخدم"}
+                      referrerPolicy="no-referrer"
+                      className="w-5 h-5 rounded-full object-cover border border-white/20 shrink-0"
+                    />
+                  ) : (
+                    <span className="w-5 h-5 rounded-full bg-[#81B64C]/25 text-[#A7E16C] flex items-center justify-center shrink-0">
+                      <UserIcon className="w-3 h-3" />
+                    </span>
+                  )}
+                  <span className="hidden sm:inline truncate max-w-[120px] text-white">
+                    {user.displayName || "حسابي"}
+                  </span>
+                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
+                </button>
+
+                {accountMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute left-0 mt-2 w-56 rounded-xl bg-[var(--surface-1)] border border-[var(--border-strong)] shadow-2xl p-1.5 z-50 space-y-1"
+                  >
+                    <div className="px-2.5 py-2 border-b border-[var(--border-subtle)]">
+                      <div className="text-xs font-bold text-white truncate">
+                        {user.displayName || "مستخدم مِرقاب"}
+                      </div>
+                      {user.email && (
+                        <div
+                          dir="ltr"
+                          className="text-[11px] text-[var(--text-muted)] truncate"
+                        >
+                          {user.email}
+                        </div>
+                      )}
+                      <div className="mt-1 inline-flex items-center gap-1 text-[10px] text-[#81B64C]">
+                        <Cloud className="w-3 h-3" />
+                        <span>مزامنة سحابية نشطة</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        setActiveModal("history");
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white flex items-center gap-2 text-right"
+                    >
+                      <History className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                      <span>حسابي ومبارياتي</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        setActiveModal("puzzles");
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white flex items-center justify-between gap-2 text-right"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Puzzle className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                        <span>بنك الألغاز</span>
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--surface-2)] font-mono tabular-nums text-[10px] text-[#A7E16C]">
+                        {puzzles.length}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        void signOut();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[#FCA5A5] hover:bg-[#EF4444]/15 flex items-center gap-2 text-right"
+                    >
+                      <LogOut className="w-3.5 h-3.5 shrink-0" />
+                      <span>تسجيل الخروج</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </nav>
         </div>
       </header>
@@ -2233,6 +2541,12 @@ export default function Home() {
                     <span>تخصيص الرقعة والمحرك</span>
                   </>
                 )}
+                {activeModal === "puzzles" && (
+                  <>
+                    <Puzzle className="w-4 h-4 text-[var(--accent-primary)]" />
+                    <span>بنك الألغاز التكتيكية ({puzzles.length})</span>
+                  </>
+                )}
               </h2>
               <button
                 type="button"
@@ -2255,9 +2569,40 @@ export default function Home() {
 
             {activeModal === "history" && (
               <div className="space-y-2.5">
-                <p className="text-xs text-[var(--text-muted)]">
-                  المراجعات المحفوظة محليًا على هذا المتصفح:
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {user
+                      ? "المراجعات المتزامنة مع حسابك السحابي:"
+                      : "المراجعات المحفوظة محليًا على هذا المتصفح:"}
+                  </p>
+                  <div className="flex items-center gap-3">
+                    {puzzles.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveModal("puzzles")}
+                        data-testid="open-puzzle-bank-button"
+                        className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline inline-flex items-center gap-1"
+                      >
+                        <Puzzle className="w-3 h-3" />
+                        <span>بنك الألغاز ({puzzles.length})</span>
+                      </button>
+                    )}
+                    {user ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[#81B64C]">
+                        <Cloud className="w-3 h-3" />
+                        <span>{cloudLoading ? "جارٍ التحديث..." : "متزامن"}</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void signInWithGoogle()}
+                        className="text-[11px] font-semibold text-[#81B64C] hover:underline"
+                      >
+                        سجّل الدخول للمزامنة
+                      </button>
+                    )}
+                  </div>
+                </div>
                 {history.length === 0 ? (
                   <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-muted)]">
                     لا توجد مراجعات محفوظة بعد. حلّل مباراة لإضافتها تلقائيًا.
@@ -2308,13 +2653,101 @@ export default function Home() {
 
                         <button
                           type="button"
-                          onClick={() =>
-                            setHistory(deleteReviewFromHistory(item.id))
-                          }
+                          onClick={() => {
+                            setHistory(deleteReviewFromHistory(item.id));
+                            if (user) {
+                              void deleteCloudGame(user.uid, {
+                                id: item.id,
+                                pgn: item.pgn,
+                              }).catch(() => {});
+                            }
+                          }}
                           title="حذف من السجل"
+                          aria-label={`حذف ${item.white.name} × ${item.black.name}`}
                           className="p-1.5 rounded hover:bg-[#EF4444]/20 text-[var(--text-muted)] hover:text-[#EF4444]"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeModal === "puzzles" && (
+              <div className="space-y-3">
+                <p className="text-xs text-[var(--text-muted)]">
+                  {user
+                    ? "يتم استخراج الألغاز تلقائيًا من أخطائك الفادحة والفرص الضائعة ومزامنتها في حسابك."
+                    : "يتم استخراج الألغاز تلقائيًا وحفظها محليًا للضيف. سجّل الدخول لمزامنتها عبر أجهزتك."}
+                </p>
+                {puzzles.length === 0 ? (
+                  <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-muted)]">
+                    لا توجد ألغاز مستخرجة بعد. حلّل مباراة تحتوي على أخطاء لتكوين بنك ألغازك الشخصي.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[380px] overflow-y-auto">
+                    {puzzles.map((pz) => (
+                      <div
+                        key={pz.id}
+                        className="rounded-lg bg-[var(--surface-2)]/75 border border-[var(--border-subtle)] p-3 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                pz.classification === "blunder"
+                                  ? "bg-[#FA412D]/20 text-[#FA412D]"
+                                  : "bg-[#FF7769]/20 text-[#FF7769]"
+                              }`}
+                            >
+                              {pz.classification === "blunder"
+                                ? "خطأ فادح ??"
+                                : "فرصة ضائعة ✕"}
+                            </span>
+                            <span className="text-xs font-semibold text-white truncate">
+                              {pz.gameTitle}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                            <span>
+                              النقلة {Math.ceil(pz.ply / 2)}{" "}
+                              {pz.color === "w" ? "(الأبيض)" : "(الأسود)"}
+                            </span>
+                            <span>·</span>
+                            <span dir="ltr" className="font-mono text-[#FCA5A5]">
+                              لُعب: {pz.playedSan}
+                            </span>
+                            <span>·</span>
+                            <span dir="ltr" className="font-mono text-[#81B64C]">
+                              فرق {(pz.evalSwing / 100).toFixed(1)}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            abortAllBranchEvaluations();
+                            const customPgn = `[FEN "${pz.fenBefore}"]\n[SetUp "1"]\n\n*`;
+                            setParsedGame(parsePgnGame(customPgn));
+                            setReview(null);
+                            setOrientation(pz.color);
+                            setCurrentPly(0);
+                            setFollowUpStack([]);
+                            setVariations([]);
+                            setActiveVariationId(null);
+                            setActiveVariationStepIdx(-1);
+                            setActiveModal(null);
+                            toast.info(
+                              `ابحث عن أفضل نقلة للّون ${
+                                pz.color === "w" ? "الأبيض" : "الأسود"
+                              }!`
+                            );
+                          }}
+                          className="btn-chess-secondary px-2.5 py-1.5 text-[11px] font-semibold shrink-0"
+                        >
+                          معاينة
                         </button>
                       </div>
                     ))}

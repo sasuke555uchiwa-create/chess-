@@ -1,0 +1,204 @@
+{
+  "entities": {
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Synced studio preferences for board theme, piece style, sound pack, and sizing.",
+      "type": "object",
+      "properties": {
+        "boardTheme": {
+          "type": "string",
+          "enum": [
+            "wood",
+            "petrol",
+            "emerald",
+            "slate",
+            "tournament_green",
+            "icy_blue",
+            "walnut",
+            "marble",
+            "midnight_violet",
+            "amber_sand"
+          ],
+          "maxLength": 40
+        },
+        "pieceStyle": {
+          "type": "string",
+          "enum": ["classic", "staunton", "modern", "neo", "alpha", "royal", "minimal"],
+          "maxLength": 40
+        },
+        "soundPack": {
+          "type": "string",
+          "enum": ["classic_wood", "crisp_modern", "soft_minimal", "arcade_retro"],
+          "maxLength": 40
+        },
+        "soundEnabled": {
+          "type": "boolean"
+        },
+        "boardSizePx": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["boardTheme", "pieceStyle", "soundPack", "soundEnabled"]
+    },
+    "SavedGameReview": {
+      "title": "SavedGameReview",
+      "description": "Cloud-synced chess game analysis keyed by normalized PGN hash.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "pgn": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "whiteName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "blackName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "whiteAcc": {
+          "type": "number"
+        },
+        "blackAcc": {
+          "type": "number"
+        },
+        "openingName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "result": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "depth": {
+          "type": "number"
+        },
+        "analyzedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "summary": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "pgn",
+        "whiteName",
+        "blackName",
+        "whiteAcc",
+        "blackAcc",
+        "openingName",
+        "result",
+        "depth",
+        "analyzedAt",
+        "summary"
+      ]
+    },
+    "TacticalPuzzle": {
+      "title": "TacticalPuzzle",
+      "description": "Personal blunder/miss tactical puzzle extracted from analyzed games.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "fenBefore": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "bestMoveUci": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "bestMoveSan": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "playedSan": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "classification": {
+          "type": "string",
+          "enum": ["blunder", "miss"],
+          "maxLength": 20
+        },
+        "evalSwing": {
+          "type": "number"
+        },
+        "gameTitle": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "attempts": {
+          "type": "number"
+        },
+        "solved": {
+          "type": "boolean"
+        },
+        "nextReviewAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "ply": {
+          "type": "number"
+        },
+        "color": {
+          "type": "string",
+          "enum": ["w", "b"],
+          "maxLength": 2
+        }
+      },
+      "required": [
+        "id",
+        "fenBefore",
+        "bestMoveUci",
+        "bestMoveSan",
+        "playedSan",
+        "classification",
+        "evalSwing",
+        "gameTitle",
+        "createdAt",
+        "attempts",
+        "solved",
+        "nextReviewAt",
+        "ply",
+        "color"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Per-user synced studio preferences document (prefId = 'settings')."
+    },
+    "/users/{userId}/games/{gameId}": {
+      "schema": { "$ref": "#/entities/SavedGameReview" },
+      "description": "Per-user cloud-synced analyzed game reviews keyed by normalized PGN hash."
+    },
+    "/users/{userId}/puzzles/{puzzleId}": {
+      "schema": { "$ref": "#/entities/TacticalPuzzle" },
+      "description": "Per-user tactical puzzles automatically extracted from blunders and missed opportunities."
+    }
+  }
+}
