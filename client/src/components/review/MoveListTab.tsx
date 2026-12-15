@@ -1,8 +1,10 @@
 import React, { memo, useMemo } from "react";
-import { Filter, X } from "lucide-react";
+import { Filter, Loader2, X } from "lucide-react";
 import {
   CLASSIFICATION_META,
   type AnalyzedMove,
+  type BranchVariation,
+  type BranchVariationStep,
   type GameReviewResult,
   type MoveClassification,
 } from "@shared/chess";
@@ -25,13 +27,23 @@ interface MoveListTabProps {
   moveFilter: MoveFilter;
   badgeFilter: MoveClassification | null;
   gameResult: string;
+  variations?: BranchVariation[];
+  activeVariationId?: string | null;
+  activeVariationStepIdx?: number;
+  isBranchMode?: boolean;
+  isBranchEvaluating?: boolean;
+  activeBranchStep?: BranchVariationStep | null;
   onMoveFilterChange: (filter: MoveFilter) => void;
   onClearBadgeFilter: () => void;
   onSelectPly: (ply: number) => void;
+  onStepNext?: () => void;
   onApplyBestMove: (uci: string) => void;
   onApplyAlternative?: (move: AnalyzedMove) => void;
   onShowFollowUp: (move: AnalyzedMove) => void;
   onStartRetry: (move: AnalyzedMove) => void;
+  onSelectVariationStep?: (variationId: string, stepIdx: number) => void;
+  onDeleteVariation?: (variationId: string) => void;
+  onExitBranch?: () => void;
 }
 
 function formatResultLabel(result: string): string {
@@ -39,6 +51,95 @@ function formatResultLabel(result: string): string {
   if (result === "0-1") return "0-1 · فوز الأسود";
   if (result === "1/2-1/2" || result === "½-½") return "½-½ · تعادل";
   return result || "*";
+}
+
+function renderVariationBlock(
+  variation: BranchVariation,
+  activeVariationId: string | null | undefined,
+  activeVariationStepIdx: number | undefined,
+  onSelectVariationStep?: (variationId: string, stepIdx: number) => void,
+  onDeleteVariation?: (variationId: string) => void
+) {
+  const isActiveVariation = variation.id === activeVariationId;
+  return (
+    <div
+      key={variation.id}
+      data-testid={`variation-block-${variation.id}`}
+      className={`mx-1 my-1 rounded-md border-r-2 px-2 py-1.5 flex items-start justify-between gap-2 transition-colors ${
+        isActiveVariation
+          ? "bg-[#1C1B18] border-[#81B64C] ring-1 ring-white/10"
+          : "bg-[#1F1E1B]/85 border-white/25"
+      }`}
+    >
+      <div
+        className="flex flex-wrap items-center gap-x-1.5 gap-y-1 flex-1 min-w-0"
+        dir="ltr"
+      >
+        {variation.steps.map((step, sIdx) => {
+          const isStepActive =
+            isActiveVariation && activeVariationStepIdx === sIdx;
+          const cls = step.analyzedMove?.classification ?? null;
+          const isNotable =
+            cls === "brilliant" ||
+            cls === "great" ||
+            cls === "inaccuracy" ||
+            cls === "mistake" ||
+            cls === "miss" ||
+            cls === "blunder";
+          const tintColor =
+            isNotable && cls ? CLASSIFICATION_META[cls].color : undefined;
+          const showMoveNum =
+            step.color === "w" || (sIdx === 0 && step.color === "b");
+          const movePrefix = showMoveNum
+            ? `${step.moveNumber}${step.color === "w" ? "." : "..."}`
+            : "";
+
+          return (
+            <button
+              key={step.id}
+              type="button"
+              onClick={() => onSelectVariationStep?.(variation.id, sIdx)}
+              data-testid={`variation-step-${step.id}`}
+              className={`px-1.5 py-0.5 rounded font-mono text-[11px] flex items-center gap-1 transition-colors whitespace-nowrap ${
+                isStepActive
+                  ? "bg-[#81B64C]/25 text-white ring-1 ring-[#81B64C]/60 font-bold"
+                  : "text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white"
+              }`}
+            >
+              {movePrefix && (
+                <span className="text-[var(--text-muted)] text-[10px]">
+                  {movePrefix}
+                </span>
+              )}
+              <span style={tintColor ? { color: tintColor } : undefined}>
+                {step.san}
+              </span>
+              {step.evalStatus === "evaluating" ? (
+                <Loader2
+                  className="w-3 h-3 animate-spin text-[#81B64C] shrink-0"
+                  aria-label="جارٍ تقييم النقلة"
+                />
+              ) : (
+                cls && <MoveBadgeIcon classification={cls} size="xs" />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {onDeleteVariation && (
+        <button
+          type="button"
+          onClick={() => onDeleteVariation(variation.id)}
+          aria-label="حذف التفريعة"
+          title="حذف التفريعة"
+          className="p-0.5 mt-0.5 rounded text-[var(--text-muted)] hover:text-[#FECACA] hover:bg-[#EF4444]/15 shrink-0"
+        >
+          <X className="w-3 h-3" />
+        </button>
+      )}
+    </div>
+  );
 }
 
 export const MoveListTab = memo(function MoveListTab({
@@ -53,14 +154,37 @@ export const MoveListTab = memo(function MoveListTab({
   moveFilter,
   badgeFilter,
   gameResult,
+  variations = [],
+  activeVariationId = null,
+  activeVariationStepIdx = -1,
+  isBranchMode = false,
+  isBranchEvaluating = false,
+  activeBranchStep = null,
   onMoveFilterChange,
   onClearBadgeFilter,
   onSelectPly,
+  onStepNext,
   onApplyBestMove,
   onApplyAlternative,
   onShowFollowUp,
   onStartRetry,
+  onSelectVariationStep,
+  onDeleteVariation,
+  onExitBranch,
 }: MoveListTabProps) {
+  const variationsByAnchor = useMemo(() => {
+    const map = new Map<number, BranchVariation[]>();
+    for (const v of variations) {
+      const list = map.get(v.anchorPly);
+      if (list) {
+        list.push(v);
+      } else {
+        map.set(v.anchorPly, [v]);
+      }
+    }
+    return map;
+  }, [variations]);
+
   const moveRows = useMemo(() => {
     const sourceMoves = review ? review.moves : moves;
     const rows: Array<{
@@ -113,6 +237,11 @@ export const MoveListTab = memo(function MoveListTab({
     return rows;
   }, [review, moves, moveFilter, badgeFilter]);
 
+  const showInlineVariations = moveFilter === "all" && !badgeFilter;
+  const rootVariations = showInlineVariations
+    ? variationsByAnchor.get(0) ?? []
+    : [];
+
   return (
     <div className="flex flex-col gap-3 min-h-full">
       {/* Coach Speech Bubble */}
@@ -123,11 +252,24 @@ export const MoveListTab = memo(function MoveListTab({
         canStepNext={canStepNext}
         isPlayingFollowUp={isPlayingFollowUp}
         nextMistakeOrKeyPly={nextMistakeOrKeyPly}
+        isBranchMode={isBranchMode}
+        isBranchEvaluating={isBranchEvaluating}
+        branchStep={
+          activeBranchStep
+            ? {
+                moveNumber: activeBranchStep.moveNumber,
+                color: activeBranchStep.color,
+                san: activeBranchStep.san,
+              }
+            : null
+        }
         onSelectPly={onSelectPly}
+        onStepNext={onStepNext}
         onApplyBestMove={onApplyBestMove}
         onApplyAlternative={onApplyAlternative}
         onShowFollowUp={onShowFollowUp}
         onStartRetry={onStartRetry}
+        onExitBranch={onExitBranch}
       />
 
       {/* Evaluation Curve */}
@@ -152,7 +294,7 @@ export const MoveListTab = memo(function MoveListTab({
                 type="button"
                 onClick={() => onSelectPly(m.ply)}
                 className={`px-2 py-1 rounded-md border text-xs font-mono tabular-nums flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                  currentPly === m.ply
+                  !isBranchMode && currentPly === m.ply
                     ? "bg-[#81B64C]/20 border-[#81B64C]/55 text-[#C5EA9E] font-semibold"
                     : "bg-[var(--surface-2)]/70 border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-3)]"
                 }`}
@@ -217,80 +359,127 @@ export const MoveListTab = memo(function MoveListTab({
         </div>
 
         <div className="overflow-y-auto flex-1 pr-0.5">
+          {rootVariations.length > 0 && (
+            <div className="mb-1.5 space-y-1">
+              {rootVariations.map((v) =>
+                renderVariationBlock(
+                  v,
+                  activeVariationId,
+                  activeVariationStepIdx,
+                  onSelectVariationStep,
+                  onDeleteVariation
+                )
+              )}
+            </div>
+          )}
+
           {moveRows.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)] text-center py-6">
               لا توجد نقلات مطابقة لهذا المرشّح.
             </p>
           ) : (
             <div className="divide-y divide-white/[0.03]">
-              {moveRows.map((row, rowIdx) => (
-                <div
-                  key={`${row.moveNumber}-${row.white?.ply ?? row.black?.ply}`}
-                  className={`grid grid-cols-[36px_1fr_1fr] items-center text-xs ${
-                    rowIdx % 2 === 0 ? "bg-white/[0.02]" : ""
-                  }`}
-                >
-                  <span
-                    dir="ltr"
-                    className="font-mono tabular-nums text-[11px] text-[var(--text-muted)] text-center py-1.5 select-none"
+              {moveRows.map((row, rowIdx) => {
+                const whiteVariations =
+                  showInlineVariations && row.white
+                    ? variationsByAnchor.get(row.white.ply) ?? []
+                    : [];
+                const blackVariations =
+                  showInlineVariations && row.black
+                    ? variationsByAnchor.get(row.black.ply) ?? []
+                    : [];
+                const rowVariations = [...whiteVariations, ...blackVariations];
+
+                return (
+                  <React.Fragment
+                    key={`${row.moveNumber}-${row.white?.ply ?? row.black?.ply}`}
                   >
-                    {row.moveNumber}.
-                  </span>
-
-                  {[row.white, row.black].map((m, idx) => {
-                    if (!m) {
-                      return (
-                        <span
-                          key={`empty-${idx}`}
-                          className="text-center text-[var(--text-muted)]/35 font-mono py-1.5"
-                        >
-                          —
-                        </span>
-                      );
-                    }
-                    const isActive = m.ply === currentPly;
-                    const cls =
-                      "classification" in m
-                        ? (m as AnalyzedMove).classification
-                        : null;
-                    const isNotable =
-                      cls === "brilliant" ||
-                      cls === "great" ||
-                      cls === "inaccuracy" ||
-                      cls === "mistake" ||
-                      cls === "miss" ||
-                      cls === "blunder";
-                    const textTintColor =
-                      isNotable && cls ? CLASSIFICATION_META[cls].color : undefined;
-
-                    return (
-                      <button
-                        key={m.ply}
-                        type="button"
-                        onClick={() => onSelectPly(m.ply)}
-                        className={`px-2.5 py-1.5 rounded flex items-center justify-between gap-1.5 font-mono transition-colors ${
-                          isActive
-                            ? "bg-[#81B64C]/20 text-[#C5EA9E] font-semibold"
-                            : "text-[var(--text-secondary)] hover:bg-white/[0.04] hover:text-white"
-                        }`}
+                    <div
+                      className={`grid grid-cols-[36px_1fr_1fr] items-center text-xs ${
+                        rowIdx % 2 === 0 ? "bg-white/[0.02]" : ""
+                      }`}
+                    >
+                      <span
                         dir="ltr"
+                        className="font-mono tabular-nums text-[11px] text-[var(--text-muted)] text-center py-1.5 select-none"
                       >
-                        <span
-                          className="truncate"
-                          style={
-                            textTintColor ? { color: textTintColor } : undefined
-                          }
-                        >
-                          {m.san}
-                        </span>
-                        {cls && (
-                          <MoveBadgeIcon classification={cls} size="xs" />
+                        {row.moveNumber}.
+                      </span>
+
+                      {[row.white, row.black].map((m, idx) => {
+                        if (!m) {
+                          return (
+                            <span
+                              key={`empty-${idx}`}
+                              className="text-center text-[var(--text-muted)]/35 font-mono py-1.5"
+                            >
+                              —
+                            </span>
+                          );
+                        }
+                        const isActive = !isBranchMode && m.ply === currentPly;
+                        const cls =
+                          "classification" in m
+                            ? (m as AnalyzedMove).classification
+                            : null;
+                        const isNotable =
+                          cls === "brilliant" ||
+                          cls === "great" ||
+                          cls === "inaccuracy" ||
+                          cls === "mistake" ||
+                          cls === "miss" ||
+                          cls === "blunder";
+                        const textTintColor =
+                          isNotable && cls
+                            ? CLASSIFICATION_META[cls].color
+                            : undefined;
+
+                        return (
+                          <button
+                            key={m.ply}
+                            type="button"
+                            onClick={() => onSelectPly(m.ply)}
+                            className={`px-2.5 py-1.5 rounded flex items-center justify-between gap-1.5 font-mono transition-colors ${
+                              isActive
+                                ? "bg-[#81B64C]/20 text-[#C5EA9E] font-semibold"
+                                : "text-[var(--text-secondary)] hover:bg-white/[0.04] hover:text-white"
+                            }`}
+                            dir="ltr"
+                          >
+                            <span
+                              className="truncate"
+                              style={
+                                textTintColor
+                                  ? { color: textTintColor }
+                                  : undefined
+                              }
+                            >
+                              {m.san}
+                            </span>
+                            {cls && (
+                              <MoveBadgeIcon classification={cls} size="xs" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {rowVariations.length > 0 && (
+                      <div className="py-1 space-y-1 bg-black/15">
+                        {rowVariations.map((v) =>
+                          renderVariationBlock(
+                            v,
+                            activeVariationId,
+                            activeVariationStepIdx,
+                            onSelectVariationStep,
+                            onDeleteVariation
+                          )
                         )}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
+                      </div>
+                    )}
+                  </React.Fragment>
+                );
+              })}
 
               {/* Game Result Footer inside Move Notebook */}
               <div className="pt-2.5 mt-1 text-center font-mono tabular-nums text-[11px] text-[var(--text-muted)]">

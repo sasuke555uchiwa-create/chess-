@@ -169,6 +169,27 @@ export interface AnalyzedMove {
   explanationAr: string;
 }
 
+export interface BranchVariationStep {
+  id: string;
+  ply: number;
+  moveNumber: number;
+  color: "w" | "b";
+  san: string;
+  uci: string;
+  from: string;
+  to: string;
+  fenBefore: string;
+  fenAfter: string;
+  evalStatus: "evaluating" | "ready";
+  analyzedMove?: AnalyzedMove | null;
+}
+
+export interface BranchVariation {
+  id: string;
+  anchorPly: number;
+  steps: BranchVariationStep[];
+}
+
 export interface PhaseAccuracy {
   opening: number | null;
   middlegame: number | null;

@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { StockfishWorkerEngine } from "./chessEngine";
+import { Chess } from "chess.js";
+import {
+  analyzeGameWithStockfish,
+  classifySingleMoveFromEvals,
+  evaluateBranchMoveWithEngine,
+  StockfishWorkerEngine,
+} from "./chessEngine";
 
 type Listener = (event: any) => void;
 
@@ -286,5 +292,309 @@ describe("StockfishWorkerEngine UCI search serialization", () => {
       MockWorker.instances[MockWorker.instances.length - 1].scriptURL
     ).toBe("/stockfish/stockfish-18-lite-single.js");
     engine.terminate();
+  });
+
+  it("tracks ready state transitions through subscribeReady", async () => {
+    const engine = new StockfishWorkerEngine();
+    const states: boolean[] = [];
+    const unsubscribe = engine.subscribeReady((r) => states.push(r));
+
+    expect(engine.isReady).toBe(false);
+    await engine.init();
+    expect(engine.isReady).toBe(true);
+
+    engine.terminate();
+    expect(engine.isReady).toBe(false);
+    expect(states).toEqual([false, true, false]);
+    unsubscribe();
+  });
+});
+
+describe("analyzeGameWithStockfish optimizations and forced move lines", () => {
+  it("populates forced move pvUci/pvSan with the forced move itself and skips Stockfish on that ply", async () => {
+    const puzzleFen = "6k1/8/8/8/8/8/PP1R4/K6r w - - 0 1";
+    const c = new Chess(puzzleFen);
+    const legal = c.moves({ verbose: true });
+    expect(legal).toHaveLength(1);
+    expect(legal[0].san).toBe("Rd1");
+
+    const pgn = `[FEN "${puzzleFen}"]
+[SetUp "1"]
+
+1. Rd1 Rxd1# 0-1`;
+
+    const evaluatedDepths: Array<{ fen: string; depth: number }> = [];
+    const fakeEngine = {
+      init: vi.fn(async () => undefined),
+      terminate: vi.fn(),
+      evaluatePosition: vi.fn(async (fen: string, depth: number) => {
+        evaluatedDepths.push({ fen, depth });
+        return {
+          evalScore: { cp: -900, mate: -1 },
+          bestMoveUci: "h1d1",
+          bestMoveSan: "Rxd1#",
+          lines: [
+            {
+              multipv: 1,
+              evalScore: { cp: -900, mate: -1 },
+              pvUci: ["h1d1"],
+              pvSan: ["Rxd1#"],
+              depth,
+            },
+          ],
+        };
+      }),
+    } as unknown as StockfishWorkerEngine;
+
+    const review = await analyzeGameWithStockfish(pgn, {
+      depth: 12,
+      engine: fakeEngine,
+    });
+
+    expect(review.moves[0].classification).toBe("forced");
+    expect(review.moves[0].pvUci).toEqual(["d2d1"]);
+    expect(review.moves[0].pvSan).toEqual(["Rd1"]);
+    // Stockfish should only have been called for non-forced non-terminal positions (Black's turn after 1. Rd1)
+    expect(evaluatedDepths).toHaveLength(1);
+    expect(evaluatedDepths[0].fen).not.toBe(puzzleFen);
+  });
+
+  it("evaluates opening-book plies within the first 10 plies at depth <= 8 during Pass 1", async () => {
+    const pgn = `1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. d3 *`;
+    const calls: number[] = [];
+
+    const fakeEngine = {
+      init: vi.fn(async () => undefined),
+      terminate: vi.fn(),
+      evaluatePosition: vi.fn(async (_fen: string, depth: number) => {
+        calls.push(depth);
+        return {
+          evalScore: { cp: 25, mate: null },
+          bestMoveUci: "e2e4",
+          bestMoveSan: "e4",
+          lines: [
+            {
+              multipv: 1,
+              evalScore: { cp: 25, mate: null },
+              pvUci: ["e2e4"],
+              pvSan: ["e4"],
+              depth,
+            },
+          ],
+        };
+      }),
+    } as unknown as StockfishWorkerEngine;
+
+    await analyzeGameWithStockfish(pgn, { depth: 12, engine: fakeEngine });
+
+    // Early book positions should use depth 8, while out-of-book / beyond ply 10 uses full pass1Depth (12)
+    expect(calls).toContain(8);
+    expect(calls).toContain(12);
+  });
+});
+
+describe("branch move evaluation and classification", () => {
+  it("classifies best move, blunder, forced move, and piece sacrifice brilliant via classifySingleMoveFromEvals", () => {
+    const startFen =
+      "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const afterE4Fen =
+      "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+
+    const bestRes = classifySingleMoveFromEvals({
+      ply: 11,
+      moveNumber: 6,
+      color: "w",
+      san: "e4",
+      uci: "e2e4",
+      from: "e2",
+      to: "e4",
+      fenBefore: startFen,
+      fenAfter: afterE4Fen,
+      beforeRes: {
+        evalScore: { cp: 30, mate: null },
+        bestMoveUci: "e2e4",
+        bestMoveSan: "e4",
+        lines: [
+          {
+            multipv: 1,
+            evalScore: { cp: 30, mate: null },
+            pvUci: ["e2e4", "e7e5"],
+            pvSan: ["e4", "e5"],
+            depth: 10,
+          },
+        ],
+      },
+      afterRes: {
+        evalScore: { cp: 30, mate: null },
+        bestMoveUci: "e7e5",
+        bestMoveSan: "e5",
+        lines: [
+          {
+            multipv: 1,
+            evalScore: { cp: 30, mate: null },
+            pvUci: ["e7e5"],
+            pvSan: ["e5"],
+            depth: 10,
+          },
+        ],
+      },
+    });
+    expect(bestRes.analyzedMove.classification).toBe("best");
+    expect(bestRes.analyzedMove.bestReplyUci).toBe("e7e5");
+
+    // Blunder allowing steep drop in evaluation
+    const blunderRes = classifySingleMoveFromEvals({
+      ply: 11,
+      moveNumber: 6,
+      color: "w",
+      san: "Qh5",
+      uci: "d1h5",
+      from: "d1",
+      to: "h5",
+      fenBefore: startFen,
+      fenAfter: afterE4Fen,
+      beforeRes: {
+        evalScore: { cp: 50, mate: null },
+        bestMoveUci: "e2e4",
+        bestMoveSan: "e4",
+        lines: [
+          {
+            multipv: 1,
+            evalScore: { cp: 50, mate: null },
+            pvUci: ["e2e4"],
+            pvSan: ["e4"],
+            depth: 10,
+          },
+        ],
+      },
+      afterRes: {
+        evalScore: { cp: -650, mate: null },
+        bestMoveUci: "g7g6",
+        bestMoveSan: "g6",
+        lines: [],
+      },
+    });
+    expect(blunderRes.analyzedMove.classification).toBe("blunder");
+
+    // Sound piece sacrifice -> brilliant (Nxb5 where knight can be captured by pawn c6)
+    const sacBeforeFen =
+      "r1b1kbnr/pp1pqppp/2p5/1p2p3/2B1P3/2N2Q2/PPPP1PPP/R1B1K2R w KQkq - 0 10";
+    const sacBoard = new Chess(sacBeforeFen);
+    const sacMove = sacBoard.move("Nxb5");
+    expect(sacMove).toBeTruthy();
+
+    const brilliantRes = classifySingleMoveFromEvals({
+      ply: 19,
+      moveNumber: 10,
+      color: "w",
+      san: sacMove!.san,
+      uci: sacMove!.lan,
+      from: sacMove!.from,
+      to: sacMove!.to,
+      fenBefore: sacBeforeFen,
+      fenAfter: sacBoard.fen(),
+      beforeRes: {
+        evalScore: { cp: 210, mate: null },
+        bestMoveUci: sacMove!.lan,
+        bestMoveSan: sacMove!.san,
+        lines: [
+          {
+            multipv: 1,
+            evalScore: { cp: 210, mate: null },
+            pvUci: [sacMove!.lan],
+            pvSan: [sacMove!.san],
+            depth: 10,
+          },
+          {
+            multipv: 2,
+            evalScore: { cp: 40, mate: null },
+            pvUci: ["c4b3"],
+            pvSan: ["Bb3"],
+            depth: 10,
+          },
+        ],
+      },
+      afterRes: {
+        evalScore: { cp: 210, mate: null },
+        bestMoveUci: "c6b5",
+        bestMoveSan: "cxb5",
+        lines: [],
+      },
+    });
+    expect(brilliantRes.analyzedMove.classification).toBe("brilliant");
+  });
+
+  it("reuses cachedBeforeRes in evaluateBranchMoveWithEngine so only fenAfter requires Stockfish", async () => {
+    const startFen =
+      "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const board = new Chess(startFen);
+    const mv = board.move("d4");
+
+    const evaluatePositionMock = vi.fn(async () => ({
+      evalScore: { cp: 25, mate: null },
+      bestMoveUci: "d7d5",
+      bestMoveSan: "d5",
+      lines: [
+        {
+          multipv: 1,
+          evalScore: { cp: 25, mate: null },
+          pvUci: ["d7d5"],
+          pvSan: ["d5"],
+          depth: 10,
+        },
+      ],
+    }));
+
+    const fakeEngine = {
+      evaluatePosition: evaluatePositionMock,
+    } as unknown as StockfishWorkerEngine;
+
+    const cachedBefore = {
+      evalScore: { cp: 28, mate: null },
+      bestMoveUci: "e2e4",
+      bestMoveSan: "e4",
+      lines: [
+        {
+          multipv: 1,
+          evalScore: { cp: 28, mate: null },
+          pvUci: ["e2e4"],
+          pvSan: ["e4"],
+          depth: 10,
+        },
+        {
+          multipv: 2,
+          evalScore: { cp: 25, mate: null },
+          pvUci: ["d2d4"],
+          pvSan: ["d4"],
+          depth: 10,
+        },
+      ],
+    };
+
+    const result = await evaluateBranchMoveWithEngine(fakeEngine, {
+      ply: 11,
+      moveNumber: 6,
+      color: "w",
+      san: mv.san,
+      uci: mv.lan,
+      from: mv.from,
+      to: mv.to,
+      fenBefore: startFen,
+      fenAfter: board.fen(),
+      cachedBeforeRes: cachedBefore,
+      depth: 10,
+    });
+
+    expect(evaluatePositionMock).toHaveBeenCalledTimes(1);
+    expect(evaluatePositionMock).toHaveBeenCalledWith(
+      board.fen(),
+      10,
+      3,
+      15000,
+      undefined
+    );
+    expect(result.analyzedMove.san).toBe("d4");
+    expect(result.analyzedMove.classification).toBe("best");
+    expect(result.analyzedMove.bestReplySan).toBe("d5");
   });
 });

@@ -26,11 +26,20 @@ interface CoachCardProps {
   canStepNext: boolean;
   isPlayingFollowUp: boolean;
   nextMistakeOrKeyPly: number | null;
+  isBranchMode?: boolean;
+  isBranchEvaluating?: boolean;
+  branchStep?: {
+    moveNumber: number;
+    color: "w" | "b";
+    san: string;
+  } | null;
   onSelectPly: (ply: number) => void;
+  onStepNext?: () => void;
   onApplyBestMove: (uci: string) => void;
   onApplyAlternative?: (move: AnalyzedMove) => void;
   onShowFollowUp: (move: AnalyzedMove) => void;
   onStartRetry: (move: AnalyzedMove) => void;
+  onExitBranch?: () => void;
 }
 
 export const CoachCard = memo(function CoachCard({
@@ -40,11 +49,16 @@ export const CoachCard = memo(function CoachCard({
   canStepNext,
   isPlayingFollowUp,
   nextMistakeOrKeyPly,
+  isBranchMode = false,
+  isBranchEvaluating = false,
+  branchStep = null,
   onSelectPly,
+  onStepNext,
   onApplyBestMove,
   onApplyAlternative,
   onShowFollowUp,
   onStartRetry,
+  onExitBranch,
 }: CoachCardProps) {
   const activeCoachKey = analyzedMove
     ? `${analyzedMove.fenBefore}_${analyzedMove.san}`
@@ -69,6 +83,52 @@ export const CoachCard = memo(function CoachCard({
     };
   }, [activeCoachKey]);
 
+  if (isBranchEvaluating) {
+    return (
+      <div className="flex items-start gap-3" data-testid="coach-thinking-card">
+        <div className="flex flex-col items-center gap-1 shrink-0 pt-0.5">
+          <div className="w-11 h-11 rounded-full bg-[#262522] border-2 border-[#81B64C]/55 flex items-center justify-center shadow-md">
+            <MirqabLogo className="w-8 h-8" />
+          </div>
+          <span className="text-[10px] font-semibold text-[var(--text-muted)]">
+            المدرب
+          </span>
+        </div>
+
+        <div className="flex-1 min-w-0 bg-[#262522] border border-white/10 rounded-xl relative p-3.5 space-y-2.5 shadow-md">
+          <span
+            aria-hidden="true"
+            className="w-3 h-3 rotate-45 bg-[#262522] border-t border-r border-white/10 absolute top-4 -right-[7px]"
+          />
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Loader2 className="w-4 h-4 animate-spin text-[#81B64C] shrink-0" />
+              {branchStep && (
+                <span
+                  dir="ltr"
+                  className="font-mono text-xs font-bold text-white px-2 py-0.5 rounded bg-white/10 shrink-0"
+                >
+                  {branchStep.moveNumber}
+                  {branchStep.color === "w" ? "." : "..."} {branchStep.san}
+                </span>
+              )}
+              <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
+                يفكر المدرب قليلاً...
+              </span>
+            </div>
+            <div className="h-5 w-12 rounded bg-white/10 animate-pulse shrink-0" />
+          </div>
+
+          <div className="space-y-2 pt-0.5" aria-hidden="true">
+            <div className="h-3 w-full rounded bg-white/10 animate-pulse" />
+            <div className="h-3 w-3/4 rounded bg-white/10 animate-pulse" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!analyzedMove) {
     return (
       <div className="flex items-start gap-3">
@@ -87,20 +147,33 @@ export const CoachCard = memo(function CoachCard({
             className="w-3 h-3 rotate-45 bg-[#262522] border-t border-r border-white/10 absolute top-4 -right-[7px]"
           />
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            {review
-              ? review.coachVerdictAr ||
-                "اختر أي نقلة من الدفتر أو المنحنى لقراءة تعليق المدرب واستعراض البدائل."
-              : "اضغط «حلّل المباراة» لتشغيل مراجعة Stockfish 18 الكاملة وتقييم كل نقلة."}
+            {isBranchMode
+              ? "استعرض تفريعتك الحرة على الرقعة أو اضغط العودة للمباراة."
+              : review
+                ? review.coachVerdictAr ||
+                  "اختر أي نقلة من الدفتر أو المنحنى لقراءة تعليق المدرب واستعراض البدائل."
+                : "اضغط «حلّل المباراة» لتشغيل مراجعة Stockfish 18 الكاملة وتقييم كل نقلة."}
           </p>
-          {review && canStepNext && (
+          {isBranchMode && onExitBranch ? (
             <button
               type="button"
-              onClick={() => onSelectPly(1)}
-              className="btn-chess-primary px-3 py-1.5 text-xs flex items-center gap-1 whitespace-nowrap shrink-0"
+              onClick={onExitBranch}
+              className="btn-chess-primary px-3 py-1.5 text-xs whitespace-nowrap shrink-0"
             >
-              <span>ابدأ</span>
-              <ChevronLeft className="w-3.5 h-3.5" />
+              العودة للمباراة
             </button>
+          ) : (
+            review &&
+            canStepNext && (
+              <button
+                type="button"
+                onClick={() => onSelectPly(1)}
+                className="btn-chess-primary px-3 py-1.5 text-xs flex items-center gap-1 whitespace-nowrap shrink-0"
+              >
+                <span>ابدأ</span>
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+            )
           )}
         </div>
       </div>
@@ -358,7 +431,7 @@ export const CoachCard = memo(function CoachCard({
                 </button>
               )}
 
-              {nextMistakeOrKeyPly && (
+              {nextMistakeOrKeyPly && !isBranchMode && (
                 <button
                   type="button"
                   onClick={() => onSelectPly(nextMistakeOrKeyPly)}
@@ -367,12 +440,20 @@ export const CoachCard = memo(function CoachCard({
                   اللحظة الحاسمة
                 </button>
               )}
+
+              {isBranchMode && (
+                <span className="px-2 py-0.5 rounded bg-[#81B64C]/15 border border-[#81B64C]/35 text-[10px] font-semibold text-[#A7E16C]">
+                  تفريعة مقترحة
+                </span>
+              )}
             </div>
 
             {canStepNext && (
               <button
                 type="button"
-                onClick={() => onSelectPly(currentPly + 1)}
+                onClick={() =>
+                  onStepNext ? onStepNext() : onSelectPly(currentPly + 1)
+                }
                 className="btn-chess-primary px-3.5 py-1.5 text-xs flex items-center gap-1 whitespace-nowrap shrink-0"
               >
                 <span>التالي</span>

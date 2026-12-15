@@ -611,6 +611,8 @@ export class StockfishWorkerEngine {
   private runtimeErrorHandler: ((err: Error) => void) | null = null;
   private bestMoveWaiters: Array<() => void> = [];
   private bootTimeoutMs: number;
+  private ready = false;
+  private readyListeners = new Set<(ready: boolean) => void>();
 
   constructor(options: { bootTimeoutMs?: number } = {}) {
     this.bootTimeoutMs = options.bootTimeoutMs ?? 45000;
@@ -618,6 +620,26 @@ export class StockfishWorkerEngine {
 
   get isMultiThreaded(): boolean {
     return this.multiThreaded;
+  }
+
+  get isReady(): boolean {
+    return this.ready;
+  }
+
+  subscribeReady(listener: (ready: boolean) => void): () => void {
+    this.readyListeners.add(listener);
+    listener(this.ready);
+    return () => {
+      this.readyListeners.delete(listener);
+    };
+  }
+
+  private setReadyState(next: boolean): void {
+    if (this.ready === next) return;
+    this.ready = next;
+    for (const cb of Array.from(this.readyListeners)) {
+      cb(next);
+    }
   }
 
   private notifyBestMoveWaiters(): void {
@@ -632,6 +654,7 @@ export class StockfishWorkerEngine {
     this.isSearching = false;
     this.lastMultiPv = null;
     this.runtimeErrorHandler = null;
+    this.setReadyState(false);
     this.notifyBestMoveWaiters();
     if (w) {
       try {
@@ -780,6 +803,7 @@ export class StockfishWorkerEngine {
             settled = true;
             cleanupInit();
             attachPersistentListeners();
+            this.setReadyState(true);
             resolve();
           }
         };
@@ -1183,6 +1207,338 @@ export function getSharedStockfishEngine(): StockfishWorkerEngine {
   return sharedStockfishEngine;
 }
 
+export interface SingleMoveClassifyInput {
+  ply: number;
+  moveNumber: number;
+  color: "w" | "b";
+  san: string;
+  uci: string;
+  from: string;
+  to: string;
+  fenBefore: string;
+  fenAfter: string;
+  beforeRes: PositionEvalResult;
+  afterRes: PositionEvalResult;
+  isForced?: boolean;
+  inOpeningBook?: boolean;
+  openingName?: string;
+  opponentJustBlundered?: boolean;
+  prevMove?: { to: string; wasCapture: boolean } | null;
+  deepened?: boolean;
+}
+
+export interface ClassifiedMoveOutcome {
+  analyzedMove: AnalyzedMove;
+  playerWinBefore: number;
+  playerWinAfter: number;
+  winDrop: number;
+  moveAcc: number;
+  acplLoss: number;
+  phaseKey: keyof PhaseAccuracy;
+}
+
+export function classifySingleMoveFromEvals(
+  input: SingleMoveClassifyInput
+): ClassifiedMoveOutcome {
+  const {
+    ply,
+    moveNumber,
+    color,
+    san,
+    uci,
+    from,
+    to,
+    fenBefore,
+    fenAfter,
+    beforeRes,
+    afterRes,
+    inOpeningBook = false,
+    openingName,
+    opponentJustBlundered = false,
+    prevMove = null,
+    deepened = false,
+  } = input;
+
+  const isForced =
+    typeof input.isForced === "boolean"
+      ? input.isForced
+      : new Chess(fenBefore).moves().length === 1;
+
+  const evalBefore = beforeRes.evalScore;
+  const evalAfter = afterRes.evalScore;
+
+  const whiteWinBefore = evalToWinProbability(evalBefore);
+  const whiteWinAfter = evalToWinProbability(evalAfter);
+
+  const playerWinBefore = color === "w" ? whiteWinBefore : 100 - whiteWinBefore;
+  const playerWinAfter = color === "w" ? whiteWinAfter : 100 - whiteWinAfter;
+
+  const cpFromPlayerBefore = color === "w" ? evalBefore.cp : -evalBefore.cp;
+  const cpFromPlayerAfter = color === "w" ? evalAfter.cp : -evalAfter.cp;
+  const cpLoss = isForced
+    ? 0
+    : Math.max(0, cpFromPlayerBefore - cpFromPlayerAfter);
+
+  const boardAfter = new Chess(fenAfter);
+  const isCheckmate = boardAfter.isCheckmate();
+  const isCheck = boardAfter.isCheck();
+
+  const secondLine = beforeRes.lines[1] ?? null;
+  const isSacrifice = isForced
+    ? false
+    : detectPieceSacrifice({
+        fenBefore,
+        fenAfter,
+        from,
+        to,
+        color,
+        prevMove,
+      });
+
+  const missedForcedMate =
+    !isForced &&
+    evalBefore.mate !== null &&
+    ((color === "w" && evalBefore.mate > 0) ||
+      (color === "b" && evalBefore.mate < 0)) &&
+    evalAfter.mate === null;
+
+  const classification = classifyMove({
+    ply,
+    inOpeningBook,
+    playedUci: uci,
+    bestMoveUci: beforeRes.bestMoveUci,
+    winBefore: playerWinBefore,
+    winAfter: playerWinAfter,
+    cpLoss,
+    evalAfter,
+    color,
+    missedForcedMate,
+    opponentJustBlundered,
+    isCheckmate,
+    isForced,
+    secondLine,
+    isSacrifice,
+  });
+
+  const winDrop = isForced ? 0 : Math.max(0, playerWinBefore - playerWinAfter);
+  const moveAcc = isForced
+    ? 100
+    : Math.max(
+        0,
+        Math.min(100, 103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669)
+      );
+
+  const remainingMat = getRemainingNonKingMaterial(fenBefore);
+  const phaseKey: keyof PhaseAccuracy =
+    remainingMat <= 24
+      ? "endgame"
+      : ply <= 16
+        ? "opening"
+        : "middlegame";
+
+  const playerHadForcedMate =
+    evalBefore.mate !== null &&
+    ((color === "w" && evalBefore.mate > 0) ||
+      (color === "b" && evalBefore.mate < 0));
+  const playerHasForcedMate =
+    evalAfter.mate !== null &&
+    ((color === "w" && evalAfter.mate > 0) ||
+      (color === "b" && evalAfter.mate < 0));
+  const alreadyCompletelyWinning =
+    isForced ||
+    (playerWinBefore >= 96 && playerWinAfter >= 96) ||
+    (playerHadForcedMate && playerHasForcedMate);
+  const acplLoss = alreadyCompletelyWinning ? 0 : Math.min(200, cpLoss);
+
+  const tactical = detectTacticalContext({
+    fenBefore,
+    fenAfter,
+    from,
+    to,
+    san,
+    color,
+    bestMoveUci: beforeRes.bestMoveUci,
+    bestMoveSan: beforeRes.bestMoveSan,
+    winBefore: playerWinBefore,
+    winAfter: playerWinAfter,
+  });
+
+  const explanationAr = buildMoveExplanationAr({
+    classification,
+    san,
+    bestMoveSan: beforeRes.bestMoveSan,
+    cpLoss,
+    evalBefore,
+    evalAfter,
+    color,
+    isCheckmate,
+    isCheck,
+    opponentJustBlundered,
+    openingName,
+    tactical,
+  });
+
+  const analyzedMove: AnalyzedMove = {
+    ply,
+    moveNumber,
+    color,
+    san,
+    uci,
+    from,
+    to,
+    fenBefore,
+    fenAfter,
+    evalBefore,
+    evalAfter,
+    bestMoveUci: beforeRes.bestMoveUci,
+    bestMoveSan: beforeRes.bestMoveSan,
+    bestReplyUci: afterRes.bestMoveUci,
+    bestReplySan: afterRes.bestMoveSan,
+    pvSan: beforeRes.lines[0]?.pvSan ?? [],
+    pvUci: beforeRes.lines[0]?.pvUci ?? [],
+    replyPvSan: afterRes.lines[0]?.pvSan ?? [],
+    replyPvUci: afterRes.lines[0]?.pvUci ?? [],
+    cpLoss,
+    classification,
+    deepened,
+    tacticalTagAr: tactical.tacticalTagAr,
+    explanationAr,
+  };
+
+  return {
+    analyzedMove,
+    playerWinBefore,
+    playerWinAfter,
+    winDrop,
+    moveAcc,
+    acplLoss,
+    phaseKey,
+  };
+}
+
+async function evaluateOrShortCircuitPosition(
+  engine: StockfishWorkerEngine,
+  fen: string,
+  depth: number,
+  multiPv: number,
+  signal?: AbortSignal
+): Promise<PositionEvalResult> {
+  if (signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+  const board = new Chess(fen);
+  if (board.isCheckmate()) {
+    const winnerSign = board.turn() === "w" ? -1 : 1;
+    return {
+      evalScore: { cp: winnerSign * 10000, mate: winnerSign * 1 },
+      bestMoveUci: null,
+      bestMoveSan: null,
+      lines: [],
+    };
+  }
+  if (board.isDraw()) {
+    return {
+      evalScore: { cp: 0, mate: null },
+      bestMoveUci: null,
+      bestMoveSan: null,
+      lines: [],
+    };
+  }
+  return engine.evaluatePosition(fen, depth, multiPv, 15000, signal);
+}
+
+export interface EvaluateBranchMoveParams {
+  ply: number;
+  moveNumber: number;
+  color: "w" | "b";
+  san: string;
+  uci: string;
+  from: string;
+  to: string;
+  fenBefore: string;
+  fenAfter: string;
+  cachedBeforeRes?: PositionEvalResult | null;
+  cachedAfterRes?: PositionEvalResult | null;
+  prevMove?: { to: string; wasCapture: boolean } | null;
+  opponentJustBlundered?: boolean;
+  depth?: number;
+  signal?: AbortSignal;
+}
+
+export async function evaluateBranchMoveWithEngine(
+  engine: StockfishWorkerEngine,
+  params: EvaluateBranchMoveParams
+): Promise<{
+  analyzedMove: AnalyzedMove;
+  beforeRes: PositionEvalResult;
+  afterRes: PositionEvalResult;
+}> {
+  const depth = params.depth ?? 10;
+  const boardBefore = new Chess(params.fenBefore);
+  const legalBefore = boardBefore.moves({ verbose: true });
+  const isForced = legalBefore.length === 1;
+
+  const afterRes =
+    params.cachedAfterRes ??
+    (await evaluateOrShortCircuitPosition(
+      engine,
+      params.fenAfter,
+      depth,
+      3,
+      params.signal
+    ));
+
+  let beforeRes: PositionEvalResult;
+  if (isForced) {
+    const onlyMove = legalBefore[0];
+    beforeRes = {
+      evalScore: afterRes.evalScore,
+      bestMoveUci: onlyMove.lan,
+      bestMoveSan: onlyMove.san,
+      lines: [
+        {
+          multipv: 1,
+          evalScore: afterRes.evalScore,
+          pvUci: [onlyMove.lan],
+          pvSan: [onlyMove.san],
+          depth: 1,
+        },
+      ],
+    };
+  } else {
+    beforeRes =
+      params.cachedBeforeRes ??
+      (await evaluateOrShortCircuitPosition(
+        engine,
+        params.fenBefore,
+        depth,
+        3,
+        params.signal
+      ));
+  }
+
+  const { analyzedMove } = classifySingleMoveFromEvals({
+    ply: params.ply,
+    moveNumber: params.moveNumber,
+    color: params.color,
+    san: params.san,
+    uci: params.uci,
+    from: params.from,
+    to: params.to,
+    fenBefore: params.fenBefore,
+    fenAfter: params.fenAfter,
+    beforeRes,
+    afterRes,
+    isForced,
+    inOpeningBook: false,
+    opponentJustBlundered: params.opponentJustBlundered ?? false,
+    prevMove: params.prevMove ?? null,
+    deepened: false,
+  });
+
+  return { analyzedMove, beforeRes, afterRes };
+}
+
 export async function analyzeGameWithStockfish(
   rawPgn: string,
   options: { depth?: number; id?: string; engine?: StockfishWorkerEngine } = {},
@@ -1250,9 +1606,13 @@ export async function analyzeGameWithStockfish(
       } else {
         terminalFlags.push(false);
         singleLegalFlags.push(false);
+        const isBookOpeningPos = Boolean(
+          i < 10 && opening && i + 1 <= opening.matchedPlies
+        );
+        const posDepth = isBookOpeningPos ? Math.min(pass1Depth, 8) : pass1Depth;
         const res = await engine.evaluatePosition(
           fen,
-          pass1Depth,
+          posDepth,
           2,
           14000,
           signal
@@ -1268,13 +1628,27 @@ export async function analyzeGameWithStockfish(
       await new Promise((r) => setTimeout(r, 0));
     }
 
-    // Backfill evalScore for single-legal-move positions from their unique successor position
+    // Backfill evalScore and synthetic single-move EngineLine for forced single-legal-move positions
     for (let i = totalPositions - 2; i >= 0; i--) {
       if (singleLegalFlags[i] && positionEvals[i + 1]) {
+        const successorEval = positionEvals[i + 1].evalScore;
+        const forcedUci = positionEvals[i].bestMoveUci;
+        const forcedSan = positionEvals[i].bestMoveSan;
         positionEvals[i] = {
           ...positionEvals[i],
-          evalScore: positionEvals[i + 1].evalScore,
-          lines: positionEvals[i + 1].lines,
+          evalScore: successorEval,
+          lines:
+            forcedUci && forcedSan
+              ? [
+                  {
+                    multipv: 1,
+                    evalScore: successorEval,
+                    pvUci: [forcedUci],
+                    pvSan: [forcedSan],
+                    depth: 1,
+                  },
+                ]
+              : [],
         };
       }
     }
@@ -1377,171 +1751,59 @@ export async function analyzeGameWithStockfish(
     const analyzedMoves: AnalyzedMove[] = parsed.moves.map((step, idx) => {
       const beforeRes = positionEvals[idx];
       const afterRes = positionEvals[idx + 1];
-
-      const evalBefore = beforeRes.evalScore;
-      const evalAfter = afterRes.evalScore;
-
-      const whiteWinBefore = evalToWinProbability(evalBefore);
-      const whiteWinAfter = evalToWinProbability(evalAfter);
-
-      const playerWinBefore =
-        step.color === "w" ? whiteWinBefore : 100 - whiteWinBefore;
-      const playerWinAfter =
-        step.color === "w" ? whiteWinAfter : 100 - whiteWinAfter;
-
       const isForced = Boolean(singleLegalFlags[idx]);
-
-      const cpFromPlayerBefore =
-        step.color === "w" ? evalBefore.cp : -evalBefore.cp;
-      const cpFromPlayerAfter =
-        step.color === "w" ? evalAfter.cp : -evalAfter.cp;
-      const cpLoss = isForced
-        ? 0
-        : Math.max(0, cpFromPlayerBefore - cpFromPlayerAfter);
-
-      const boardAfter = new Chess(step.fenAfter);
-      const isCheckmate = boardAfter.isCheckmate();
-      const isCheck = boardAfter.isCheck();
-
-      const secondLine = beforeRes.lines[1] ?? null;
       const prevStep = idx > 0 ? parsed.moves[idx - 1] : null;
-      const isSacrifice = isForced
-        ? false
-        : detectPieceSacrifice({
-            fenBefore: step.fenBefore,
-            fenAfter: step.fenAfter,
-            from: step.from,
-            to: step.to,
-            color: step.color,
-            prevMove: prevStep
-              ? {
-                  to: prevStep.to,
-                  wasCapture: prevStep.san.includes("x"),
-                }
-              : null,
-          });
-
       const inOpeningBook = Boolean(opening && step.ply <= opening.matchedPlies);
-      const missedForcedMate =
-        !isForced &&
-        evalBefore.mate !== null &&
-        ((step.color === "w" && evalBefore.mate > 0) ||
-          (step.color === "b" && evalBefore.mate < 0)) &&
-        evalAfter.mate === null;
-
       const opponentJustBlundered =
         prevClassification === "blunder" || prevClassification === "mistake";
 
-      const classification = classifyMove({
+      const outcome = classifySingleMoveFromEvals({
         ply: step.ply,
-        inOpeningBook,
-        playedUci: step.uci,
-        bestMoveUci: beforeRes.bestMoveUci,
-        winBefore: playerWinBefore,
-        winAfter: playerWinAfter,
-        cpLoss,
-        evalAfter,
+        moveNumber: step.moveNumber,
         color: step.color,
-        missedForcedMate,
-        opponentJustBlundered,
-        isCheckmate,
+        san: step.san,
+        uci: step.uci,
+        from: step.from,
+        to: step.to,
+        fenBefore: step.fenBefore,
+        fenAfter: step.fenAfter,
+        beforeRes,
+        afterRes,
         isForced,
-        secondLine,
-        isSacrifice,
+        inOpeningBook,
+        openingName: opening?.nameAr,
+        opponentJustBlundered,
+        prevMove: prevStep
+          ? {
+              to: prevStep.to,
+              wasCapture: prevStep.san.includes("x"),
+            }
+          : null,
+        deepened: deepenedSet.has(idx) || deepenedSet.has(idx + 1),
       });
 
-      const winDrop = isForced
-        ? 0
-        : Math.max(0, playerWinBefore - playerWinAfter);
-      const moveAcc = isForced
-        ? 100
-        : Math.max(
-            0,
-            Math.min(100, 103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669)
-          );
-
-      const remainingMat = getRemainingNonKingMaterial(step.fenBefore);
-      const phaseKey: keyof PhaseAccuracy =
-        remainingMat <= 24
-          ? "endgame"
-          : step.ply <= 16
-            ? "opening"
-            : "middlegame";
-
-      const playerHadForcedMate =
-        evalBefore.mate !== null &&
-        ((step.color === "w" && evalBefore.mate > 0) ||
-          (step.color === "b" && evalBefore.mate < 0));
-      const playerHasForcedMate =
-        evalAfter.mate !== null &&
-        ((step.color === "w" && evalAfter.mate > 0) ||
-          (step.color === "b" && evalAfter.mate < 0));
-      const alreadyCompletelyWinning =
-        isForced ||
-        (playerWinBefore >= 96 && playerWinAfter >= 96) ||
-        (playerHadForcedMate && playerHasForcedMate);
-      const acplLoss = alreadyCompletelyWinning ? 0 : Math.min(200, cpLoss);
+      const {
+        analyzedMove,
+        playerWinBefore,
+        moveAcc,
+        acplLoss,
+        phaseKey,
+      } = outcome;
 
       if (step.color === "w") {
-        whiteCounts[classification]++;
+        whiteCounts[analyzedMove.classification]++;
         whiteMoveEntries.push({ acc: moveAcc, winBefore: playerWinBefore });
         whiteCpLosses.push(acplLoss);
         whitePhase[phaseKey].push(moveAcc);
       } else {
-        blackCounts[classification]++;
+        blackCounts[analyzedMove.classification]++;
         blackMoveEntries.push({ acc: moveAcc, winBefore: playerWinBefore });
         blackCpLosses.push(acplLoss);
         blackPhase[phaseKey].push(moveAcc);
       }
 
-      const tactical = detectTacticalContext({
-        fenBefore: step.fenBefore,
-        fenAfter: step.fenAfter,
-        from: step.from,
-        to: step.to,
-        san: step.san,
-        color: step.color,
-        bestMoveUci: beforeRes.bestMoveUci,
-        bestMoveSan: beforeRes.bestMoveSan,
-        winBefore: playerWinBefore,
-        winAfter: playerWinAfter,
-      });
-
-      const explanationAr = buildMoveExplanationAr({
-        classification,
-        san: step.san,
-        bestMoveSan: beforeRes.bestMoveSan,
-        cpLoss,
-        evalBefore,
-        evalAfter,
-        color: step.color,
-        isCheckmate,
-        isCheck,
-        opponentJustBlundered,
-        openingName: opening?.nameAr,
-        tactical,
-      });
-
-      prevClassification = classification;
-
-      return {
-        ...step,
-        evalBefore,
-        evalAfter,
-        bestMoveUci: beforeRes.bestMoveUci,
-        bestMoveSan: beforeRes.bestMoveSan,
-        bestReplyUci: afterRes.bestMoveUci,
-        bestReplySan: afterRes.bestMoveSan,
-        pvSan: beforeRes.lines[0]?.pvSan ?? [],
-        pvUci: beforeRes.lines[0]?.pvUci ?? [],
-        replyPvSan: afterRes.lines[0]?.pvSan ?? [],
-        replyPvUci: afterRes.lines[0]?.pvUci ?? [],
-        cpLoss,
-        classification,
-        deepened: deepenedSet.has(idx) || deepenedSet.has(idx + 1),
-        tacticalTagAr: tactical.tacticalTagAr,
-        explanationAr,
-      };
+      prevClassification = analyzedMove.classification;
+      return analyzedMove;
     });
 
     const whiteAcc = computeWeightedAccuracy(whiteMoveEntries);

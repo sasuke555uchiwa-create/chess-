@@ -138,3 +138,11 @@ export function exportAnnotatedPgn(review: GameReviewResult): string {
 
   return chess.pgn({ maxWidth: 80, newline: "\n" });
 }
+
+export function isLightSquare(square: string): boolean {
+  const fileIdx = "abcdefgh".indexOf(square[0]);
+  const rankNum = Number(square[1]);
+  if (fileIdx < 0 || !Number.isFinite(rankNum)) return false;
+  return (fileIdx + rankNum) % 2 === 0;
+}
+

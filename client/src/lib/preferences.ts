@@ -196,10 +196,21 @@ export interface StudioPreferences {
   animationsEnabled: boolean;
   showBestMoveArrow: boolean;
   analysisDepth: number;
+  boardSizePx: number | null;
 }
 
 const PREFS_KEY = "mirqab_chess_prefs_v1";
 const HISTORY_KEY = "mirqab_chess_history_v1";
+
+export const MIN_BOARD_SIZE_PX = 340;
+export const MAX_BOARD_SIZE_PX = 820;
+
+export function clampBoardSizePx(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return Math.round(
+    Math.max(MIN_BOARD_SIZE_PX, Math.min(MAX_BOARD_SIZE_PX, value))
+  );
+}
 
 export const DEFAULT_PREFERENCES: StudioPreferences = {
   boardTheme: "wood",
@@ -209,6 +220,7 @@ export const DEFAULT_PREFERENCES: StudioPreferences = {
   animationsEnabled: true,
   showBestMoveArrow: true,
   analysisDepth: 12,
+  boardSizePx: null,
 };
 
 export function loadPreferences(): StudioPreferences {
@@ -231,6 +243,7 @@ export function loadPreferences(): StudioPreferences {
         parsed.soundPack && parsed.soundPack in SOUND_PACKS
           ? parsed.soundPack
           : DEFAULT_PREFERENCES.soundPack,
+      boardSizePx: clampBoardSizePx(parsed.boardSizePx),
     };
   } catch {
     return DEFAULT_PREFERENCES;

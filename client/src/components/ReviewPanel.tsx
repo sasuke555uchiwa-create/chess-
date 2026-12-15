@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Award,
@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import type {
   AnalyzedMove,
+  BranchVariation,
+  BranchVariationStep,
   GameReviewResult,
   MoveClassification,
 } from "@shared/chess";
@@ -44,7 +46,12 @@ interface ReviewPanelProps {
   freeLines: EngineLine[];
   isBranchMode: boolean;
   canUndoBranch: boolean;
+  canStepNext?: boolean;
   isPlayingFollowUp: boolean;
+  variations?: BranchVariation[];
+  activeVariationId?: string | null;
+  activeVariationStepIdx?: number;
+  activeBranchStep?: BranchVariationStep | null;
   retryState: RetryState | null;
   headers: Record<string, string>;
   result?: string;
@@ -54,6 +61,7 @@ interface ReviewPanelProps {
   whiteTitle?: string | null;
   blackTitle?: string | null;
   onSelectPly: (ply: number) => void;
+  onStepNext?: () => void;
   onCancelAnalysis?: () => void;
   onApplyBestMove: (uci: string) => void;
   onApplyAlternative?: (move: AnalyzedMove) => void;
@@ -65,6 +73,8 @@ interface ReviewPanelProps {
   onCopyFen: () => void;
   onUndoBranch: () => void;
   onExitBranch: () => void;
+  onSelectVariationStep?: (variationId: string, stepIdx: number) => void;
+  onDeleteVariation?: (variationId: string) => void;
 }
 
 export const ReviewPanel = memo(function ReviewPanel({
@@ -77,7 +87,12 @@ export const ReviewPanel = memo(function ReviewPanel({
   freeLines,
   isBranchMode,
   canUndoBranch,
+  canStepNext: canStepNextProp,
   isPlayingFollowUp,
+  variations = [],
+  activeVariationId = null,
+  activeVariationStepIdx = -1,
+  activeBranchStep = null,
   retryState,
   headers,
   result,
@@ -87,6 +102,7 @@ export const ReviewPanel = memo(function ReviewPanel({
   whiteTitle,
   blackTitle,
   onSelectPly,
+  onStepNext,
   onCancelAnalysis,
   onApplyBestMove,
   onApplyAlternative,
@@ -98,12 +114,15 @@ export const ReviewPanel = memo(function ReviewPanel({
   onCopyFen,
   onUndoBranch,
   onExitBranch,
+  onSelectVariationStep,
+  onDeleteVariation,
 }: ReviewPanelProps) {
   const [moveFilter, setMoveFilter] = useState<MoveFilter>("all");
   const [badgeFilter, setBadgeFilter] = useState<MoveClassification | null>(
     null
   );
   const [activeTab, setActiveTab] = useState<PanelTab>("moves");
+  const prevBranchRef = useRef(isBranchMode);
 
   // Automatically present the Game Review Report when analysis completes
   useEffect(() => {
@@ -114,10 +133,25 @@ export const ReviewPanel = memo(function ReviewPanel({
     }
   }, [review?.id, isAnalyzing]);
 
+  // Switch from Report to Moves view automatically when entering a branch variation
+  useEffect(() => {
+    if (!prevBranchRef.current && isBranchMode && activeTab === "report") {
+      setActiveTab("moves");
+    }
+    prevBranchRef.current = isBranchMode;
+  }, [isBranchMode, activeTab]);
+
+  const isBranchEvaluating = Boolean(
+    activeBranchStep && activeBranchStep.evalStatus === "evaluating"
+  );
+
   const analyzedMove: AnalyzedMove | null = useMemo(() => {
+    if (activeBranchStep) {
+      return activeBranchStep.analyzedMove ?? null;
+    }
     if (!review || currentPly <= 0) return null;
     return review.moves[currentPly - 1] ?? null;
-  }, [review, currentPly]);
+  }, [activeBranchStep, review, currentPly]);
 
   const criticalMoments = useMemo(() => {
     if (!review) return [];
@@ -136,7 +170,8 @@ export const ReviewPanel = memo(function ReviewPanel({
   const blackName = review?.black.name || headers.Black || "الأسود";
   const openingInfo = review?.opening ?? detectedOpening ?? null;
   const gameResult = review?.result || result || headers.Result || "*";
-  const canStepNext = currentPly < (review?.moves.length ?? moves.length);
+  const canStepNext =
+    canStepNextProp ?? currentPly < (review?.moves.length ?? moves.length);
 
   const handleJumpToClassification = useCallback(
     (clsKey: MoveClassification) => {
@@ -188,7 +223,7 @@ export const ReviewPanel = memo(function ReviewPanel({
   ];
 
   return (
-    <aside className="w-full flex flex-col gap-3 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-4 shadow-xl lg:h-[calc(100vh-5.25rem)] lg:min-h-[460px] lg:max-h-[700px]">
+    <aside className="w-full flex flex-col gap-3 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-4 shadow-xl lg:h-[calc(100vh-5.25rem)] lg:min-h-[460px] lg:max-h-[860px]">
       {/* Top 5 Tabs + Utility Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3 shrink-0">
         <div className="flex items-center gap-1 rounded-lg bg-[var(--background)] p-1 overflow-x-auto max-w-full">
@@ -430,13 +465,23 @@ export const ReviewPanel = memo(function ReviewPanel({
             moveFilter={moveFilter}
             badgeFilter={badgeFilter}
             gameResult={gameResult}
+            variations={variations}
+            activeVariationId={activeVariationId}
+            activeVariationStepIdx={activeVariationStepIdx}
+            isBranchMode={isBranchMode}
+            isBranchEvaluating={isBranchEvaluating}
+            activeBranchStep={activeBranchStep}
             onMoveFilterChange={setMoveFilter}
             onClearBadgeFilter={handleClearBadgeFilter}
             onSelectPly={onSelectPly}
+            onStepNext={onStepNext}
             onApplyBestMove={onApplyBestMove}
             onApplyAlternative={onApplyAlternative}
             onShowFollowUp={onShowFollowUp}
             onStartRetry={onStartRetry}
+            onSelectVariationStep={onSelectVariationStep}
+            onDeleteVariation={onDeleteVariation}
+            onExitBranch={onExitBranch}
           />
         )}
 

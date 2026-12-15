@@ -11,7 +11,9 @@ import {
   Navigation,
   Pause,
   Play,
+  RotateCcw,
   Settings,
+  SmilePlus,
   Sparkles,
   Trash2,
   Volume2,
@@ -21,17 +23,23 @@ import {
 import { toast } from "sonner";
 import type {
   AnalyzedMove,
+  BranchVariation,
+  BranchVariationStep,
   EvalScore,
   GameReviewResult,
   PlayerProfileInfo,
 } from "@shared/chess";
+import { getCachedAnalysis, saveCachedAnalysis } from "@/lib/analysisCache";
 import {
   analyzeGameWithStockfish,
   computeMaterialSummary,
+  evaluateBranchMoveWithEngine,
   getSharedStockfishEngine,
   StockfishWorkerEngine,
   type EngineLine,
+  type PositionEvalResult,
 } from "@/lib/chessEngine";
+import { nanoid } from "nanoid";
 import { detectOpening } from "@/lib/openingBook";
 import {
   exportAnnotatedPgn,
@@ -41,6 +49,7 @@ import {
 } from "@/lib/pgnUtils";
 import {
   BOARD_THEMES,
+  clampBoardSizePx,
   deleteReviewFromHistory,
   loadPreferences,
   loadSavedReviews,
@@ -54,6 +63,10 @@ import {
   type SoundPackKey,
   type StudioPreferences,
 } from "@/lib/preferences";
+import {
+  BoardAnnotationPalette,
+  type BoardStampId,
+} from "@/components/BoardAnnotationPalette";
 import { ChessBoard } from "@/components/ChessBoard";
 import { ChessPieceSvg } from "@/components/ChessPieces";
 import { EvalBar } from "@/components/EvalBar";
@@ -86,13 +99,25 @@ export default function Home() {
   const [currentPly, setCurrentPly] = useState<number>(0);
   const [orientation, setOrientation] = useState<"w" | "b">("w");
 
-  // Multi-step branch stack + Coach follow-up playback + Auto-play + Retry Challenge
-  const [branchStack, setBranchStack] = useState<BranchStep[]>([]);
+  // Multi-step variations + Coach follow-up playback + Auto-play + Retry Challenge
+  const [followUpStack, setFollowUpStack] = useState<BranchStep[]>([]);
+  const [variations, setVariations] = useState<BranchVariation[]>([]);
+  const [activeVariationId, setActiveVariationId] = useState<string | null>(
+    null
+  );
+  const [activeVariationStepIdx, setActiveVariationStepIdx] =
+    useState<number>(-1);
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const [isPlayingFollowUp, setIsPlayingFollowUp] = useState(false);
   const [retryState, setRetryState] = useState<RetryState | null>(null);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [engineReady, setEngineReady] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [activeStamp, setActiveStamp] = useState<BoardStampId | null>(null);
+  const [stampsByFen, setStampsByFen] = useState<
+    Record<string, Record<string, BoardStampId>>
+  >({});
   const [analysisProgress, setAnalysisProgress] = useState<{
     done: number;
     total: number;
@@ -115,10 +140,50 @@ export default function Home() {
   parsedGameRef.current = parsedGame;
   const playerProfilesRef = useRef(playerProfiles);
   playerProfilesRef.current = playerProfiles;
+  const variationsRef = useRef(variations);
+  variationsRef.current = variations;
+  const activeVariationIdRef = useRef(activeVariationId);
+  activeVariationIdRef.current = activeVariationId;
+  const activeVariationStepIdxRef = useRef(activeVariationStepIdx);
+  activeVariationStepIdxRef.current = activeVariationStepIdx;
+  const isAnalyzingRef = useRef(isAnalyzing);
+  isAnalyzingRef.current = isAnalyzing;
 
   const abortRef = useRef<AbortController | null>(null);
+  const freeEvalAbortRef = useRef<AbortController | null>(null);
+  const branchControllersRef = useRef<Set<AbortController>>(new Set());
+  const positionEvalCacheRef = useRef<Map<string, PositionEvalResult>>(
+    new Map()
+  );
   const freeEngineRef = useRef<StockfishWorkerEngine | null>(null);
   const followUpTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    const shared = getSharedStockfishEngine();
+    freeEngineRef.current = shared;
+    return shared.subscribeReady(setEngineReady);
+  }, []);
+
+  const cachePositionEval = useCallback(
+    (fen: string, res: PositionEvalResult) => {
+      const map = positionEvalCacheRef.current;
+      if (map.has(fen)) {
+        map.delete(fen);
+      } else if (map.size >= 250) {
+        const oldestKey = map.keys().next().value;
+        if (oldestKey) map.delete(oldestKey);
+      }
+      map.set(fen, res);
+    },
+    []
+  );
+
+  const abortAllBranchEvaluations = useCallback(() => {
+    for (const c of Array.from(branchControllersRef.current)) {
+      c.abort();
+    }
+    branchControllersRef.current.clear();
+  }, []);
 
   const clearFollowUpTimers = useCallback(() => {
     for (const id of followUpTimersRef.current) {
@@ -160,7 +225,10 @@ export default function Home() {
         });
         setPgnInput(shared.pgn);
         setCurrentPly(0);
-        setBranchStack([]);
+        setFollowUpStack([]);
+        setVariations([]);
+        setActiveVariationId(null);
+        setActiveVariationStepIdx(-1);
         toast.success("تم تحميل المراجعة المشتركة بنجاح.");
       })
       .catch(() => {});
@@ -236,10 +304,11 @@ export default function Home() {
   useEffect(() => {
     return () => {
       clearFollowUpTimers();
+      abortAllBranchEvaluations();
       abortRef.current?.abort();
       freeEngineRef.current?.terminate();
     };
-  }, [clearFollowUpTimers]);
+  }, [clearFollowUpTimers, abortAllBranchEvaluations]);
 
   const detectedOpening = useMemo(() => {
     if (parsedGame.headers.FEN) return null;
@@ -251,14 +320,27 @@ export default function Home() {
     return parsedGame.moves[currentPly - 1] ?? null;
   }, [parsedGame.moves, currentPly]);
 
-  const latestBranch =
-    branchStack.length > 0 ? branchStack[branchStack.length - 1] : null;
+  const activeVariation = useMemo(
+    () => variations.find((v) => v.id === activeVariationId) ?? null,
+    [variations, activeVariationId]
+  );
+
+  const activeBranchStep = useMemo(() => {
+    if (!activeVariation || activeVariationStepIdx < 0) return null;
+    return activeVariation.steps[activeVariationStepIdx] ?? null;
+  }, [activeVariation, activeVariationStepIdx]);
+
+  const latestFollowUp =
+    followUpStack.length > 0 ? followUpStack[followUpStack.length - 1] : null;
+
+  const isBranchMode = Boolean(activeBranchStep || latestFollowUp);
 
   const activeFen = useMemo(() => {
-    if (latestBranch) return latestBranch.fen;
+    if (latestFollowUp) return latestFollowUp.fen;
+    if (activeBranchStep) return activeBranchStep.fenAfter;
     if (activeStep) return activeStep.fenAfter;
     return parsedGame.initialFen || DEFAULT_POSITION;
-  }, [latestBranch, activeStep, parsedGame.initialFen]);
+  }, [latestFollowUp, activeBranchStep, activeStep, parsedGame.initialFen]);
 
   const material = useMemo(
     () => computeMaterialSummary(activeFen),
@@ -279,18 +361,40 @@ export default function Home() {
   }, [activeFen]);
 
   const currentAnalyzedMove = useMemo(() => {
-    if (!review || latestBranch || currentPly <= 0) return null;
+    if (latestFollowUp) return null;
+    if (activeBranchStep) {
+      return activeBranchStep.evalStatus === "ready"
+        ? (activeBranchStep.analyzedMove ?? null)
+        : null;
+    }
+    if (!review || currentPly <= 0) return null;
     return review.moves[currentPly - 1] ?? null;
-  }, [review, latestBranch, currentPly]);
+  }, [latestFollowUp, activeBranchStep, review, currentPly]);
 
   const activeEvalScore = useMemo<EvalScore>(() => {
-    if (latestBranch) return liveEval;
+    if (latestFollowUp) return liveEval;
+    if (activeBranchStep) {
+      if (
+        activeBranchStep.evalStatus === "ready" &&
+        activeBranchStep.analyzedMove
+      ) {
+        return activeBranchStep.analyzedMove.evalAfter;
+      }
+      return liveEval;
+    }
     if (currentAnalyzedMove) return currentAnalyzedMove.evalAfter;
     if (review && currentPly === 0 && review.moves[0]) {
       return review.moves[0].evalBefore;
     }
     return liveEval;
-  }, [latestBranch, currentAnalyzedMove, review, currentPly, liveEval]);
+  }, [
+    latestFollowUp,
+    activeBranchStep,
+    currentAnalyzedMove,
+    review,
+    currentPly,
+    liveEval,
+  ]);
 
   const { bestMoveArrow, threatArrow } = useMemo(() => {
     // Hide engine arrows while user is attempting a Retry Challenge!
@@ -301,10 +405,53 @@ export default function Home() {
       return { bestMoveArrow: null, threatArrow: null };
     }
 
-    if (latestBranch) {
+    if (latestFollowUp) {
       const uci = freeLines[0]?.pvUci[0];
       return {
-        bestMoveArrow: uci ? { from: uci.slice(0, 2), to: uci.slice(2, 4) } : null,
+        bestMoveArrow: uci
+          ? { from: uci.slice(0, 2), to: uci.slice(2, 4) }
+          : null,
+        threatArrow: null,
+      };
+    }
+
+    if (activeBranchStep) {
+      if (activeBranchStep.evalStatus !== "ready") {
+        return { bestMoveArrow: null, threatArrow: null };
+      }
+      const analyzed = activeBranchStep.analyzedMove;
+      const isImperfectBranch = Boolean(
+        analyzed &&
+          (analyzed.classification === "inaccuracy" ||
+            analyzed.classification === "mistake" ||
+            analyzed.classification === "miss" ||
+            analyzed.classification === "blunder")
+      );
+      if (analyzed && isImperfectBranch) {
+        const bestUci = analyzed.bestMoveUci;
+        const replyUci =
+          analyzed.bestReplyUci ?? freeLines[0]?.pvUci[0] ?? null;
+        const best =
+          bestUci && bestUci.length >= 4
+            ? { from: bestUci.slice(0, 2), to: bestUci.slice(2, 4) }
+            : null;
+        const threat =
+          replyUci &&
+          replyUci.length >= 4 &&
+          (!best ||
+            best.from !== replyUci.slice(0, 2) ||
+            best.to !== replyUci.slice(2, 4))
+            ? { from: replyUci.slice(0, 2), to: replyUci.slice(2, 4) }
+            : null;
+        return { bestMoveArrow: best, threatArrow: threat };
+      }
+      const nextReplyUci =
+        analyzed?.bestReplyUci ?? freeLines[0]?.pvUci[0] ?? null;
+      return {
+        bestMoveArrow:
+          nextReplyUci && nextReplyUci.length >= 4
+            ? { from: nextReplyUci.slice(0, 2), to: nextReplyUci.slice(2, 4) }
+            : null,
         threatArrow: null,
       };
     }
@@ -350,7 +497,8 @@ export default function Home() {
   }, [
     retryState,
     prefs.showBestMoveArrow,
-    latestBranch,
+    latestFollowUp,
+    activeBranchStep,
     freeLines,
     currentAnalyzedMove,
   ]);
@@ -370,8 +518,21 @@ export default function Home() {
       return;
     }
 
+    // If a branch step evaluation is in flight for this position, let evaluateBranchMoveWithEngine drive freeLines/liveEval
+    if (activeBranchStep && activeBranchStep.evalStatus === "evaluating") {
+      return;
+    }
+
+    const cached = positionEvalCacheRef.current.get(activeFen);
+    if (cached) {
+      setFreeLines(cached.lines);
+      setLiveEval(cached.evalScore);
+      return;
+    }
+
     let cancelled = false;
     const controller = new AbortController();
+    freeEvalAbortRef.current = controller;
 
     const timer = setTimeout(async () => {
       if (cancelled || controller.signal.aborted) return;
@@ -387,6 +548,7 @@ export default function Home() {
           controller.signal
         );
         if (cancelled || controller.signal.aborted) return;
+        cachePositionEval(activeFen, res);
         setFreeLines(res.lines);
         setLiveEval(res.evalScore);
       } catch (err) {
@@ -405,48 +567,62 @@ export default function Home() {
       cancelled = true;
       clearTimeout(timer);
       controller.abort();
+      if (freeEvalAbortRef.current === controller) {
+        freeEvalAbortRef.current = null;
+      }
     };
-  }, [activeFen, isAnalyzing, activeBoardStatus.isCheckmate, activeBoardStatus.isDraw]);
+  }, [
+    activeFen,
+    isAnalyzing,
+    activeBoardStatus.isCheckmate,
+    activeBoardStatus.isDraw,
+    activeBranchStep?.id,
+    activeBranchStep?.evalStatus,
+    cachePositionEval,
+  ]);
+
+  const playSoundForSan = useCallback(
+    (san: string, classification?: AnalyzedMove["classification"]) => {
+      if (san.includes("#")) {
+        playChessSound("end", prefs.soundEnabled, prefs.soundPack);
+      } else if (san.includes("+")) {
+        playChessSound("check", prefs.soundEnabled, prefs.soundPack);
+      } else if (san.startsWith("O-O")) {
+        playChessSound("castle", prefs.soundEnabled, prefs.soundPack);
+      } else if (san.includes("x")) {
+        playChessSound("capture", prefs.soundEnabled, prefs.soundPack);
+      } else {
+        playChessSound("move", prefs.soundEnabled, prefs.soundPack);
+      }
+
+      if (classification === "brilliant") {
+        playChessSound("brilliant", prefs.soundEnabled, prefs.soundPack);
+      } else if (classification === "blunder") {
+        playChessSound("blunder", prefs.soundEnabled, prefs.soundPack);
+      }
+    },
+    [prefs.soundEnabled, prefs.soundPack]
+  );
 
   const navigateToPly = useCallback(
     (targetPly: number) => {
       clearFollowUpTimers();
       setRetryState(null);
       const clamped = Math.max(0, Math.min(parsedGame.moves.length, targetPly));
-      setBranchStack([]);
+      setFollowUpStack([]);
+      setActiveVariationId(null);
+      setActiveVariationStepIdx(-1);
       setCurrentPly(clamped);
 
       if (clamped > 0) {
         const step = parsedGame.moves[clamped - 1];
         if (step) {
-          if (step.san.includes("#")) {
-            playChessSound("end", prefs.soundEnabled, prefs.soundPack);
-          } else if (step.san.includes("+")) {
-            playChessSound("check", prefs.soundEnabled, prefs.soundPack);
-          } else if (step.san.startsWith("O-O")) {
-            playChessSound("castle", prefs.soundEnabled, prefs.soundPack);
-          } else if (step.san.includes("x")) {
-            playChessSound("capture", prefs.soundEnabled, prefs.soundPack);
-          } else {
-            playChessSound("move", prefs.soundEnabled, prefs.soundPack);
-          }
-
           const analyzedCls = review?.moves[clamped - 1]?.classification;
-          if (analyzedCls === "brilliant") {
-            playChessSound("brilliant", prefs.soundEnabled, prefs.soundPack);
-          } else if (analyzedCls === "blunder") {
-            playChessSound("blunder", prefs.soundEnabled, prefs.soundPack);
-          }
+          playSoundForSan(step.san, analyzedCls);
         }
       }
     },
-    [
-      clearFollowUpTimers,
-      parsedGame.moves,
-      prefs.soundEnabled,
-      prefs.soundPack,
-      review,
-    ]
+    [clearFollowUpTimers, parsedGame.moves, playSoundForSan, review]
   );
 
   // Auto-play timer effect
@@ -463,7 +639,12 @@ export default function Home() {
   }, [isAutoPlaying, currentPly, parsedGame.moves.length, navigateToPly]);
 
   const handleLoadAndAnalyze = useCallback(
-    async (rawPgn: string, autoAnalyze = true, meta?: LoadedGameMeta) => {
+    async (
+      rawPgn: string,
+      autoAnalyze = true,
+      meta?: LoadedGameMeta,
+      forceReanalyze = false
+    ) => {
       setEngineError(null);
       setIsAutoPlaying(false);
       clearFollowUpTimers();
@@ -481,6 +662,8 @@ export default function Home() {
       }
 
       abortRef.current?.abort();
+      freeEvalAbortRef.current?.abort();
+      abortAllBranchEvaluations();
       const siteLower = (nextGame.headers.Site || "").toLowerCase();
       const nextSource: "chesscom" | "lichess" | "pgn" =
         meta?.source ??
@@ -520,13 +703,45 @@ export default function Home() {
       }));
       setParsedGame(nextGame);
       setReview(null);
-      setBranchStack([]);
+      setFollowUpStack([]);
+      setVariations([]);
+      setActiveVariationId(null);
+      setActiveVariationStepIdx(-1);
       setCurrentPly(0);
       setActiveModal(null);
 
       if (!autoAnalyze) {
         toast.success("تم تحميل المباراة للاستعراض.");
         return;
+      }
+
+      if (!forceReanalyze) {
+        const cached = await getCachedAnalysis(
+          nextGame.pgn,
+          prefs.analysisDepth
+        );
+        if (cached) {
+          const latestProfiles = playerProfilesRef.current;
+          const mergedCached: GameReviewResult = {
+            ...cached,
+            white: {
+              ...cached.white,
+              avatarUrl:
+                cached.white.avatarUrl ?? latestProfiles.w.avatarUrl ?? null,
+              title: cached.white.title ?? latestProfiles.w.title ?? null,
+            },
+            black: {
+              ...cached.black,
+              avatarUrl:
+                cached.black.avatarUrl ?? latestProfiles.b.avatarUrl ?? null,
+              title: cached.black.title ?? latestProfiles.b.title ?? null,
+            },
+          };
+          setReview(mergedCached);
+          setHistory(saveReviewToHistory(mergedCached));
+          toast.success("تم استرجاع التحليل المخزّن فورًا.");
+          return;
+        }
       }
 
       const controller = new AbortController();
@@ -567,6 +782,7 @@ export default function Home() {
         };
         setReview(enrichedResult);
         setHistory(saveReviewToHistory(enrichedResult));
+        void saveCachedAnalysis(enrichedResult, prefs.analysisDepth);
         toast.success("اكتمل تحليل المباراة بنجاح.");
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -595,8 +811,10 @@ export default function Home() {
     (move: AnalyzedMove) => {
       setIsAutoPlaying(false);
       clearFollowUpTimers();
+      setActiveVariationId(null);
+      setActiveVariationStepIdx(-1);
       setCurrentPly(move.ply - 1);
-      setBranchStack([]);
+      setFollowUpStack([]);
       setRetryState({
         active: true,
         targetPly: move.ply,
@@ -613,8 +831,10 @@ export default function Home() {
       setIsAutoPlaying(false);
       clearFollowUpTimers();
       setRetryState(null);
-      setCurrentPly(move.ply - 1);
-      setBranchStack([]);
+      if (!activeVariationIdRef.current) {
+        setCurrentPly(move.ply - 1);
+      }
+      setFollowUpStack([]);
       setIsPlayingFollowUp(true);
 
       const board = new Chess(move.fenBefore);
@@ -641,7 +861,7 @@ export default function Home() {
 
       sequence.forEach((step, idx) => {
         const timerId = window.setTimeout(() => {
-          setBranchStack(sequence.slice(0, idx + 1));
+          setFollowUpStack(sequence.slice(0, idx + 1));
           playChessSound("move", prefs.soundEnabled, prefs.soundPack);
           if (idx === sequence.length - 1) {
             setIsPlayingFollowUp(false);
@@ -651,6 +871,223 @@ export default function Home() {
       });
     },
     [clearFollowUpTimers, prefs.soundEnabled, prefs.soundPack]
+  );
+
+  const recordAndEvaluateBranchMove = useCallback(
+    (params: {
+      anchorPly: number;
+      parentStepIdx: number;
+      existingVariationId: string | null;
+      fenBefore: string;
+      move: {
+        san: string;
+        lan: string;
+        from: string;
+        to: string;
+        fenAfter: string;
+      };
+      prevMove?: { to: string; wasCapture: boolean } | null;
+      opponentJustBlundered?: boolean;
+    }) => {
+      const {
+        anchorPly,
+        parentStepIdx,
+        existingVariationId,
+        fenBefore,
+        move,
+        prevMove = null,
+        opponentJustBlundered = false,
+      } = params;
+
+      clearFollowUpTimers();
+      setFollowUpStack([]);
+      setRetryState(null);
+
+      const currentVariations = variationsRef.current;
+      const existingVar = existingVariationId
+        ? (currentVariations.find((v) => v.id === existingVariationId) ?? null)
+        : null;
+
+      // Case 1: Advancing along the exact next step of the active variation
+      if (
+        existingVar &&
+        parentStepIdx + 1 < existingVar.steps.length &&
+        existingVar.steps[parentStepIdx + 1].uci.toLowerCase() ===
+          move.lan.toLowerCase()
+      ) {
+        const existingStep = existingVar.steps[parentStepIdx + 1];
+        setActiveVariationId(existingVar.id);
+        setActiveVariationStepIdx(parentStepIdx + 1);
+        playSoundForSan(
+          existingStep.san,
+          existingStep.analyzedMove?.classification
+        );
+        return;
+      }
+
+      // Case 2: Re-entering an existing sibling variation anchored at main-line anchorPly
+      if (!existingVar) {
+        const matchingRootVar = currentVariations.find(
+          (v) =>
+            v.anchorPly === anchorPly &&
+            v.steps[0]?.uci.toLowerCase() === move.lan.toLowerCase()
+        );
+        if (matchingRootVar) {
+          setActiveVariationId(matchingRootVar.id);
+          setActiveVariationStepIdx(0);
+          playSoundForSan(
+            matchingRootVar.steps[0].san,
+            matchingRootVar.steps[0].analyzedMove?.classification
+          );
+          return;
+        }
+      }
+
+      const fenParts = fenBefore.split(" ");
+      const color: "w" | "b" = fenParts[1] === "b" ? "b" : "w";
+      const moveNumber = Number(fenParts[5]) || 1;
+      const stepPly = anchorPly + Math.max(0, parentStepIdx + 1) + 1;
+
+      const stepId = nanoid(8);
+      const canRunLiveEval = !isAnalyzingRef.current;
+      const newStep: BranchVariationStep = {
+        id: stepId,
+        ply: stepPly,
+        moveNumber,
+        color,
+        san: move.san,
+        uci: move.lan,
+        from: move.from,
+        to: move.to,
+        fenBefore,
+        fenAfter: move.fenAfter,
+        evalStatus: canRunLiveEval ? "evaluating" : "ready",
+        analyzedMove: null,
+      };
+
+      let targetVariationId: string;
+      let targetStepIdx: number;
+
+      if (existingVar && parentStepIdx === existingVar.steps.length - 1) {
+        // Append to tail of active variation
+        targetVariationId = existingVar.id;
+        targetStepIdx = existingVar.steps.length;
+        setVariations((prev) =>
+          prev.map((v) =>
+            v.id === existingVar.id
+              ? { ...v, steps: [...v.steps, newStep] }
+              : v
+          )
+        );
+      } else {
+        // Fork a new variation from main line or earlier variation step
+        targetVariationId = nanoid(8);
+        const prefixSteps = existingVar
+          ? existingVar.steps.slice(0, Math.max(0, parentStepIdx + 1))
+          : [];
+        targetStepIdx = prefixSteps.length;
+        const newVar: BranchVariation = {
+          id: targetVariationId,
+          anchorPly,
+          steps: [...prefixSteps, newStep],
+        };
+        setVariations((prev) => [...prev, newVar]);
+      }
+
+      setActiveVariationId(targetVariationId);
+      setActiveVariationStepIdx(targetStepIdx);
+      playSoundForSan(move.san);
+
+      if (!canRunLiveEval) {
+        return;
+      }
+
+      const controller = new AbortController();
+      branchControllersRef.current.add(controller);
+      if (!freeEngineRef.current) {
+        freeEngineRef.current = getSharedStockfishEngine();
+      }
+      const engine = freeEngineRef.current;
+      const cachedBeforeRes =
+        positionEvalCacheRef.current.get(fenBefore) ?? null;
+      const cachedAfterRes =
+        positionEvalCacheRef.current.get(move.fenAfter) ?? null;
+
+      void evaluateBranchMoveWithEngine(engine, {
+        ply: stepPly,
+        moveNumber,
+        color,
+        san: move.san,
+        uci: move.lan,
+        from: move.from,
+        to: move.to,
+        fenBefore,
+        fenAfter: move.fenAfter,
+        cachedBeforeRes,
+        cachedAfterRes,
+        prevMove,
+        opponentJustBlundered,
+        depth: 10,
+        signal: controller.signal,
+      })
+        .then(({ analyzedMove, beforeRes, afterRes }) => {
+          if (controller.signal.aborted) return;
+          cachePositionEval(fenBefore, beforeRes);
+          cachePositionEval(move.fenAfter, afterRes);
+
+          setVariations((prev) =>
+            prev.map((v) => {
+              if (!v.steps.some((s) => s.id === stepId)) return v;
+              return {
+                ...v,
+                steps: v.steps.map((s) =>
+                  s.id === stepId
+                    ? { ...s, evalStatus: "ready", analyzedMove }
+                    : s
+                ),
+              };
+            })
+          );
+
+          const curVarId = activeVariationIdRef.current;
+          const curStepIdx = activeVariationStepIdxRef.current;
+          const curVar = variationsRef.current.find((v) => v.id === curVarId);
+          if (curVar?.steps[curStepIdx]?.id === stepId) {
+            setFreeLines(afterRes.lines);
+            setLiveEval(afterRes.evalScore);
+          }
+
+          if (analyzedMove.classification === "brilliant") {
+            playChessSound("brilliant", prefs.soundEnabled, prefs.soundPack);
+          } else if (analyzedMove.classification === "blunder") {
+            playChessSound("blunder", prefs.soundEnabled, prefs.soundPack);
+          }
+        })
+        .catch(() => {
+          if (controller.signal.aborted) return;
+          setVariations((prev) =>
+            prev.map((v) => {
+              if (!v.steps.some((s) => s.id === stepId)) return v;
+              return {
+                ...v,
+                steps: v.steps.map((s) =>
+                  s.id === stepId ? { ...s, evalStatus: "ready" } : s
+                ),
+              };
+            })
+          );
+        })
+        .finally(() => {
+          branchControllersRef.current.delete(controller);
+        });
+    },
+    [
+      cachePositionEval,
+      clearFollowUpTimers,
+      playSoundForSan,
+      prefs.soundEnabled,
+      prefs.soundPack,
+    ]
   );
 
   const handleBoardMoveAttempt = useCallback(
@@ -672,7 +1109,9 @@ export default function Home() {
           const expectedUci = targetMove?.bestMoveUci?.toLowerCase();
 
           if (targetMove && expectedUci && playedUci === expectedUci) {
-            setBranchStack([{ fen: board.fen(), from: move.from, to: move.to }]);
+            setFollowUpStack([
+              { fen: board.fen(), from: move.from, to: move.to },
+            ]);
             playChessSound("castle", prefs.soundEnabled, prefs.soundPack);
             setRetryState({
               active: true,
@@ -695,7 +1134,8 @@ export default function Home() {
 
         const nextMainMove = parsedGame.moves[currentPly];
         if (
-          branchStack.length === 0 &&
+          !activeBranchStep &&
+          followUpStack.length === 0 &&
           nextMainMove &&
           nextMainMove.from === move.from &&
           nextMainMove.to === move.to &&
@@ -705,33 +1145,62 @@ export default function Home() {
           return true;
         }
 
-        setBranchStack((prev) => [
-          ...prev,
-          { fen: board.fen(), from: move.from, to: move.to },
-        ]);
+        const prevStepForSac = activeBranchStep
+          ? {
+              to: activeBranchStep.to,
+              wasCapture: activeBranchStep.san.includes("x"),
+            }
+          : activeStep
+            ? {
+                to: activeStep.to,
+                wasCapture: activeStep.san.includes("x"),
+              }
+            : null;
 
-        if (board.isGameOver()) {
-          playChessSound("end", prefs.soundEnabled, prefs.soundPack);
-        } else if (board.inCheck()) {
-          playChessSound("check", prefs.soundEnabled, prefs.soundPack);
-        } else if (move.isCapture()) {
-          playChessSound("capture", prefs.soundEnabled, prefs.soundPack);
-        } else {
-          playChessSound("move", prefs.soundEnabled, prefs.soundPack);
-        }
+        const prevCls = activeBranchStep
+          ? activeBranchStep.analyzedMove?.classification
+          : currentPly > 0
+            ? review?.moves[currentPly - 1]?.classification
+            : undefined;
+
+        const anchorPly = activeVariation ? activeVariation.anchorPly : currentPly;
+        const parentStepIdx = activeVariation ? activeVariationStepIdx : -1;
+
+        recordAndEvaluateBranchMove({
+          anchorPly,
+          parentStepIdx,
+          existingVariationId: activeVariation?.id ?? null,
+          fenBefore: activeFen,
+          move: {
+            san: move.san,
+            lan: move.lan,
+            from: move.from,
+            to: move.to,
+            fenAfter: board.fen(),
+          },
+          prevMove: prevStepForSac,
+          opponentJustBlundered:
+            prevCls === "blunder" || prevCls === "mistake",
+        });
+
         return true;
       } catch {
         return false;
       }
     },
     [
+      activeBranchStep,
       activeFen,
-      branchStack.length,
+      activeStep,
+      activeVariation,
+      activeVariationStepIdx,
       currentPly,
+      followUpStack.length,
       navigateToPly,
       parsedGame.moves,
       prefs.soundEnabled,
       prefs.soundPack,
+      recordAndEvaluateBranchMove,
       retryState,
       review,
     ]
@@ -760,25 +1229,146 @@ export default function Home() {
         const played = board.move({
           from: move.bestMoveUci.slice(0, 2),
           to: move.bestMoveUci.slice(2, 4),
-          promotion:
-            move.bestMoveUci.length > 4 ? move.bestMoveUci[4] : "q",
+          promotion: move.bestMoveUci.length > 4 ? move.bestMoveUci[4] : "q",
         });
         if (!played) return;
-        setCurrentPly(move.ply - 1);
-        setBranchStack([{ fen: board.fen(), from: played.from, to: played.to }]);
-        if (board.inCheck()) {
-          playChessSound("check", prefs.soundEnabled, prefs.soundPack);
-        } else if (played.isCapture()) {
-          playChessSound("capture", prefs.soundEnabled, prefs.soundPack);
+
+        const isActiveVarStep = Boolean(
+          activeBranchStep && activeBranchStep.fenBefore === move.fenBefore
+        );
+
+        if (isActiveVarStep && activeVariation) {
+          recordAndEvaluateBranchMove({
+            anchorPly: activeVariation.anchorPly,
+            parentStepIdx: activeVariationStepIdx - 1,
+            existingVariationId: activeVariation.id,
+            fenBefore: move.fenBefore,
+            move: {
+              san: played.san,
+              lan: played.lan,
+              from: played.from,
+              to: played.to,
+              fenAfter: board.fen(),
+            },
+          });
         } else {
-          playChessSound("move", prefs.soundEnabled, prefs.soundPack);
+          const anchorPly = move.ply - 1;
+          setCurrentPly(anchorPly);
+          recordAndEvaluateBranchMove({
+            anchorPly,
+            parentStepIdx: -1,
+            existingVariationId: null,
+            fenBefore: move.fenBefore,
+            move: {
+              san: played.san,
+              lan: played.lan,
+              from: played.from,
+              to: played.to,
+              fenAfter: board.fen(),
+            },
+          });
         }
       } catch {
         // ignore invalid branch move
       }
     },
-    [clearFollowUpTimers, prefs.soundEnabled, prefs.soundPack]
+    [
+      activeBranchStep,
+      activeVariation,
+      activeVariationStepIdx,
+      clearFollowUpTimers,
+      recordAndEvaluateBranchMove,
+    ]
   );
+
+  const handleSelectVariationStep = useCallback(
+    (variationId: string, stepIdx: number) => {
+      clearFollowUpTimers();
+      setIsAutoPlaying(false);
+      setRetryState(null);
+      setFollowUpStack([]);
+      const targetVar = variationsRef.current.find((v) => v.id === variationId);
+      const step = targetVar?.steps[stepIdx];
+      if (!targetVar || !step) return;
+      setCurrentPly(targetVar.anchorPly);
+      setActiveVariationId(variationId);
+      setActiveVariationStepIdx(stepIdx);
+      playSoundForSan(step.san, step.analyzedMove?.classification);
+    },
+    [clearFollowUpTimers, playSoundForSan]
+  );
+
+  const handleDeleteVariation = useCallback(
+    (variationId: string) => {
+      const target = variationsRef.current.find((v) => v.id === variationId);
+      setVariations((prev) => prev.filter((v) => v.id !== variationId));
+      if (activeVariationIdRef.current === variationId) {
+        clearFollowUpTimers();
+        setFollowUpStack([]);
+        setActiveVariationId(null);
+        setActiveVariationStepIdx(-1);
+        if (target) {
+          setCurrentPly(target.anchorPly);
+        }
+      }
+    },
+    [clearFollowUpTimers]
+  );
+
+  const handleStepNext = useCallback(() => {
+    setIsAutoPlaying(false);
+    if (activeVariation && activeVariationStepIdx >= 0) {
+      const nextIdx = activeVariationStepIdx + 1;
+      if (nextIdx < activeVariation.steps.length) {
+        const nextStep = activeVariation.steps[nextIdx];
+        setActiveVariationStepIdx(nextIdx);
+        if (nextStep) {
+          playSoundForSan(nextStep.san, nextStep.analyzedMove?.classification);
+        }
+      }
+      return;
+    }
+    if (followUpStack.length === 0) {
+      navigateToPly(currentPly + 1);
+    }
+  }, [
+    activeVariation,
+    activeVariationStepIdx,
+    currentPly,
+    followUpStack.length,
+    navigateToPly,
+    playSoundForSan,
+  ]);
+
+  const handleStepPrev = useCallback(() => {
+    setIsAutoPlaying(false);
+    if (followUpStack.length > 0) {
+      setFollowUpStack((prev) => prev.slice(0, -1));
+      return;
+    }
+    if (activeVariation && activeVariationStepIdx >= 0) {
+      if (activeVariationStepIdx > 0) {
+        const prevStep = activeVariation.steps[activeVariationStepIdx - 1];
+        setActiveVariationStepIdx(activeVariationStepIdx - 1);
+        if (prevStep) {
+          playSoundForSan(prevStep.san, prevStep.analyzedMove?.classification);
+        }
+      } else {
+        setActiveVariationId(null);
+        setActiveVariationStepIdx(-1);
+        setCurrentPly(activeVariation.anchorPly);
+      }
+      return;
+    }
+    navigateToPly(currentPly - 1);
+  }, [
+    activeVariation,
+    activeVariationStepIdx,
+    currentPly,
+    followUpStack.length,
+    navigateToPly,
+    playSoundForSan,
+  ]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -801,16 +1391,10 @@ export default function Home() {
 
       if (e.key === "ArrowRight") {
         e.preventDefault();
-        setIsAutoPlaying(false);
-        navigateToPly(currentPly + 1);
+        handleStepNext();
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        setIsAutoPlaying(false);
-        if (branchStack.length > 0) {
-          setBranchStack((prev) => prev.slice(0, -1));
-        } else {
-          navigateToPly(currentPly - 1);
-        }
+        handleStepPrev();
       } else if (e.key === "Home") {
         e.preventDefault();
         setIsAutoPlaying(false);
@@ -832,9 +1416,9 @@ export default function Home() {
   }, [
     activeModal,
     bestMoveArrow,
-    branchStack.length,
-    currentPly,
     handleApplyBestMove,
+    handleStepNext,
+    handleStepPrev,
     navigateToPly,
     parsedGame.moves.length,
   ]);
@@ -893,14 +1477,17 @@ export default function Home() {
   }, [review]);
 
   const boardLastMove = useMemo(() => {
-    if (latestBranch) {
-      return { from: latestBranch.from, to: latestBranch.to };
+    if (latestFollowUp) {
+      return { from: latestFollowUp.from, to: latestFollowUp.to };
+    }
+    if (activeBranchStep) {
+      return { from: activeBranchStep.from, to: activeBranchStep.to };
     }
     if (activeStep) {
       return { from: activeStep.from, to: activeStep.to };
     }
     return null;
-  }, [latestBranch, activeStep]);
+  }, [latestFollowUp, activeBranchStep, activeStep]);
 
   const handleSelectPlyFromPanel = useCallback(
     (ply: number) => {
@@ -918,38 +1505,43 @@ export default function Home() {
     }
   }, [retryState, navigateToPly]);
 
-  const handleUndoBranch = useCallback(() => {
-    setBranchStack((prev) => prev.slice(0, -1));
-  }, []);
+  const handleUndoBranch = handleStepPrev;
 
   const handleExitBranch = useCallback(() => {
     clearFollowUpTimers();
-    setBranchStack([]);
-  }, [clearFollowUpTimers]);
+    const anchor = activeVariation?.anchorPly;
+    setFollowUpStack([]);
+    setActiveVariationId(null);
+    setActiveVariationStepIdx(-1);
+    if (typeof anchor === "number") {
+      setCurrentPly(anchor);
+    }
+  }, [activeVariation?.anchorPly, clearFollowUpTimers]);
 
   const handleStepFirst = useCallback(() => {
     setIsAutoPlaying(false);
     navigateToPly(0);
   }, [navigateToPly]);
 
-  const handleStepPrev = useCallback(() => {
-    setIsAutoPlaying(false);
-    if (branchStack.length > 0) {
-      setBranchStack((prev) => prev.slice(0, -1));
-    } else {
-      navigateToPly(currentPly - 1);
-    }
-  }, [branchStack.length, currentPly, navigateToPly]);
-
-  const handleStepNext = useCallback(() => {
-    setIsAutoPlaying(false);
-    navigateToPly(currentPly + 1);
-  }, [currentPly, navigateToPly]);
-
   const handleStepLast = useCallback(() => {
     setIsAutoPlaying(false);
     navigateToPly(parsedGame.moves.length);
   }, [navigateToPly, parsedGame.moves.length]);
+
+  const canStepNext = useMemo(() => {
+    if (activeVariation && activeVariationStepIdx >= 0) {
+      return activeVariationStepIdx + 1 < activeVariation.steps.length;
+    }
+    if (followUpStack.length > 0) return false;
+    return currentPly < (review?.moves.length ?? parsedGame.moves.length);
+  }, [
+    activeVariation,
+    activeVariationStepIdx,
+    currentPly,
+    followUpStack.length,
+    parsedGame.moves.length,
+    review?.moves.length,
+  ]);
 
   const handleToggleAutoPlay = useCallback(() => {
     if (currentPly >= parsedGame.moves.length) {
@@ -963,6 +1555,64 @@ export default function Home() {
   const handleToggleOrientation = useCallback(() => {
     setOrientation((prev) => (prev === "w" ? "b" : "w"));
   }, []);
+
+  const currentSquareStamps = useMemo(
+    () => stampsByFen[activeFen] ?? {},
+    [stampsByFen, activeFen]
+  );
+
+  const handleToggleSquareStamp = useCallback(
+    (square: string) => {
+      if (!activeStamp) return;
+      setStampsByFen((prev) => {
+        const current = prev[activeFen] ?? {};
+        const nextMap = { ...current };
+        if (nextMap[square] === activeStamp) {
+          delete nextMap[square];
+        } else {
+          nextMap[square] = activeStamp;
+        }
+        return { ...prev, [activeFen]: nextMap };
+      });
+    },
+    [activeFen, activeStamp]
+  );
+
+  const handleRemoveSquareStamp = useCallback(
+    (square: string) => {
+      setStampsByFen((prev) => {
+        const current = prev[activeFen];
+        if (!current || !(square in current)) return prev;
+        const nextMap = { ...current };
+        delete nextMap[square];
+        return { ...prev, [activeFen]: nextMap };
+      });
+    },
+    [activeFen]
+  );
+
+  const handleClearAllStamps = useCallback(() => {
+    setStampsByFen((prev) => {
+      if (!(activeFen in prev)) return prev;
+      const next = { ...prev };
+      delete next[activeFen];
+      return next;
+    });
+    setActiveStamp(null);
+  }, [activeFen]);
+
+  const handleBoardResize = useCallback(
+    (nextWidthPx: number) => {
+      const clamped = clampBoardSizePx(nextWidthPx);
+      updatePrefs({ boardSizePx: clamped });
+    },
+    [updatePrefs]
+  );
+
+  const handleBoardResetSize = useCallback(() => {
+    updatePrefs({ boardSizePx: null });
+    toast.info("تمت إعادة حجم الرقعة إلى الوضع التلقائي.");
+  }, [updatePrefs]);
 
   const topSide: "w" | "b" = orientation === "w" ? "b" : "w";
   const bottomSide: "w" | "b" = orientation;
@@ -1027,7 +1677,7 @@ export default function Home() {
 
   const boardEndResult = useMemo<"1-0" | "0-1" | "1/2-1/2" | null>(() => {
     if (
-      latestBranch ||
+      isBranchMode ||
       parsedGame.moves.length === 0 ||
       currentPly !== parsedGame.moves.length
     ) {
@@ -1052,7 +1702,7 @@ export default function Home() {
     }
     return null;
   }, [
-    latestBranch,
+    isBranchMode,
     parsedGame.moves.length,
     parsedGame.result,
     currentPly,
@@ -1066,13 +1716,24 @@ export default function Home() {
       {/* Slim Top Navbar */}
       <header className="h-14 border-b border-[var(--border-subtle)] bg-[var(--surface-1)] sticky top-0 z-30 shrink-0">
         <div className="max-w-[1360px] mx-auto w-full h-full px-3 sm:px-6 flex items-center justify-between gap-2">
-          {/* Logo Right (RTL Start) */}
-          <div className="flex items-center gap-2 shrink-0">
-            <MirqabLogo className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
-            <h1 className="text-sm sm:text-base font-bold text-white whitespace-nowrap">
-              <span className="sm:hidden">مِرقاب</span>
-              <span className="hidden sm:inline">مِرقاب الشطرنج</span>
-            </h1>
+          {/* Logo Right (RTL Start) + Subtle Engine Ready Status */}
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
+              <MirqabLogo className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
+              <h1 className="text-sm sm:text-base font-bold text-white whitespace-nowrap">
+                <span className="sm:hidden">مِرقاب</span>
+                <span className="hidden sm:inline">مِرقاب الشطرنج</span>
+              </h1>
+            </div>
+            {engineReady && (
+              <span
+                data-testid="engine-ready-badge"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] whitespace-nowrap"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-[#81B64C]" />
+                <span>المحرك جاهز محلياً</span>
+              </span>
+            )}
           </div>
 
           {/* Action Buttons Left (RTL End) */}
@@ -1126,10 +1787,24 @@ export default function Home() {
       </header>
 
       {/* Main 2-Column Balanced Workspace */}
-      <div className="flex-1 w-full max-w-[1360px] mx-auto px-3 sm:px-6 py-3 grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(380px,0.85fr)] gap-5 items-start">
+      <div className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-3 grid grid-cols-1 lg:grid-cols-[minmax(0,auto)_minmax(360px,1fr)] gap-5 items-start">
         {/* Column 1: Board Stage */}
         <main className="w-full flex flex-col items-center justify-start">
-          <div className="w-full max-w-[min(560px,calc(100vh-260px))] mx-auto flex flex-col gap-2">
+          <div
+            data-testid="board-stage"
+            style={
+              prefs.boardSizePx
+                ? ({
+                    "--board-stage-w": `${prefs.boardSizePx + 36}px`,
+                  } as React.CSSProperties)
+                : undefined
+            }
+            className={`w-full mx-auto flex flex-col gap-2 ${
+              prefs.boardSizePx
+                ? "lg:w-[var(--board-stage-w)] lg:max-w-[calc(100vw-410px)]"
+                : "lg:w-[min(856px,calc(100vh-250px))] lg:max-w-[calc(100vw-410px)]"
+            }`}
+          >
             {engineError && (
               <div
                 role="alert"
@@ -1221,8 +1896,20 @@ export default function Home() {
                 bestMoveArrow={bestMoveArrow}
                 threatArrow={threatArrow}
                 animationsEnabled={prefs.animationsEnabled}
-                animationKey={currentPly}
+                animationKey={
+                  activeBranchStep
+                    ? activeBranchStep.id
+                    : latestFollowUp
+                      ? `fu-${followUpStack.length}`
+                      : currentPly
+                }
                 gameEndResult={boardEndResult}
+                activeStamp={activeStamp}
+                squareStamps={currentSquareStamps}
+                onToggleSquareStamp={handleToggleSquareStamp}
+                onRemoveSquareStamp={handleRemoveSquareStamp}
+                onBoardResize={handleBoardResize}
+                onBoardResetSize={handleBoardResetSize}
                 onMoveAttempt={handleBoardMoveAttempt}
               />
             </div>
@@ -1297,7 +1984,7 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={handleStepFirst}
-                  disabled={currentPly === 0 && branchStack.length === 0}
+                  disabled={currentPly === 0 && !isBranchMode}
                   title="البداية (Home)"
                   aria-label="البداية"
                   className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
@@ -1307,7 +1994,7 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={handleStepPrev}
-                  disabled={currentPly === 0 && branchStack.length === 0}
+                  disabled={currentPly === 0 && !isBranchMode}
                   title="النقلة السابقة (ArrowLeft)"
                   aria-label="النقلة السابقة"
                   className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
@@ -1336,7 +2023,7 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={handleStepNext}
-                  disabled={currentPly >= parsedGame.moves.length}
+                  disabled={!canStepNext}
                   title="النقلة التالية (ArrowRight)"
                   aria-label="النقلة التالية"
                   className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
@@ -1346,7 +2033,9 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={handleStepLast}
-                  disabled={currentPly >= parsedGame.moves.length}
+                  disabled={
+                    currentPly >= parsedGame.moves.length && !isBranchMode
+                  }
                   title="النهاية (End)"
                   aria-label="النهاية"
                   className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
@@ -1356,7 +2045,7 @@ export default function Home() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={handleToggleOrientation}
@@ -1390,12 +2079,32 @@ export default function Home() {
                     <span>سهم الأفضل</span>
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaletteOpen((prev) => {
+                        if (prev) setActiveStamp(null);
+                        return !prev;
+                      });
+                    }}
+                    aria-expanded={paletteOpen}
+                    title="لوحة العلامات والملصقات على الرقعة"
+                    className={`btn-chess-secondary h-9 px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                      paletteOpen || activeStamp
+                        ? "text-[#A7E16C] ring-1 ring-[#81B64C]/60"
+                        : "text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    <SmilePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    <span>لوحة العلامات</span>
+                  </button>
+
                   <span className="px-1.5 font-mono tabular-nums text-xs text-[var(--text-muted)]">
                     {currentPly}/{parsedGame.moves.length}
                   </span>
                 </div>
 
-                {!review && (
+                {!review ? (
                   <button
                     type="button"
                     disabled={isAnalyzing}
@@ -1405,8 +2114,44 @@ export default function Home() {
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>{isAnalyzing ? "جارٍ التحليل..." : "حلّل المباراة"}</span>
                   </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isAnalyzing}
+                    onClick={() =>
+                      handleLoadAndAnalyze(parsedGame.pgn, true, undefined, true)
+                    }
+                    className="btn-chess-secondary w-full sm:w-auto h-9 px-3 disabled:opacity-50 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    <span>{isAnalyzing ? "جارٍ التحليل..." : "إعادة التحليل"}</span>
+                  </button>
                 )}
               </div>
+
+              {paletteOpen && (
+                <div className="pt-1">
+                  <BoardAnnotationPalette
+                    activeStamp={activeStamp}
+                    stampCount={Object.keys(currentSquareStamps).length}
+                    onSelectStamp={setActiveStamp}
+                    onClearAll={handleClearAllStamps}
+                    onClose={() => {
+                      setPaletteOpen(false);
+                      setActiveStamp(null);
+                    }}
+                  />
+                </div>
+              )}
+
+              {engineReady && (
+                <div className="flex sm:hidden items-center justify-center pt-0.5">
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--surface-2)]/70 border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#81B64C]" />
+                    <span>المحرك جاهز محلياً</span>
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </main>
@@ -1420,9 +2165,14 @@ export default function Home() {
           isAnalyzing={isAnalyzing}
           analysisProgress={analysisProgress}
           freeLines={freeLines}
-          isBranchMode={branchStack.length > 0}
-          canUndoBranch={branchStack.length > 0}
+          isBranchMode={isBranchMode}
+          canUndoBranch={isBranchMode}
+          canStepNext={canStepNext}
           isPlayingFollowUp={isPlayingFollowUp}
+          variations={variations}
+          activeVariationId={activeVariationId}
+          activeVariationStepIdx={activeVariationStepIdx}
+          activeBranchStep={activeBranchStep}
           retryState={retryState}
           headers={parsedGame.headers}
           result={parsedGame.result}
@@ -1432,6 +2182,7 @@ export default function Home() {
           whiteTitle={whiteTitle}
           blackTitle={blackTitle}
           onSelectPly={handleSelectPlyFromPanel}
+          onStepNext={handleStepNext}
           onCancelAnalysis={handleCancelAnalysis}
           onApplyBestMove={handleApplyBestMove}
           onApplyAlternative={handleApplyAlternative}
@@ -1443,6 +2194,8 @@ export default function Home() {
           onCopyFen={handleCopyFen}
           onUndoBranch={handleUndoBranch}
           onExitBranch={handleExitBranch}
+          onSelectVariationStep={handleSelectVariationStep}
+          onDeleteVariation={handleDeleteVariation}
         />
       </div>
 
@@ -1530,11 +2283,15 @@ export default function Home() {
                                 title: item.black.title ?? null,
                               },
                             });
+                            abortAllBranchEvaluations();
                             setParsedGame(parsePgnGame(item.pgn));
                             setReview(item);
                             setPgnInput(item.pgn);
                             setCurrentPly(0);
-                            setBranchStack([]);
+                            setFollowUpStack([]);
+                            setVariations([]);
+                            setActiveVariationId(null);
+                            setActiveVariationStepIdx(-1);
                             setRetryState(null);
                             setActiveModal(null);
                           }}

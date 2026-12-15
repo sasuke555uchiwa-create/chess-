@@ -10,9 +10,16 @@ import { Chess, type Color, type PieceSymbol, type Square } from "chess.js";
 import { CLASSIFICATION_META, type MoveClassification } from "@shared/chess";
 import {
   BOARD_THEMES,
+  MAX_BOARD_SIZE_PX,
+  MIN_BOARD_SIZE_PX,
   type BoardThemeKey,
   type PieceStyleKey,
 } from "@/lib/preferences";
+import {
+  BOARD_STAMPS_MAP,
+  type BoardStampId,
+} from "./BoardAnnotationPalette";
+import { isLightSquare } from "@/lib/pgnUtils";
 import { ChessPieceSvg } from "./ChessPieces";
 import { MoveBadgeIcon } from "./MoveBadgeIcon";
 
@@ -54,6 +61,12 @@ interface ChessBoardProps {
   animationsEnabled?: boolean;
   animationKey?: string | number;
   gameEndResult?: "1-0" | "0-1" | "1/2-1/2" | null;
+  activeStamp?: BoardStampId | null;
+  squareStamps?: Record<string, BoardStampId>;
+  onToggleSquareStamp?: (square: string) => void;
+  onRemoveSquareStamp?: (square: string) => void;
+  onBoardResize?: (nextWidthPx: number) => void;
+  onBoardResetSize?: () => void;
   onMoveAttempt?: (from: string, to: string, promotion?: string) => boolean;
 }
 
@@ -204,6 +217,12 @@ export const ChessBoard = memo(function ChessBoard({
   animationsEnabled = true,
   animationKey,
   gameEndResult = null,
+  activeStamp = null,
+  squareStamps,
+  onToggleSquareStamp,
+  onRemoveSquareStamp,
+  onBoardResize,
+  onBoardResetSize,
   onMoveAttempt,
 }: ChessBoardProps) {
   const theme = BOARD_THEMES[themeKey];
@@ -390,15 +409,73 @@ export const ChessBoard = memo(function ChessBoard({
     return () => window.removeEventListener("keydown", onKey);
   }, [pendingPromotion, onMoveAttempt]);
 
+  const handleResizePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (!onBoardResize || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const boardEl = boardRef.current;
+      if (!boardEl) return;
+      const startRect = boardEl.getBoundingClientRect();
+      const startWidth = startRect.width;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const targetBtn = e.currentTarget;
+
+      try {
+        targetBtn.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const delta = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+        const maxAllowed = Math.min(
+          MAX_BOARD_SIZE_PX,
+          window.innerWidth - 32,
+          window.innerHeight - 140
+        );
+        const clampedMax = Math.max(MIN_BOARD_SIZE_PX, maxAllowed);
+        const nextWidth = Math.round(
+          Math.max(MIN_BOARD_SIZE_PX, Math.min(clampedMax, startWidth + delta))
+        );
+        onBoardResize(nextWidth);
+      };
+
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        try {
+          targetBtn.releasePointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    },
+    [onBoardResize]
+  );
+
   const handleBoardPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (pendingPromotion) return;
       const sq = getSquareFromPoint(e.clientX, e.clientY);
       if (!sq) return;
 
-      // Right-click annotations
+      // Right-click annotations (or remove custom stamp if present on this square)
       if (e.button === 2) {
         e.preventDefault();
+        if (squareStamps?.[sq] && onRemoveSquareStamp) {
+          onRemoveSquareStamp(sq);
+          return;
+        }
         rightDragStart.current = {
           square: sq,
           color: pickAnnotationColor(e),
@@ -412,6 +489,12 @@ export const ChessBoard = memo(function ChessBoard({
       }
 
       if (e.button !== 0 && e.pointerType === "mouse") return;
+
+      // When an annotation stamp is active, clicking a square places/toggles it instead of moving pieces
+      if (activeStamp && onToggleSquareStamp) {
+        onToggleSquareStamp(sq);
+        return;
+      }
 
       // Clear user drawings on left click/touch
       if (userArrows.length > 0 || userCircles.length > 0) {
@@ -459,12 +542,16 @@ export const ChessBoard = memo(function ChessBoard({
       }
     },
     [
+      activeStamp,
       chess,
       getSquareFromPoint,
       legalTargets,
       onMoveAttempt,
+      onRemoveSquareStamp,
+      onToggleSquareStamp,
       pendingPromotion,
       selectedSquare,
+      squareStamps,
       tryExecuteMove,
       userArrows.length,
       userCircles.length,
@@ -590,24 +677,27 @@ export const ChessBoard = memo(function ChessBoard({
 
   return (
     <div
-      ref={boardRef}
       dir="ltr"
-      onContextMenu={(e) => e.preventDefault()}
-      onPointerDown={handleBoardPointerDown}
-      onPointerMove={handleBoardPointerMove}
-      onPointerUp={(e) => finishPointerInteraction(e, false)}
-      onPointerCancel={(e) => finishPointerInteraction(e, true)}
-      className="relative flex-1 min-w-0 w-full max-w-[min(100%,calc(100vh-260px))] aspect-square rounded-md overflow-hidden border-2 shadow-[0_18px_48px_rgba(0,0,0,0.45)] select-none touch-none"
-      style={{ borderColor: theme.frame }}
+      className={`relative flex-1 min-w-0 aspect-square select-none ${
+        activeStamp ? "cursor-crosshair" : ""
+      }`}
     >
+      <div
+        ref={boardRef}
+        onContextMenu={(e) => e.preventDefault()}
+        onPointerDown={handleBoardPointerDown}
+        onPointerMove={handleBoardPointerMove}
+        onPointerUp={(e) => finishPointerInteraction(e, false)}
+        onPointerCancel={(e) => finishPointerInteraction(e, true)}
+        className="relative w-full h-full rounded-md overflow-hidden border-2 shadow-[0_18px_48px_rgba(0,0,0,0.45)] touch-none"
+        style={{ borderColor: theme.frame }}
+      >
       {/* 8x8 Square Grid (backgrounds, highlights, coordinates, legal indicators, classification badges) */}
       <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
         {orderedRanks.map((rank, rIdx) =>
           orderedFiles.map((file, cIdx) => {
             const square = `${file}${rank}` as Square;
-            const fileNum = FILES.indexOf(file);
-            const rankNum = Number(rank);
-            const isLight = (fileNum + rankNum) % 2 === 1;
+            const isLight = isLightSquare(square);
             const isLastMove =
               lastMove?.from === square || lastMove?.to === square;
             const isSelected = selectedSquare === square;
@@ -620,6 +710,10 @@ export const ChessBoard = memo(function ChessBoard({
             const showBadge = Boolean(
               moveClassification && lastMove?.to === square
             );
+            const customStampId = squareStamps?.[square] ?? null;
+            const customStamp = customStampId
+              ? BOARD_STAMPS_MAP[customStampId]
+              : null;
 
             let kingEndBadge: "win" | "loss" | "draw" | null = null;
             if (gameEndResult === "1-0") {
@@ -646,7 +740,7 @@ export const ChessBoard = memo(function ChessBoard({
                   : "rgba(245, 214, 70, 0.42)"
                 : null;
 
-            const showRankLabel = cIdx === 7;
+            const showRankLabel = cIdx === 0;
             const showFileLabel = rIdx === 7;
             const coordColor = isLight ? theme.coordLight : theme.coordDark;
 
@@ -664,6 +758,7 @@ export const ChessBoard = memo(function ChessBoard({
               <div
                 key={square}
                 data-square={square}
+                data-square-color={isLight ? "light" : "dark"}
                 className="relative flex items-center justify-center"
                 style={{
                   backgroundColor: bgColor,
@@ -727,10 +822,10 @@ export const ChessBoard = memo(function ChessBoard({
                   />
                 )}
 
-                {/* Coordinates */}
+                {/* Coordinates (Chess.com style: ranks on left top-left, files on bottom bottom-right) */}
                 {showRankLabel && (
                   <span
-                    className="absolute top-0.5 right-1 font-mono text-[10px] font-bold leading-none opacity-80 pointer-events-none"
+                    className="absolute top-0.5 left-1 font-mono text-[10px] font-bold leading-none opacity-85 pointer-events-none"
                     style={{ color: coordColor }}
                   >
                     {rank}
@@ -738,7 +833,7 @@ export const ChessBoard = memo(function ChessBoard({
                 )}
                 {showFileLabel && (
                   <span
-                    className="absolute bottom-0.5 left-1 font-mono text-[10px] font-bold leading-none opacity-80 pointer-events-none"
+                    className="absolute bottom-0.5 right-1 font-mono text-[10px] font-bold leading-none opacity-85 pointer-events-none"
                     style={{ color: coordColor }}
                   >
                     {file}
@@ -776,6 +871,28 @@ export const ChessBoard = memo(function ChessBoard({
                         <span className="absolute -top-1.5 right-1/4 w-1 h-1 rounded-full bg-white animate-sparkle-twinkle" />
                       </>
                     )}
+                  </div>
+                )}
+
+                {/* User Custom Stamp Annotation Badge */}
+                {customStamp && (
+                  <div
+                    data-stamp-square={square}
+                    data-stamp-id={customStamp.id}
+                    aria-label={customStamp.labelAr}
+                    className={`absolute ${
+                      showBadge
+                        ? `${rIdx === 0 ? "top-[3%]" : "-top-[14%]"} ${cIdx === 0 ? "left-[3%]" : "-left-[14%]"}`
+                        : badgePosClass
+                    } w-[36%] h-[36%] z-30 pointer-events-none rounded-full flex items-center justify-center font-mono font-black shadow-lg ring-2 ring-black/35 ${
+                      customStamp.isEmoji ? "text-xs sm:text-sm" : "text-[11px] sm:text-xs"
+                    }`}
+                    style={{
+                      backgroundColor: customStamp.bg,
+                      color: customStamp.text,
+                    }}
+                  >
+                    {customStamp.symbol}
                   </div>
                 )}
 
@@ -1078,6 +1195,36 @@ export const ChessBoard = memo(function ChessBoard({
             إلغاء (Esc)
           </button>
         </div>
+      )}
+      </div>
+
+      {/* Chess.com-style Corner Drag-Resize Handle (Desktop) */}
+      {onBoardResize && (
+        <button
+          type="button"
+          data-testid="board-resize-handle"
+          aria-label="تغيير حجم الرقعة"
+          title="اسحب لتغيير حجم الرقعة (نقر مزدوج لإعادة التعيين)"
+          onPointerDown={handleResizePointerDown}
+          onDoubleClick={(e) => {
+            e.preventDefault();
+            onBoardResetSize?.();
+          }}
+          className="hidden lg:flex items-center justify-center absolute -bottom-2 -right-2 w-6 h-6 rounded-full bg-[#262522]/95 hover:bg-[#3C3A37] border border-white/20 text-[var(--text-secondary)] hover:text-white shadow-md cursor-nwse-resize z-30 transition-colors"
+        >
+          <svg
+            viewBox="0 0 16 16"
+            className="w-3.5 h-3.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 5l6 6M11 6v5H6" />
+          </svg>
+        </button>
       )}
     </div>
   );

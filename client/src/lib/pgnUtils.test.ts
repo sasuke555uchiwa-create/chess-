@@ -361,7 +361,20 @@ describe("pgnUtils", () => {
       })
     ).toBe("forced");
   });
+
+  it("computes standard chess square colors (a1 dark, h1 light, d1 light, e1 dark)", async () => {
+    const { isLightSquare } = await import("./pgnUtils");
+    expect(isLightSquare("a1")).toBe(false);
+    expect(isLightSquare("h1")).toBe(true);
+    expect(isLightSquare("a8")).toBe(true);
+    expect(isLightSquare("h8")).toBe(false);
+    expect(isLightSquare("d1")).toBe(true);
+    expect(isLightSquare("d8")).toBe(false);
+    expect(isLightSquare("e1")).toBe(false);
+    expect(isLightSquare("e8")).toBe(true);
+  });
 });
+
 
 
 
