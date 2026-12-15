@@ -11,7 +11,11 @@ import {
   UserSearch,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { ChessComUserGame, ImportedGameResponse } from "@shared/chess";
+import type {
+  AnalysisMode,
+  ChessComUserGame,
+  ImportedGameResponse,
+} from "@shared/chess";
 import { SAMPLE_TRAINING_PGN } from "@/lib/pgnUtils";
 
 export interface LoadedGameMeta {
@@ -31,6 +35,8 @@ interface ImportPanelProps {
     meta?: LoadedGameMeta
   ) => void;
   isAnalyzing: boolean;
+  analysisMode?: AnalysisMode;
+  onAnalysisModeChange?: (mode: AnalysisMode) => void;
 }
 
 export function ImportPanel({
@@ -38,6 +44,8 @@ export function ImportPanel({
   onPgnInputChange,
   onLoadAndAnalyze,
   isAnalyzing,
+  analysisMode = "standard",
+  onAnalysisModeChange,
 }: ImportPanelProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pgnTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -314,6 +322,42 @@ export function ImportPanel({
             <span>حذف</span>
           </button>
         </div>
+
+        {onAnalysisModeChange && (
+          <div className="space-y-1.5 pt-1">
+            <span className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+              وضع التحليل
+            </span>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[var(--background)] border border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={() => onAnalysisModeChange("standard")}
+                aria-pressed={analysisMode === "standard"}
+                data-testid="import-mode-standard"
+                className={`py-1.5 px-2.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                  analysisMode === "standard"
+                    ? "bg-[var(--accent-primary)] text-white font-bold"
+                    : "text-[var(--text-muted)] hover:text-white"
+                }`}
+              >
+                تحليل قياسي (سريع)
+              </button>
+              <button
+                type="button"
+                onClick={() => onAnalysisModeChange("deep")}
+                aria-pressed={analysisMode === "deep"}
+                data-testid="import-mode-deep"
+                className={`py-1.5 px-2.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                  analysisMode === "deep"
+                    ? "bg-[var(--accent-primary)] text-white font-bold"
+                    : "text-[var(--text-muted)] hover:text-white"
+                }`}
+              >
+                تحليل عميق (عمق 18)
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-col gap-2">
           <button

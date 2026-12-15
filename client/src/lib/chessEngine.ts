@@ -2,6 +2,7 @@ import { Chess, type PieceSymbol, type Square } from "chess.js";
 import { nanoid } from "nanoid";
 import {
   CLASSIFICATION_META,
+  type AnalysisMode,
   type AnalyzedMove,
   type EvalScore,
   type GameReviewResult,
@@ -1553,11 +1554,17 @@ export async function evaluateBranchMoveWithEngine(
 
 export async function analyzeGameWithStockfish(
   rawPgn: string,
-  options: { depth?: number; id?: string; engine?: StockfishWorkerEngine } = {},
+  options: {
+    depth?: number;
+    mode?: AnalysisMode;
+    id?: string;
+    engine?: StockfishWorkerEngine;
+  } = {},
   onProgress?: (completed: number, total: number, phaseLabelAr?: string) => void,
   signal?: AbortSignal
 ): Promise<GameReviewResult> {
-  const pass1Depth = options.depth ?? 12;
+  const mode: AnalysisMode = options.mode ?? "standard";
+  const pass1Depth = options.depth ?? (mode === "deep" ? 12 : 11);
   const pass2Depth = 18;
   const parsed = parsePgnGame(rawPgn);
   const opening = !parsed.headers.FEN
@@ -1665,80 +1672,88 @@ export async function analyzeGameWithStockfish(
       }
     }
 
-    // PASS 2 (Critical Moment Deepening): Identify critical positions where
-    // winDrop >= 8 OR |winBefore - 50| <= 22, and re-evaluate at depth = 18, MultiPV = 3
+    // PASS 2 (Critical Moment Deepening): Only run in "deep" mode
     const deepenedSet = new Set<number>();
-    const pass2Candidates: Array<{ posIdx: number; priority: number }> = [];
-    const seenPos = new Set<number>();
+    let pass2QueueLength = 0;
 
-    for (let idx = 0; idx < parsed.moves.length; idx++) {
-      if (singleLegalFlags[idx]) continue;
-      const step = parsed.moves[idx];
-      const beforeRes = positionEvals[idx];
-      const afterRes = positionEvals[idx + 1];
-      const wBefore = evalToWinProbability(beforeRes.evalScore);
-      const wAfter = evalToWinProbability(afterRes.evalScore);
-      const winBefore = step.color === "w" ? wBefore : 100 - wBefore;
-      const winAfter = step.color === "w" ? wAfter : 100 - wAfter;
-      const winDrop = Math.max(0, winBefore - winAfter);
-      const isSharpClose = Math.abs(winBefore - 50) <= 22;
+    if (mode === "deep") {
+      const pass2Candidates: Array<{ posIdx: number; priority: number }> = [];
+      const seenPos = new Set<number>();
 
-      if (winDrop >= 8 || isSharpClose) {
-        if (!terminalFlags[idx] && !singleLegalFlags[idx] && !seenPos.has(idx)) {
-          seenPos.add(idx);
-          pass2Candidates.push({
-            posIdx: idx,
-            priority: winDrop * 2 + (isSharpClose ? 12 : 0),
-          });
+      for (let idx = 0; idx < parsed.moves.length; idx++) {
+        if (singleLegalFlags[idx]) continue;
+        const step = parsed.moves[idx];
+        const beforeRes = positionEvals[idx];
+        const afterRes = positionEvals[idx + 1];
+        const wBefore = evalToWinProbability(beforeRes.evalScore);
+        const wAfter = evalToWinProbability(afterRes.evalScore);
+        const winBefore = step.color === "w" ? wBefore : 100 - wBefore;
+        const winAfter = step.color === "w" ? wAfter : 100 - wAfter;
+        const winDrop = Math.max(0, winBefore - winAfter);
+        const isSharpClose = Math.abs(winBefore - 50) <= 22;
+
+        if (winDrop >= 8 || isSharpClose) {
+          if (
+            !terminalFlags[idx] &&
+            !singleLegalFlags[idx] &&
+            !seenPos.has(idx)
+          ) {
+            seenPos.add(idx);
+            pass2Candidates.push({
+              posIdx: idx,
+              priority: winDrop * 2 + (isSharpClose ? 12 : 0),
+            });
+          }
+          if (
+            winDrop >= 8 &&
+            !terminalFlags[idx + 1] &&
+            !singleLegalFlags[idx + 1] &&
+            !seenPos.has(idx + 1)
+          ) {
+            seenPos.add(idx + 1);
+            pass2Candidates.push({
+              posIdx: idx + 1,
+              priority: winDrop * 1.5,
+            });
+          }
         }
-        if (
-          winDrop >= 8 &&
-          !terminalFlags[idx + 1] &&
-          !singleLegalFlags[idx + 1] &&
-          !seenPos.has(idx + 1)
-        ) {
-          seenPos.add(idx + 1);
-          pass2Candidates.push({
-            posIdx: idx + 1,
-            priority: winDrop * 1.5,
-          });
+      }
+
+      // Prioritize highest-impact critical positions; cap at 18 positions to stay snappy on WASM
+      const pass2Queue = pass2Candidates
+        .sort((a, b) => b.priority - a.priority)
+        .slice(0, 18)
+        .sort((a, b) => a.posIdx - b.posIdx);
+      pass2QueueLength = pass2Queue.length;
+
+      const grandTotal = totalPositions + pass2Queue.length;
+      for (let k = 0; k < pass2Queue.length; k++) {
+        if (signal?.aborted) {
+          throw new Error("تم إيقاف التحليل.");
         }
+        const { posIdx } = pass2Queue[k];
+        const fen =
+          posIdx === 0 ? parsed.initialFen : parsed.moves[posIdx - 1].fenAfter;
+
+        const deepRes = await engine.evaluatePosition(
+          fen,
+          pass2Depth,
+          3,
+          14000,
+          signal
+        );
+        if (deepRes.bestMoveUci || deepRes.lines.length > 0) {
+          positionEvals[posIdx] = deepRes;
+          deepenedSet.add(posIdx);
+        }
+
+        onProgress?.(
+          totalPositions + k + 1,
+          grandTotal,
+          `تعميق اللحظات الحرجة (عمق ${pass2Depth})`
+        );
+        await new Promise((r) => setTimeout(r, 0));
       }
-    }
-
-    // Prioritize highest-impact critical positions; cap at 18 positions to stay snappy on WASM
-    const pass2Queue = pass2Candidates
-      .sort((a, b) => b.priority - a.priority)
-      .slice(0, 18)
-      .sort((a, b) => a.posIdx - b.posIdx);
-
-    const grandTotal = totalPositions + pass2Queue.length;
-    for (let k = 0; k < pass2Queue.length; k++) {
-      if (signal?.aborted) {
-        throw new Error("تم إيقاف التحليل.");
-      }
-      const { posIdx } = pass2Queue[k];
-      const fen =
-        posIdx === 0 ? parsed.initialFen : parsed.moves[posIdx - 1].fenAfter;
-
-      const deepRes = await engine.evaluatePosition(
-        fen,
-        pass2Depth,
-        3,
-        14000,
-        signal
-      );
-      if (deepRes.bestMoveUci || deepRes.lines.length > 0) {
-        positionEvals[posIdx] = deepRes;
-        deepenedSet.add(posIdx);
-      }
-
-      onProgress?.(
-        totalPositions + k + 1,
-        grandTotal,
-        `تعميق اللحظات الحرجة (عمق ${pass2Depth})`
-      );
-      await new Promise((r) => setTimeout(r, 0));
     }
 
     const whiteCounts = emptyCounts();
@@ -1938,7 +1953,8 @@ export async function analyzeGameWithStockfish(
       moves: analyzedMoves,
       criticalPlies: scoredMoments.map((x) => x.ply),
       coachVerdictAr,
-      depth: pass2Queue.length > 0 ? pass2Depth : pass1Depth,
+      depth: mode === "deep" && pass2QueueLength > 0 ? pass2Depth : pass1Depth,
+      analysisMode: mode,
       analyzedAt: new Date().toISOString(),
     };
   } finally {

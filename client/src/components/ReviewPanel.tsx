@@ -12,6 +12,7 @@ import {
   Loader2,
   Share2,
   ShieldAlert,
+  Sparkles,
   Undo2,
 } from "lucide-react";
 import type {
@@ -75,6 +76,7 @@ interface ReviewPanelProps {
   onExitBranch: () => void;
   onSelectVariationStep?: (variationId: string, stepIdx: number) => void;
   onDeleteVariation?: (variationId: string) => void;
+  onUpgradeToDeepAnalysis?: () => void;
 }
 
 export const ReviewPanel = memo(function ReviewPanel({
@@ -116,6 +118,7 @@ export const ReviewPanel = memo(function ReviewPanel({
   onExitBranch,
   onSelectVariationStep,
   onDeleteVariation,
+  onUpgradeToDeepAnalysis,
 }: ReviewPanelProps) {
   const [moveFilter, setMoveFilter] = useState<MoveFilter>("all");
   const [badgeFilter, setBadgeFilter] = useState<MoveClassification | null>(
@@ -296,6 +299,28 @@ export const ReviewPanel = memo(function ReviewPanel({
           </span>
         </div>
       )}
+
+      {/* Standard -> On-Demand Deep Analysis Upgrade Bar */}
+      {review &&
+        !isAnalyzing &&
+        onUpgradeToDeepAnalysis &&
+        review.analysisMode !== "deep" &&
+        review.depth < 16 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--surface-2)]/55 border border-[var(--border-subtle)] px-2.5 py-2 shrink-0">
+            <span className="text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
+              تحليل قياسي · عمق {review.depth}
+            </span>
+            <button
+              type="button"
+              onClick={onUpgradeToDeepAnalysis}
+              data-testid="upgrade-deep-analysis-button"
+              className="btn-chess-secondary px-2.5 py-1.5 text-[11px] font-semibold text-[#A7E16C] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-3 h-3 text-[var(--accent-primary)]" />
+              <span>ترقية إلى تحليل عميق (Depth 18)</span>
+            </button>
+          </div>
+        )}
 
       {/* Analysis Progress */}
       {isAnalyzing && (

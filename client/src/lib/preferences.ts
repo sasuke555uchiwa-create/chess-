@@ -1,4 +1,4 @@
-import type { GameReviewResult } from "@shared/chess";
+import type { AnalysisMode, GameReviewResult } from "@shared/chess";
 
 export type BoardThemeKey =
   | "wood"
@@ -195,6 +195,7 @@ export interface StudioPreferences {
   soundEnabled: boolean;
   animationsEnabled: boolean;
   showBestMoveArrow: boolean;
+  analysisMode: AnalysisMode;
   analysisDepth: number;
   boardSizePx: number | null;
 }
@@ -219,7 +220,8 @@ export const DEFAULT_PREFERENCES: StudioPreferences = {
   soundEnabled: true,
   animationsEnabled: true,
   showBestMoveArrow: true,
-  analysisDepth: 12,
+  analysisMode: "standard",
+  analysisDepth: 11,
   boardSizePx: null,
 };
 
@@ -243,6 +245,10 @@ export function loadPreferences(): StudioPreferences {
         parsed.soundPack && parsed.soundPack in SOUND_PACKS
           ? parsed.soundPack
           : DEFAULT_PREFERENCES.soundPack,
+      analysisMode:
+        parsed.analysisMode === "deep" || parsed.analysisMode === "standard"
+          ? parsed.analysisMode
+          : DEFAULT_PREFERENCES.analysisMode,
       boardSizePx: clampBoardSizePx(parsed.boardSizePx),
     };
   } catch {

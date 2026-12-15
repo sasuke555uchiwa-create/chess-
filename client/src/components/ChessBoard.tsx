@@ -58,6 +58,7 @@ interface ChessBoardProps {
   moveClassification?: MoveClassification | null;
   bestMoveArrow?: { from: string; to: string } | null;
   threatArrow?: { from: string; to: string } | null;
+  hintSquare?: string | null;
   animationsEnabled?: boolean;
   animationKey?: string | number;
   gameEndResult?: "1-0" | "0-1" | "1/2-1/2" | null;
@@ -214,6 +215,7 @@ export const ChessBoard = memo(function ChessBoard({
   moveClassification,
   bestMoveArrow,
   threatArrow,
+  hintSquare = null,
   animationsEnabled = true,
   animationKey,
   gameEndResult = null,
@@ -801,6 +803,14 @@ export const ChessBoard = memo(function ChessBoard({
                 {/* Drag hover ring for valid targets */}
                 {isDragTarget && (
                   <div className="absolute inset-0 ring-2 ring-inset ring-white/75 pointer-events-none z-10" />
+                )}
+
+                {/* Puzzle Hint Origin Square Glow */}
+                {hintSquare === square && (
+                  <div
+                    data-hint-square={square}
+                    className="absolute inset-[4%] rounded-md ring-3 ring-[#F7C631] bg-[#F7C631]/25 pointer-events-none z-10 animate-pulse"
+                  />
                 )}
 
                 {/* Check radial glow */}

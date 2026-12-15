@@ -135,6 +135,68 @@ export function mergeExtractedPuzzles(
     .slice(0, maxTotal);
 }
 
+export const SPACED_REPETITION_DAYS = [1, 3, 7, 14] as const;
+
+export function isPuzzleDue(
+  puzzle: TacticalPuzzle,
+  nowMs = Date.now()
+): boolean {
+  if (!puzzle.solved) return true;
+  const dueMs = Date.parse(puzzle.nextReviewAt);
+  if (!Number.isFinite(dueMs)) return true;
+  return dueMs <= nowMs;
+}
+
+export function computeNextPuzzleState(
+  puzzle: TacticalPuzzle,
+  outcome: "solved" | "failed",
+  options: { usedHelp?: boolean; now?: Date } = {}
+): { updated: TacticalPuzzle; intervalDays: number } {
+  const now = options.now ?? new Date();
+  const prevSolvedCount = puzzle.solvedCount ?? (puzzle.solved ? 1 : 0);
+
+  if (outcome === "solved" && !options.usedHelp) {
+    const nextSolvedCount = prevSolvedCount + 1;
+    const idx = Math.min(SPACED_REPETITION_DAYS.length - 1, nextSolvedCount - 1);
+    const intervalDays = SPACED_REPETITION_DAYS[idx];
+    const nextReviewAt = new Date(
+      now.getTime() + intervalDays * 86_400_000
+    ).toISOString();
+
+    return {
+      intervalDays,
+      updated: {
+        ...puzzle,
+        attempts: puzzle.attempts + 1,
+        solved: true,
+        solvedCount: nextSolvedCount,
+        nextReviewAt,
+      },
+    };
+  }
+
+  if (outcome === "solved" && options.usedHelp) {
+    return {
+      intervalDays: 0,
+      updated: {
+        ...puzzle,
+        attempts: puzzle.attempts + 1,
+        nextReviewAt: now.toISOString(),
+      },
+    };
+  }
+
+  return {
+    intervalDays: 0,
+    updated: {
+      ...puzzle,
+      attempts: puzzle.attempts + 1,
+      solvedCount: puzzle.solved ? Math.max(0, prevSolvedCount - 1) : 0,
+      nextReviewAt: now.toISOString(),
+    },
+  };
+}
+
 export function loadLocalPuzzles(): TacticalPuzzle[] {
   if (typeof localStorage === "undefined") return [];
   try {
@@ -147,6 +209,15 @@ export function loadLocalPuzzles(): TacticalPuzzle[] {
   }
 }
 
+function writeLocalPuzzles(puzzles: TacticalPuzzle[]): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(PUZZLES_STORAGE_KEY, JSON.stringify(puzzles));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function saveLocalPuzzles(
   incoming: TacticalPuzzle[]
 ): { puzzles: TacticalPuzzle[]; addedCount: number } {
@@ -154,12 +225,23 @@ export function saveLocalPuzzles(
   const existingIds = new Set(existing.map((p) => p.id));
   const addedCount = incoming.filter((p) => !existingIds.has(p.id)).length;
   const merged = mergeExtractedPuzzles(existing, incoming);
-  if (typeof localStorage !== "undefined") {
-    try {
-      localStorage.setItem(PUZZLES_STORAGE_KEY, JSON.stringify(merged));
-    } catch {
-      // ignore storage quota errors
-    }
-  }
+  writeLocalPuzzles(merged);
   return { puzzles: merged, addedCount };
 }
+
+export function updateLocalPuzzle(updated: TacticalPuzzle): TacticalPuzzle[] {
+  const existing = loadLocalPuzzles();
+  const found = existing.some((p) => p.id === updated.id);
+  const next = found
+    ? existing.map((p) => (p.id === updated.id ? updated : p))
+    : [updated, ...existing].slice(0, MAX_LOCAL_PUZZLES);
+  writeLocalPuzzles(next);
+  return next;
+}
+
+export function deleteLocalPuzzle(puzzleId: string): TacticalPuzzle[] {
+  const next = loadLocalPuzzles().filter((p) => p.id !== puzzleId);
+  writeLocalPuzzles(next);
+  return next;
+}
+

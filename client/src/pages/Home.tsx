@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type {
+  AnalysisMode,
   AnalyzedMove,
   BranchVariation,
   BranchVariationStep,
@@ -49,6 +50,7 @@ import {
 } from "@/lib/chessEngine";
 import {
   deleteCloudGame,
+  deleteCloudPuzzle,
   fetchCloudGames,
   fetchCloudPreferences,
   fetchCloudPuzzles,
@@ -56,6 +58,7 @@ import {
   saveCloudGame,
   saveCloudPreferences,
   saveCloudPuzzles,
+  updateCloudPuzzleProgress,
 } from "@/lib/cloudSync";
 import { nanoid } from "nanoid";
 import { detectOpening } from "@/lib/openingBook";
@@ -82,10 +85,12 @@ import {
   type StudioPreferences,
 } from "@/lib/preferences";
 import {
+  deleteLocalPuzzle,
   extractTacticalPuzzles,
   loadLocalPuzzles,
   mergeExtractedPuzzles,
   saveLocalPuzzles,
+  updateLocalPuzzle,
 } from "@/lib/puzzleExtractor";
 import {
   BoardAnnotationPalette,
@@ -97,6 +102,7 @@ import { EvalBar } from "@/components/EvalBar";
 import { ImportPanel, type LoadedGameMeta } from "@/components/ImportPanel";
 import { MirqabLogo } from "@/components/MirqabLogo";
 import { PlayerCrest, PlayerTitleBadge } from "@/components/PlayerCrest";
+import { PuzzleTrainerModal } from "@/components/PuzzleTrainerModal";
 import { ReviewPanel, type RetryState } from "@/components/ReviewPanel";
 
 type ActiveModal = "import" | "history" | "settings" | "puzzles" | null;
@@ -799,7 +805,8 @@ export default function Home() {
       rawPgn: string,
       autoAnalyze = true,
       meta?: LoadedGameMeta,
-      forceReanalyze = false
+      forceReanalyze = false,
+      overrideMode?: AnalysisMode
     ) => {
       setEngineError(null);
       setIsAutoPlaying(false);
@@ -871,15 +878,23 @@ export default function Home() {
         return;
       }
 
+      const activeMode: AnalysisMode = overrideMode ?? prefs.analysisMode;
+      const activeDepth =
+        activeMode === "deep"
+          ? Math.max(12, prefs.analysisDepth)
+          : prefs.analysisDepth;
+
       if (!forceReanalyze) {
         const cached = await getCachedAnalysis(
           nextGame.pgn,
-          prefs.analysisDepth
+          activeDepth,
+          activeMode
         );
         if (cached) {
           const latestProfiles = playerProfilesRef.current;
           const mergedCached: GameReviewResult = {
             ...cached,
+            analysisMode: cached.analysisMode ?? activeMode,
             white: {
               ...cached.white,
               avatarUrl:
@@ -906,7 +921,7 @@ export default function Home() {
       setAnalysisProgress({
         done: 0,
         total: nextGame.moves.length + 1,
-        phaseLabelAr: `المسح الأولي (عمق ${prefs.analysisDepth})`,
+        phaseLabelAr: `المسح الأولي (عمق ${activeDepth})`,
       });
 
       try {
@@ -915,7 +930,7 @@ export default function Home() {
         freeEngineRef.current = sharedEngine;
         const result = await analyzeGameWithStockfish(
           nextGame.pgn,
-          { depth: prefs.analysisDepth, engine: sharedEngine },
+          { depth: activeDepth, mode: activeMode, engine: sharedEngine },
           (done, total, phaseLabelAr) =>
             setAnalysisProgress({ done, total, phaseLabelAr }),
           controller.signal
@@ -938,7 +953,7 @@ export default function Home() {
         };
         setReview(enrichedResult);
         setHistory(saveReviewToHistory(enrichedResult));
-        void saveCachedAnalysis(enrichedResult, prefs.analysisDepth);
+        void saveCachedAnalysis(enrichedResult, activeDepth, activeMode);
 
         const extracted = extractTacticalPuzzles(enrichedResult, 5);
         const currentUser = userRef.current;
@@ -987,8 +1002,46 @@ export default function Home() {
         }
       }
     },
-    [clearFollowUpTimers, prefs.analysisDepth]
+    [abortAllBranchEvaluations, clearFollowUpTimers, prefs.analysisDepth, prefs.analysisMode]
   );
+
+  const handleAnalysisModeChange = useCallback(
+    (mode: AnalysisMode) => {
+      updatePrefs({
+        analysisMode: mode,
+        analysisDepth: mode === "deep" ? 12 : 11,
+      });
+    },
+    [updatePrefs]
+  );
+
+  const handleUpgradeToDeepAnalysis = useCallback(() => {
+    const targetPgn = review?.pgn || parsedGameRef.current.pgn;
+    if (!targetPgn) return;
+    void handleLoadAndAnalyze(targetPgn, true, undefined, false, "deep");
+  }, [review?.pgn, handleLoadAndAnalyze]);
+
+  const handleUpdatePuzzle = useCallback((updated: TacticalPuzzle) => {
+    const next = updateLocalPuzzle(updated);
+    setPuzzles((prev) => {
+      const exists = prev.some((p) => p.id === updated.id);
+      if (!exists) return next;
+      return prev.map((p) => (p.id === updated.id ? updated : p));
+    });
+    const uid = userRef.current?.uid;
+    if (uid) {
+      void updateCloudPuzzleProgress(uid, updated).catch(() => {});
+    }
+  }, []);
+
+  const handleDeletePuzzle = useCallback((puzzleId: string) => {
+    deleteLocalPuzzle(puzzleId);
+    setPuzzles((prev) => prev.filter((p) => p.id !== puzzleId));
+    const uid = userRef.current?.uid;
+    if (uid) {
+      void deleteCloudPuzzle(uid, puzzleId).catch(() => {});
+    }
+  }, []);
 
   const handleCancelAnalysis = useCallback(() => {
     abortRef.current?.abort();
@@ -1934,14 +1987,32 @@ export default function Home() {
           </div>
 
           {/* Action Buttons Left (RTL End) */}
-          <nav className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <nav className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setActiveModal("import")}
-              className="btn-chess-primary px-2.5 py-1.5 text-xs sm:px-3.5 sm:text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="btn-chess-primary px-2 py-1.5 text-[11px] sm:px-3.5 sm:text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Import className="w-3.5 h-3.5 shrink-0" />
-              <span>استيراد مباراة</span>
+              <span className="hidden sm:inline">استيراد مباراة</span>
+              <span className="sm:hidden">استيراد</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal("puzzles")}
+              aria-label="بنك الألغاز"
+              title="بنك الألغاز التفاعلي"
+              data-testid="navbar-puzzles-button"
+              className="btn-chess-secondary px-2 py-1.5 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Puzzle className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+              <span className="hidden sm:inline">الألغاز</span>
+              {puzzles.length > 0 && (
+                <span className="font-mono tabular-nums text-[10px] text-[#A7E16C]">
+                  {puzzles.length}
+                </span>
+              )}
             </button>
 
             <button
@@ -1971,7 +2042,7 @@ export default function Home() {
               }
               title={prefs.soundEnabled ? "كتم الصوت" : "تفعيل الصوت"}
               aria-label={prefs.soundEnabled ? "كتم الصوت" : "تفعيل الصوت"}
-              className="btn-chess-secondary p-2 text-[var(--accent-primary)] shrink-0"
+              className="btn-chess-secondary p-1.5 sm:p-2 text-[var(--accent-primary)] shrink-0"
             >
               {prefs.soundEnabled ? (
                 <Volume2 className="w-4 h-4" />
@@ -2504,11 +2575,12 @@ export default function Home() {
           onExitBranch={handleExitBranch}
           onSelectVariationStep={handleSelectVariationStep}
           onDeleteVariation={handleDeleteVariation}
+          onUpgradeToDeepAnalysis={handleUpgradeToDeepAnalysis}
         />
       </div>
 
       {/* Modal Overlay for Import / History / Settings */}
-      {activeModal && (
+      {activeModal && activeModal !== "puzzles" && (
         <div
           role="dialog"
           aria-modal="true"
@@ -2541,12 +2613,6 @@ export default function Home() {
                     <span>تخصيص الرقعة والمحرك</span>
                   </>
                 )}
-                {activeModal === "puzzles" && (
-                  <>
-                    <Puzzle className="w-4 h-4 text-[var(--accent-primary)]" />
-                    <span>بنك الألغاز التكتيكية ({puzzles.length})</span>
-                  </>
-                )}
               </h2>
               <button
                 type="button"
@@ -2564,6 +2630,8 @@ export default function Home() {
                 onPgnInputChange={setPgnInput}
                 onLoadAndAnalyze={handleLoadAndAnalyze}
                 isAnalyzing={isAnalyzing}
+                analysisMode={prefs.analysisMode}
+                onAnalysisModeChange={handleAnalysisModeChange}
               />
             )}
 
@@ -2617,28 +2685,37 @@ export default function Home() {
                         <button
                           type="button"
                           onClick={() => {
-                            setGameSourceHint("pgn");
-                            setPlayerProfiles({
-                              w: {
-                                avatarUrl: item.white.avatarUrl ?? null,
-                                title: item.white.title ?? null,
-                              },
-                              b: {
-                                avatarUrl: item.black.avatarUrl ?? null,
-                                title: item.black.title ?? null,
-                              },
-                            });
-                            abortAllBranchEvaluations();
-                            setParsedGame(parsePgnGame(item.pgn));
-                            setReview(item);
-                            setPgnInput(item.pgn);
-                            setCurrentPly(0);
-                            setFollowUpStack([]);
-                            setVariations([]);
-                            setActiveVariationId(null);
-                            setActiveVariationStepIdx(-1);
-                            setRetryState(null);
-                            setActiveModal(null);
+                            try {
+                              const loadedGame = parsePgnGame(item.pgn);
+                              setGameSourceHint("pgn");
+                              setPlayerProfiles({
+                                w: {
+                                  avatarUrl: item.white.avatarUrl ?? null,
+                                  title: item.white.title ?? null,
+                                },
+                                b: {
+                                  avatarUrl: item.black.avatarUrl ?? null,
+                                  title: item.black.title ?? null,
+                                },
+                              });
+                              abortAllBranchEvaluations();
+                              setParsedGame(loadedGame);
+                              setReview(item);
+                              setPgnInput(item.pgn);
+                              setCurrentPly(0);
+                              setFollowUpStack([]);
+                              setVariations([]);
+                              setActiveVariationId(null);
+                              setActiveVariationStepIdx(-1);
+                              setRetryState(null);
+                              setActiveModal(null);
+                            } catch (err) {
+                              toast.error(
+                                err instanceof Error
+                                  ? err.message
+                                  : "تعذّر فتح هذه المباراة من السجل."
+                              );
+                            }
                           }}
                           className="text-right flex-1 min-w-0"
                         >
@@ -2675,86 +2752,7 @@ export default function Home() {
               </div>
             )}
 
-            {activeModal === "puzzles" && (
-              <div className="space-y-3">
-                <p className="text-xs text-[var(--text-muted)]">
-                  {user
-                    ? "يتم استخراج الألغاز تلقائيًا من أخطائك الفادحة والفرص الضائعة ومزامنتها في حسابك."
-                    : "يتم استخراج الألغاز تلقائيًا وحفظها محليًا للضيف. سجّل الدخول لمزامنتها عبر أجهزتك."}
-                </p>
-                {puzzles.length === 0 ? (
-                  <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-muted)]">
-                    لا توجد ألغاز مستخرجة بعد. حلّل مباراة تحتوي على أخطاء لتكوين بنك ألغازك الشخصي.
-                  </div>
-                ) : (
-                  <div className="space-y-2 max-h-[380px] overflow-y-auto">
-                    {puzzles.map((pz) => (
-                      <div
-                        key={pz.id}
-                        className="rounded-lg bg-[var(--surface-2)]/75 border border-[var(--border-subtle)] p-3 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                                pz.classification === "blunder"
-                                  ? "bg-[#FA412D]/20 text-[#FA412D]"
-                                  : "bg-[#FF7769]/20 text-[#FF7769]"
-                              }`}
-                            >
-                              {pz.classification === "blunder"
-                                ? "خطأ فادح ??"
-                                : "فرصة ضائعة ✕"}
-                            </span>
-                            <span className="text-xs font-semibold text-white truncate">
-                              {pz.gameTitle}
-                            </span>
-                          </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
-                            <span>
-                              النقلة {Math.ceil(pz.ply / 2)}{" "}
-                              {pz.color === "w" ? "(الأبيض)" : "(الأسود)"}
-                            </span>
-                            <span>·</span>
-                            <span dir="ltr" className="font-mono text-[#FCA5A5]">
-                              لُعب: {pz.playedSan}
-                            </span>
-                            <span>·</span>
-                            <span dir="ltr" className="font-mono text-[#81B64C]">
-                              فرق {(pz.evalSwing / 100).toFixed(1)}
-                            </span>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            abortAllBranchEvaluations();
-                            const customPgn = `[FEN "${pz.fenBefore}"]\n[SetUp "1"]\n\n*`;
-                            setParsedGame(parsePgnGame(customPgn));
-                            setReview(null);
-                            setOrientation(pz.color);
-                            setCurrentPly(0);
-                            setFollowUpStack([]);
-                            setVariations([]);
-                            setActiveVariationId(null);
-                            setActiveVariationStepIdx(-1);
-                            setActiveModal(null);
-                            toast.info(
-                              `ابحث عن أفضل نقلة للّون ${
-                                pz.color === "w" ? "الأبيض" : "الأسود"
-                              }!`
-                            );
-                          }}
-                          className="btn-chess-secondary px-2.5 py-1.5 text-[11px] font-semibold shrink-0"
-                        >
-                          معاينة
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+            {/* Personal Puzzle Bank uses dedicated PuzzleTrainerModal */}
 
             {activeModal === "settings" && (
               <div className="space-y-4">
@@ -2896,13 +2894,48 @@ export default function Home() {
                   </div>
                 </div>
 
+                {/* Analysis Mode */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[var(--text-secondary)] block">
+                    وضع التحليل الافتراضي
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[var(--background)] border border-[var(--border-subtle)]">
+                    <button
+                      type="button"
+                      onClick={() => handleAnalysisModeChange("standard")}
+                      aria-pressed={prefs.analysisMode === "standard"}
+                      data-testid="settings-mode-standard"
+                      className={`py-1.5 px-2.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                        prefs.analysisMode === "standard"
+                          ? "bg-[var(--accent-primary)] text-white font-bold"
+                          : "text-[var(--text-muted)] hover:text-white"
+                      }`}
+                    >
+                      تحليل قياسي (سريع)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAnalysisModeChange("deep")}
+                      aria-pressed={prefs.analysisMode === "deep"}
+                      data-testid="settings-mode-deep"
+                      className={`py-1.5 px-2.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                        prefs.analysisMode === "deep"
+                          ? "bg-[var(--accent-primary)] text-white font-bold"
+                          : "text-[var(--text-muted)] hover:text-white"
+                      }`}
+                    >
+                      تحليل عميق (Depth 18)
+                    </button>
+                  </div>
+                </div>
+
                 {/* Engine Depth */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[var(--text-secondary)] block">
-                    عمق التحليل (Stockfish)
+                    عمق المسح الأساسي (Stockfish)
                   </label>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {[10, 12, 14].map((d) => (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[10, 11, 12, 14].map((d) => (
                       <button
                         key={d}
                         type="button"
@@ -2949,6 +2982,20 @@ export default function Home() {
           </div>
         </div>
       )}
+
+      <PuzzleTrainerModal
+        open={activeModal === "puzzles"}
+        puzzles={puzzles}
+        themeKey={prefs.boardTheme}
+        pieceStyle={prefs.pieceStyle}
+        soundPack={prefs.soundPack}
+        soundEnabled={prefs.soundEnabled}
+        animationsEnabled={prefs.animationsEnabled}
+        isSignedIn={Boolean(user)}
+        onClose={() => setActiveModal(null)}
+        onUpdatePuzzle={handleUpdatePuzzle}
+        onDeletePuzzle={handleDeletePuzzle}
+      />
     </div>
   );
 }

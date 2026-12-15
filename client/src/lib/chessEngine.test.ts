@@ -392,6 +392,81 @@ describe("analyzeGameWithStockfish optimizations and forced move lines", () => {
     expect(calls).toContain(8);
     expect(calls).toContain(12);
   });
+
+  it("skips Pass 2 deepening in standard mode and runs Pass 2 (depth 18, MultiPV 3) in deep mode", async () => {
+    // 10+ moves out of book with a sharp swing so Pass 2 triggers in deep mode
+    const pgn = `1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. d4 exd4 7. Re1 b5 8. Bb3 d6 *`;
+
+    const standardCalls: Array<{ depth: number; multiPv: number }> = [];
+    const standardEngine = {
+      init: vi.fn(async () => undefined),
+      terminate: vi.fn(),
+      evaluatePosition: vi.fn(
+        async (_fen: string, depth: number, multiPv: number) => {
+          standardCalls.push({ depth, multiPv });
+          return {
+            evalScore: { cp: 35, mate: null },
+            bestMoveUci: "e2e4",
+            bestMoveSan: "e4",
+            lines: [
+              {
+                multipv: 1,
+                evalScore: { cp: 35, mate: null },
+                pvUci: ["e2e4"],
+                pvSan: ["e4"],
+                depth,
+              },
+            ],
+          };
+        }
+      ),
+    } as unknown as StockfishWorkerEngine;
+
+    const standardReview = await analyzeGameWithStockfish(pgn, {
+      mode: "standard",
+      engine: standardEngine,
+    });
+
+    expect(standardReview.analysisMode).toBe("standard");
+    expect(standardReview.depth).toBe(11);
+    expect(standardCalls.some((c) => c.depth === 18)).toBe(false);
+    expect(standardCalls.every((c) => c.multiPv === 2)).toBe(true);
+
+    const deepCalls: Array<{ depth: number; multiPv: number }> = [];
+    const deepEngine = {
+      init: vi.fn(async () => undefined),
+      terminate: vi.fn(),
+      evaluatePosition: vi.fn(
+        async (_fen: string, depth: number, multiPv: number) => {
+          deepCalls.push({ depth, multiPv });
+          return {
+            evalScore: { cp: 35, mate: null },
+            bestMoveUci: "e2e4",
+            bestMoveSan: "e4",
+            lines: [
+              {
+                multipv: 1,
+                evalScore: { cp: 35, mate: null },
+                pvUci: ["e2e4"],
+                pvSan: ["e4"],
+                depth,
+              },
+            ],
+          };
+        }
+      ),
+    } as unknown as StockfishWorkerEngine;
+
+    const deepReview = await analyzeGameWithStockfish(pgn, {
+      mode: "deep",
+      depth: 12,
+      engine: deepEngine,
+    });
+
+    expect(deepReview.analysisMode).toBe("deep");
+    expect(deepReview.depth).toBe(18);
+    expect(deepCalls.some((c) => c.depth === 18 && c.multiPv === 3)).toBe(true);
+  });
 });
 
 describe("branch move evaluation and classification", () => {

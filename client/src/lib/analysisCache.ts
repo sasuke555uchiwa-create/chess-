@@ -1,4 +1,4 @@
-import type { GameReviewResult } from "@shared/chess";
+import type { AnalysisMode, GameReviewResult } from "@shared/chess";
 import { parsePgnGame } from "./pgnUtils";
 
 const DB_NAME = "mirqab_chess_cache_db";
@@ -9,6 +9,7 @@ export const MAX_CACHED_ANALYSES = 50;
 export interface CachedAnalysisRecord {
   key: string;
   depth: number;
+  mode?: AnalysisMode;
   cachedAt: number;
   review: GameReviewResult;
 }
@@ -26,8 +27,12 @@ export function normalizePgnForCache(rawPgn: string): string {
   }
 }
 
-export function hashAnalysisCacheKey(rawPgn: string, depth: number): string {
-  const normalized = `${depth}|${normalizePgnForCache(rawPgn)}`;
+export function hashAnalysisCacheKey(
+  rawPgn: string,
+  depth: number,
+  mode: AnalysisMode = "standard"
+): string {
+  const normalized = `${mode}|${depth}|${normalizePgnForCache(rawPgn)}`;
   let h1 = 0x811c9dc5;
   let h2 = 0x811c9dc5;
   for (let i = 0; i < normalized.length; i++) {
@@ -39,7 +44,7 @@ export function hashAnalysisCacheKey(rawPgn: string, depth: number): string {
   }
   const hex1 = (h1 >>> 0).toString(16).padStart(8, "0");
   const hex2 = (h2 >>> 0).toString(16).padStart(8, "0");
-  return `d${depth}_${hex1}${hex2}`;
+  return `${mode}_d${depth}_${hex1}${hex2}`;
 }
 
 export function selectEvictionKeys<T extends { key: string; cachedAt: number }>(
@@ -76,12 +81,13 @@ function openCacheDb(): Promise<IDBDatabase | null> {
 
 export async function getCachedAnalysis(
   rawPgn: string,
-  depth: number
+  depth: number,
+  mode: AnalysisMode = "standard"
 ): Promise<GameReviewResult | null> {
   const db = await openCacheDb();
   if (!db) return null;
 
-  const key = hashAnalysisCacheKey(rawPgn, depth);
+  const key = hashAnalysisCacheKey(rawPgn, depth, mode);
 
   return new Promise((resolve) => {
     try {
@@ -114,15 +120,17 @@ export async function getCachedAnalysis(
 
 export async function saveCachedAnalysis(
   review: GameReviewResult,
-  depth: number
+  depth: number,
+  mode: AnalysisMode = "standard"
 ): Promise<void> {
   const db = await openCacheDb();
   if (!db) return;
 
-  const key = hashAnalysisCacheKey(review.pgn, depth);
+  const key = hashAnalysisCacheKey(review.pgn, depth, mode);
   const record: CachedAnalysisRecord = {
     key,
     depth,
+    mode,
     cachedAt: Date.now(),
     review,
   };

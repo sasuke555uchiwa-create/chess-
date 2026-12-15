@@ -6,7 +6,9 @@ import {
   serializeGameReviewForCloud,
 } from "./cloudSync";
 import {
+  computeNextPuzzleState,
   extractTacticalPuzzles,
+  isPuzzleDue,
   mergeExtractedPuzzles,
 } from "./puzzleExtractor";
 
@@ -206,5 +208,58 @@ describe("cloudSync serialization and puzzleExtractor", () => {
     const matched = merged.find((p) => p.id === extracted[0].id);
     expect(matched?.solved).toBe(true);
     expect(matched?.attempts).toBe(2);
+  });
+
+  it("computes spaced repetition intervals (+1 -> +3 -> +7 -> +14 days) and due status", () => {
+    const baseTime = new Date("2026-12-15T12:00:00.000Z");
+    let puzzle = {
+      id: "pz_sr_1",
+      fenBefore: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      bestMoveUci: "e2e4",
+      bestMoveSan: "e4",
+      playedSan: "a3",
+      classification: "blunder" as const,
+      evalSwing: 300,
+      gameTitle: "Test × Test",
+      createdAt: baseTime.toISOString(),
+      attempts: 0,
+      solved: false,
+      nextReviewAt: baseTime.toISOString(),
+      ply: 1,
+      color: "w" as const,
+    };
+
+    expect(isPuzzleDue(puzzle, baseTime.getTime())).toBe(true);
+
+    // Solve 1 -> +1 day
+    const s1 = computeNextPuzzleState(puzzle, "solved", { now: baseTime });
+    expect(s1.intervalDays).toBe(1);
+    expect(s1.updated.solved).toBe(true);
+    expect(s1.updated.solvedCount).toBe(1);
+    expect(isPuzzleDue(s1.updated, baseTime.getTime() + 1000)).toBe(false);
+    expect(isPuzzleDue(s1.updated, baseTime.getTime() + 86_400_000)).toBe(true);
+
+    // Solve 2 -> +3 days
+    const s2 = computeNextPuzzleState(s1.updated, "solved", { now: baseTime });
+    expect(s2.intervalDays).toBe(3);
+    expect(s2.updated.solvedCount).toBe(2);
+
+    // Solve 3 -> +7 days
+    const s3 = computeNextPuzzleState(s2.updated, "solved", { now: baseTime });
+    expect(s3.intervalDays).toBe(7);
+    expect(s3.updated.solvedCount).toBe(3);
+
+    // Solve 4 -> +14 days (capped at 14)
+    const s4 = computeNextPuzzleState(s3.updated, "solved", { now: baseTime });
+    expect(s4.intervalDays).toBe(14);
+    expect(s4.updated.solvedCount).toBe(4);
+
+    // Solve with hint keeps it due immediately (intervalDays = 0)
+    const withHelp = computeNextPuzzleState(puzzle, "solved", {
+      usedHelp: true,
+      now: baseTime,
+    });
+    expect(withHelp.intervalDays).toBe(0);
+    expect(isPuzzleDue(withHelp.updated, baseTime.getTime())).toBe(true);
   });
 });

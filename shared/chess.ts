@@ -214,6 +214,8 @@ export interface PlayerSummary {
   phaseAccuracy?: PhaseAccuracy;
 }
 
+export type AnalysisMode = "standard" | "deep";
+
 export interface GameReviewResult {
   id: string;
   pgn: string;
@@ -229,6 +231,7 @@ export interface GameReviewResult {
   criticalPlies: number[];
   coachVerdictAr?: string;
   depth: number;
+  analysisMode?: AnalysisMode;
   analyzedAt: string;
 }
 
@@ -343,6 +346,7 @@ export interface TacticalPuzzle {
   createdAt: string;
   attempts: number;
   solved: boolean;
+  solvedCount?: number;
   nextReviewAt: string;
   ply: number;
   color: "w" | "b";

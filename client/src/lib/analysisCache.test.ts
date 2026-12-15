@@ -23,12 +23,15 @@ describe("analysisCache hashing and LRU eviction", () => {
     expect(hashAnalysisCacheKey(pgnA, 12)).toBe(hashAnalysisCacheKey(pgnB, 12));
   });
 
-  it("differentiates cache keys by analysis depth and move list", () => {
+  it("differentiates cache keys by analysis depth, mode, and move list", () => {
     const pgn1 = "1. e4 e5 2. Nf3 Nc6 *";
     const pgn2 = "1. d4 d5 2. c4 e6 *";
 
     expect(hashAnalysisCacheKey(pgn1, 10)).not.toBe(
       hashAnalysisCacheKey(pgn1, 12)
+    );
+    expect(hashAnalysisCacheKey(pgn1, 12, "standard")).not.toBe(
+      hashAnalysisCacheKey(pgn1, 12, "deep")
     );
     expect(hashAnalysisCacheKey(pgn1, 12)).not.toBe(
       hashAnalysisCacheKey(pgn2, 12)

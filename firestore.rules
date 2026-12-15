@@ -191,6 +191,7 @@ service cloud.firestore {
           'createdAt',
           'attempts',
           'solved',
+          'solvedCount',
           'nextReviewAt',
           'ply',
           'color'
@@ -224,6 +225,14 @@ service cloud.firestore {
         && data.attempts >= 0
         && data.attempts <= 100000
         && data.solved is bool
+        && (
+          !('solvedCount' in data)
+          || (
+            data.solvedCount is number
+            && data.solvedCount >= 0
+            && data.solvedCount <= 100000
+          )
+        )
         && data.nextReviewAt is string
         && data.nextReviewAt.size() <= 64
         && data.ply is number
@@ -275,6 +284,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'attempts',
           'solved',
+          'solvedCount',
           'nextReviewAt'
         ]);
       allow delete: if isValidId(userId) && isValidId(puzzleId) && isOwner(userId);

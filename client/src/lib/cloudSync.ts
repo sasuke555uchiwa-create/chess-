@@ -8,6 +8,7 @@ import {
   orderBy,
   query,
   setDoc,
+  updateDoc,
   writeBatch,
 } from "firebase/firestore";
 import type {
@@ -207,6 +208,7 @@ export function hydrateCloudGameToReview(
     criticalPlies: Array.isArray(s.criticalPlies) ? s.criticalPlies : [],
     coachVerdictAr: s.coachVerdictAr || undefined,
     depth: docData.depth,
+    analysisMode: docData.depth >= 16 ? "deep" : "standard",
     analyzedAt: docData.analyzedAt,
   };
 }
@@ -372,3 +374,51 @@ export async function saveCloudPuzzles(
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
+
+export async function updateCloudPuzzleProgress(
+  uid: string,
+  puzzle: TacticalPuzzle
+): Promise<void> {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(puzzle.id)) return;
+  const path = `users/${uid}/puzzles/${puzzle.id}`;
+  const ref = doc(db, "users", uid, "puzzles", puzzle.id);
+  const patch: Record<string, unknown> = {
+    attempts: Math.max(0, Math.min(100000, Math.round(puzzle.attempts))),
+    solved: Boolean(puzzle.solved),
+    nextReviewAt: (puzzle.nextReviewAt || new Date().toISOString()).slice(0, 64),
+  };
+  if (typeof puzzle.solvedCount === "number" && Number.isFinite(puzzle.solvedCount)) {
+    patch.solvedCount = Math.max(
+      0,
+      Math.min(100000, Math.round(puzzle.solvedCount))
+    );
+  }
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ...puzzle,
+        ...patch,
+      });
+    } else {
+      await updateDoc(ref, patch);
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCloudPuzzle(
+  uid: string,
+  puzzleId: string
+): Promise<void> {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(puzzleId)) return;
+  const path = `users/${uid}/puzzles/${puzzleId}`;
+  try {
+    await deleteDoc(doc(db, "users", uid, "puzzles", puzzleId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
