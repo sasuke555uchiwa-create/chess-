@@ -3,6 +3,7 @@ import { Chess } from "chess.js";
 import {
   analyzeGameWithStockfish,
   classifySingleMoveFromEvals,
+  computeCaps2Accuracy,
   evaluateBranchMoveWithEngine,
   StockfishWorkerEngine,
 } from "./chessEngine";
@@ -598,3 +599,139 @@ describe("branch move evaluation and classification", () => {
     expect(result.analyzedMove.bestReplySan).toBe("d5");
   });
 });
+
+describe("CAPS2 accuracy model (Harmonic + Volatility-Weighted Blend)", () => {
+  it("scores a game with 4 perfect moves and 1 major blunder (winDrop = 30) realistically lower than a naive arithmetic average", () => {
+    const blunderMoveAcc = Math.max(
+      0,
+      Math.min(100, 103.1668 * Math.exp(-0.04354 * 30) - 3.1669)
+    );
+    const entries = [
+      { acc: 100, winBefore: 50 },
+      { acc: 100, winBefore: 52 },
+      { acc: 100, winBefore: 54 },
+      { acc: 100, winBefore: 55 },
+      { acc: blunderMoveAcc, winBefore: 55 },
+    ];
+    const naiveArithmetic =
+      entries.reduce((sum, e) => sum + e.acc, 0) / entries.length;
+    const caps2Overall = computeCaps2Accuracy(entries, 0.45);
+    const caps2Phase = computeCaps2Accuracy(entries, 0.55);
+
+    expect(caps2Overall).toBeLessThan(naiveArithmetic - 5);
+    expect(caps2Overall).toBeGreaterThan(60);
+    expect(caps2Phase).toBeLessThan(caps2Overall);
+
+    // Catastrophic 0-accuracy move is clamped to floor 4 in the harmonic reciprocal (no division by zero)
+    const zeroSafe = computeCaps2Accuracy(
+      [
+        { acc: 100, winBefore: 50 },
+        { acc: 0, winBefore: 50 },
+      ],
+      0.45
+    );
+    expect(Number.isFinite(zeroSafe)).toBe(true);
+    expect(zeroSafe).toBeGreaterThan(0);
+    expect(zeroSafe).toBeLessThan(50);
+  });
+
+  it("assigns 100.0 accuracy for all-best, book, and forced moves", () => {
+    const startFen =
+      "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const afterE4Fen =
+      "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+
+    // Book move (even with slight winDrop > 0.3) -> moveAcc 100
+    const bookOutcome = classifySingleMoveFromEvals({
+      ply: 1,
+      moveNumber: 1,
+      color: "w",
+      san: "e4",
+      uci: "e2e4",
+      from: "e2",
+      to: "e4",
+      fenBefore: startFen,
+      fenAfter: afterE4Fen,
+      inOpeningBook: true,
+      beforeRes: {
+        evalScore: { cp: 35, mate: null },
+        bestMoveUci: "d2d4",
+        bestMoveSan: "d4",
+        lines: [],
+      },
+      afterRes: {
+        evalScore: { cp: 15, mate: null },
+        bestMoveUci: "e7e5",
+        bestMoveSan: "e5",
+        lines: [],
+      },
+    });
+    expect(bookOutcome.analyzedMove.classification).toBe("book");
+    expect(bookOutcome.moveAcc).toBe(100);
+
+    // Engine top move -> moveAcc 100
+    const topOutcome = classifySingleMoveFromEvals({
+      ply: 15,
+      moveNumber: 8,
+      color: "w",
+      san: "e4",
+      uci: "e2e4",
+      from: "e2",
+      to: "e4",
+      fenBefore: startFen,
+      fenAfter: afterE4Fen,
+      beforeRes: {
+        evalScore: { cp: 40, mate: null },
+        bestMoveUci: "e2e4",
+        bestMoveSan: "e4",
+        lines: [],
+      },
+      afterRes: {
+        evalScore: { cp: 20, mate: null },
+        bestMoveUci: "e7e5",
+        bestMoveSan: "e5",
+        lines: [],
+      },
+    });
+    expect(topOutcome.moveAcc).toBe(100);
+
+    // Forced single-legal-move -> moveAcc 100
+    const forcedOutcome = classifySingleMoveFromEvals({
+      ply: 21,
+      moveNumber: 11,
+      color: "w",
+      san: "Rd1",
+      uci: "d2d1",
+      from: "d2",
+      to: "d1",
+      fenBefore: "6k1/8/8/8/8/8/PP1R4/K6r w - - 0 1",
+      fenAfter: "6k1/8/8/8/8/8/PP6/K2R3r b - - 1 1",
+      isForced: true,
+      beforeRes: {
+        evalScore: { cp: -900, mate: -1 },
+        bestMoveUci: "d2d1",
+        bestMoveSan: "Rd1",
+        lines: [],
+      },
+      afterRes: {
+        evalScore: { cp: -900, mate: -1 },
+        bestMoveUci: "h1d1",
+        bestMoveSan: "Rxd1#",
+        lines: [],
+      },
+    });
+    expect(forcedOutcome.analyzedMove.classification).toBe("forced");
+    expect(forcedOutcome.moveAcc).toBe(100);
+
+    const gameScore = computeCaps2Accuracy(
+      [
+        { acc: bookOutcome.moveAcc, winBefore: bookOutcome.playerWinBefore },
+        { acc: topOutcome.moveAcc, winBefore: topOutcome.playerWinBefore },
+        { acc: forcedOutcome.moveAcc, winBefore: forcedOutcome.playerWinBefore },
+      ],
+      0.45
+    );
+    expect(gameScore).toBe(100);
+  });
+});
+

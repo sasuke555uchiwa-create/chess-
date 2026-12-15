@@ -137,17 +137,28 @@ describe("pgnUtils", () => {
   });
 
   it("computes volatility-weighted accuracy and performance Elo accurately", async () => {
-    const { computeWeightedAccuracy, estimateGamePerformanceElo } = await import(
+    const { computeCaps2Accuracy, estimateGamePerformanceElo } = await import(
       "./chessEngine"
     );
 
     // One sharp move at 50% win (weight 1.5, acc 100) + one decided move at 96% win (weight 0.5, acc 60)
-    // Weighted mean = (100*1.5 + 60*0.5) / 2.0 = 180 / 2 = 90.0 (arithmetic mean would be 80.0)
-    const weighted = computeWeightedAccuracy([
+    // Pure weighted mean (harmonicShare = 0) = (100*1.5 + 60*0.5) / 2.0 = 180 / 2 = 90.0
+    const weightedOnly = computeCaps2Accuracy(
+      [
+        { acc: 100, winBefore: 50 },
+        { acc: 60, winBefore: 96 },
+      ],
+      0
+    );
+    expect(weightedOnly).toBe(90);
+
+    // Default CAPS2 blend (harmonicShare = 0.5) penalizes the 60% move slightly below pure weighted mean
+    const caps2Default = computeCaps2Accuracy([
       { acc: 100, winBefore: 50 },
       { acc: 60, winBefore: 96 },
     ]);
-    expect(weighted).toBe(90);
+    expect(caps2Default).toBeLessThan(90);
+    expect(caps2Default).toBeGreaterThan(80);
 
     const highElo = estimateGamePerformanceElo(94, 15);
     const lowElo = estimateGamePerformanceElo(58, 120);

@@ -1148,11 +1148,13 @@ function emptyCounts(): Record<MoveClassification, number> {
   };
 }
 
-export function computeWeightedAccuracy(
-  entries: Array<{ acc: number; winBefore: number }>
+export function computeCaps2Accuracy(
+  entries: Array<{ acc: number; winBefore: number }>,
+  harmonicShare = 0.5
 ): number {
   if (entries.length === 0) return 0;
   let weightedSum = 0;
+  let harmonicDenom = 0;
   let totalWeight = 0;
 
   for (const { acc, winBefore } of entries) {
@@ -1162,12 +1164,19 @@ export function computeWeightedAccuracy(
     } else if (winBefore > 90 || winBefore < 10) {
       w = 0.5;
     }
-    weightedSum += acc * w;
+    const clampedAcc = Math.max(0, Math.min(100, acc));
+    const safeHarmonicAcc = Math.max(4, clampedAcc);
+    weightedSum += clampedAcc * w;
+    harmonicDenom += w / safeHarmonicAcc;
     totalWeight += w;
   }
 
-  if (totalWeight === 0) return 0;
-  return Math.round((weightedSum / totalWeight) * 10) / 10;
+  if (totalWeight === 0 || harmonicDenom === 0) return 0;
+  const weightedMean = weightedSum / totalWeight;
+  const harmonicMean = totalWeight / harmonicDenom;
+  const share = Math.max(0, Math.min(1, harmonicShare));
+  const finalAcc = (1 - share) * weightedMean + share * harmonicMean;
+  return Math.round(finalAcc * 10) / 10;
 }
 
 export function estimateGamePerformanceElo(
@@ -1320,13 +1329,16 @@ export function classifySingleMoveFromEvals(
     isSacrifice,
   });
 
+  const isEngineTop =
+    Boolean(beforeRes.bestMoveUci) && uci === beforeRes.bestMoveUci;
   const winDrop = isForced ? 0 : Math.max(0, playerWinBefore - playerWinAfter);
-  const moveAcc = isForced
-    ? 100
-    : Math.max(
-        0,
-        Math.min(100, 103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669)
-      );
+  const moveAcc =
+    isForced || classification === "book" || isEngineTop || winDrop <= 0.3
+      ? 100
+      : Math.max(
+          0,
+          Math.min(100, 103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669)
+        );
 
   const remainingMat = getRemainingNonKingMaterial(fenBefore);
   const phaseKey: keyof PhaseAccuracy =
@@ -1731,20 +1743,21 @@ export async function analyzeGameWithStockfish(
 
     const whiteCounts = emptyCounts();
     const blackCounts = emptyCounts();
-    const whiteMoveEntries: Array<{ acc: number; winBefore: number }> = [];
-    const blackMoveEntries: Array<{ acc: number; winBefore: number }> = [];
+    type Caps2Entry = { acc: number; winBefore: number };
+    const whiteMoveEntries: Caps2Entry[] = [];
+    const blackMoveEntries: Caps2Entry[] = [];
     const whiteCpLosses: number[] = [];
     const blackCpLosses: number[] = [];
 
-    const whitePhase = {
-      opening: [] as number[],
-      middlegame: [] as number[],
-      endgame: [] as number[],
+    const whitePhase: Record<keyof PhaseAccuracy, Caps2Entry[]> = {
+      opening: [],
+      middlegame: [],
+      endgame: [],
     };
-    const blackPhase = {
-      opening: [] as number[],
-      middlegame: [] as number[],
-      endgame: [] as number[],
+    const blackPhase: Record<keyof PhaseAccuracy, Caps2Entry[]> = {
+      opening: [],
+      middlegame: [],
+      endgame: [],
     };
 
     let prevClassification: MoveClassification | null = null;
@@ -1792,22 +1805,26 @@ export async function analyzeGameWithStockfish(
 
       if (step.color === "w") {
         whiteCounts[analyzedMove.classification]++;
-        whiteMoveEntries.push({ acc: moveAcc, winBefore: playerWinBefore });
+        const entry = { acc: moveAcc, winBefore: playerWinBefore };
+        whiteMoveEntries.push(entry);
         whiteCpLosses.push(acplLoss);
-        whitePhase[phaseKey].push(moveAcc);
+        whitePhase[phaseKey].push(entry);
       } else {
         blackCounts[analyzedMove.classification]++;
-        blackMoveEntries.push({ acc: moveAcc, winBefore: playerWinBefore });
+        const entry = { acc: moveAcc, winBefore: playerWinBefore };
+        blackMoveEntries.push(entry);
         blackCpLosses.push(acplLoss);
-        blackPhase[phaseKey].push(moveAcc);
+        blackPhase[phaseKey].push(entry);
       }
 
       prevClassification = analyzedMove.classification;
       return analyzedMove;
     });
 
-    const whiteAcc = computeWeightedAccuracy(whiteMoveEntries);
-    const blackAcc = computeWeightedAccuracy(blackMoveEntries);
+    const whiteAcc = computeCaps2Accuracy(whiteMoveEntries, 0.45);
+    const blackAcc = computeCaps2Accuracy(blackMoveEntries, 0.45);
+    const phaseAccOrNull = (arr: Caps2Entry[]): number | null =>
+      arr.length === 0 ? null : computeCaps2Accuracy(arr, 0.55);
     const whiteAcpl = avgOrNull(whiteCpLosses) ?? 0;
     const blackAcpl = avgOrNull(blackCpLosses) ?? 0;
     const whiteHeaderElo = parsed.headers.WhiteElo
@@ -1834,9 +1851,9 @@ export async function analyzeGameWithStockfish(
       estimatedElo: whitePerfElo,
       counts: whiteCounts,
       phaseAccuracy: {
-        opening: avgOrNull(whitePhase.opening),
-        middlegame: avgOrNull(whitePhase.middlegame),
-        endgame: avgOrNull(whitePhase.endgame),
+        opening: phaseAccOrNull(whitePhase.opening),
+        middlegame: phaseAccOrNull(whitePhase.middlegame),
+        endgame: phaseAccOrNull(whitePhase.endgame),
       },
     };
 
@@ -1847,9 +1864,9 @@ export async function analyzeGameWithStockfish(
       estimatedElo: blackPerfElo,
       counts: blackCounts,
       phaseAccuracy: {
-        opening: avgOrNull(blackPhase.opening),
-        middlegame: avgOrNull(blackPhase.middlegame),
-        endgame: avgOrNull(blackPhase.endgame),
+        opening: phaseAccOrNull(blackPhase.opening),
+        middlegame: phaseAccOrNull(blackPhase.middlegame),
+        endgame: phaseAccOrNull(blackPhase.endgame),
       },
     };
 
