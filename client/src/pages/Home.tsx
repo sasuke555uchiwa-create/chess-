@@ -2385,50 +2385,55 @@ export default function Home() {
             )}
 
             {/* Top Player Bar */}
-            <div className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              data-testid="top-player-bar"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+            >
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <PlayerCrest
                   side={topSide}
                   size="sm"
                   avatarUrl={topAvatar}
                   altName={topPlayerName}
                 />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 min-w-0">
+                <div className="min-w-0 flex-1">
+                  <div className="h-5 flex items-center gap-1.5 min-w-0">
                     <PlayerTitleBadge title={topTitle} />
-                    <span className="text-sm font-semibold text-white truncate">
+                    <span className="text-sm leading-5 font-semibold text-white truncate whitespace-nowrap">
                       {topPlayerName}
                     </span>
                     {topPlayerRating && (
-                      <span className="font-mono tabular-nums text-xs text-[var(--text-muted)] shrink-0">
+                      <span className="font-mono tabular-nums text-xs leading-4 text-[var(--text-muted)] shrink-0 whitespace-nowrap">
                         {topPlayerRating}
                       </span>
                     )}
                   </div>
-                  {(topCaptured.length > 0 || topAdv > 0) && (
-                    <div className="flex items-center gap-0.5 mt-0.5" dir="ltr">
-                      {topCaptured.map((piece, idx) => (
-                        <div key={`${piece}-${idx}`} className="w-3.5 h-3.5">
-                          <ChessPieceSvg
-                            type={piece}
-                            color={topSide === "b" ? "w" : "b"}
-                            styleKey={prefs.pieceStyle}
-                          />
-                        </div>
-                      ))}
-                      {topAdv > 0 && (
-                        <span className="font-mono tabular-nums text-[11px] font-semibold text-[var(--accent-primary)] ml-1">
-                          +{topAdv}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                  <div
+                    data-testid="top-captured-row"
+                    className="h-5 min-h-[20px] flex items-center gap-0.5 mt-0.5 overflow-hidden whitespace-nowrap"
+                    dir="ltr"
+                  >
+                    {topCaptured.map((piece, idx) => (
+                      <div key={`${piece}-${idx}`} className="w-3.5 h-3.5 shrink-0">
+                        <ChessPieceSvg
+                          type={piece}
+                          color={topSide === "b" ? "w" : "b"}
+                          styleKey={prefs.pieceStyle}
+                        />
+                      </div>
+                    ))}
+                    {topAdv > 0 && (
+                      <span className="font-mono tabular-nums text-[11px] leading-none font-semibold text-[var(--accent-primary)] ml-1 shrink-0 whitespace-nowrap">
+                        +{topAdv}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
               {review ? (
                 <div
                   title={t("board.accuracy")}
-                  className={`px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold shrink-0 ${
+                  className={`px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold shrink-0 whitespace-nowrap ${
                     topSide === "w"
                       ? "bg-[#F3F4F6] text-[#18181B]"
                       : "bg-[#1E1D1B] text-[#F3F4F6] border border-white/15"
@@ -2441,14 +2446,14 @@ export default function Home() {
                   %
                 </div>
               ) : (
-                <span className="text-xs text-[var(--text-muted)] truncate max-w-[160px] shrink-0">
+                <span className="text-xs text-[var(--text-muted)] truncate whitespace-nowrap max-w-[160px] shrink-0">
                   {parsedGame.headers.Event || t("board.defaultEvent")}
                 </span>
               )}
             </div>
 
             {/* EvalBar + ChessBoard strictly aligned edge-to-edge */}
-            <div className="w-full flex items-stretch gap-2">
+            <div data-testid="board-row" className="w-full flex items-stretch gap-2">
               <EvalBar
                 evalScore={activeEvalScore}
                 orientation={orientation}
@@ -2486,54 +2491,59 @@ export default function Home() {
             </div>
 
             {/* Bottom Player Bar */}
-            <div className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              data-testid="bottom-player-bar"
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+            >
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <PlayerCrest
                   side={bottomSide}
                   size="sm"
                   avatarUrl={bottomAvatar}
                   altName={bottomPlayerName}
                 />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 min-w-0">
+                <div className="min-w-0 flex-1">
+                  <div className="h-5 flex items-center gap-1.5 min-w-0">
                     <PlayerTitleBadge title={bottomTitle} />
-                    <span className="text-sm font-semibold text-white truncate">
+                    <span className="text-sm leading-5 font-semibold text-white truncate whitespace-nowrap">
                       {bottomPlayerName}
                     </span>
                     {bottomPlayerRating && (
-                      <span className="font-mono tabular-nums text-xs text-[var(--text-muted)] shrink-0">
+                      <span className="font-mono tabular-nums text-xs leading-4 text-[var(--text-muted)] shrink-0 whitespace-nowrap">
                         {bottomPlayerRating}
                       </span>
                     )}
                   </div>
-                  {(bottomCaptured.length > 0 || bottomAdv > 0) && (
-                    <div className="flex items-center gap-0.5 mt-0.5" dir="ltr">
-                      {bottomCaptured.map((piece, idx) => (
-                        <div key={`${piece}-${idx}`} className="w-3.5 h-3.5">
-                          <ChessPieceSvg
-                            type={piece}
-                            color={bottomSide === "w" ? "b" : "w"}
-                            styleKey={prefs.pieceStyle}
-                          />
-                        </div>
-                      ))}
-                      {bottomAdv > 0 && (
-                        <span className="font-mono tabular-nums text-[11px] font-semibold text-[var(--accent-primary)] ml-1">
-                          +{bottomAdv}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                  <div
+                    data-testid="bottom-captured-row"
+                    className="h-5 min-h-[20px] flex items-center gap-0.5 mt-0.5 overflow-hidden whitespace-nowrap"
+                    dir="ltr"
+                  >
+                    {bottomCaptured.map((piece, idx) => (
+                      <div key={`${piece}-${idx}`} className="w-3.5 h-3.5 shrink-0">
+                        <ChessPieceSvg
+                          type={piece}
+                          color={bottomSide === "w" ? "b" : "w"}
+                          styleKey={prefs.pieceStyle}
+                        />
+                      </div>
+                    ))}
+                    {bottomAdv > 0 && (
+                      <span className="font-mono tabular-nums text-[11px] leading-none font-semibold text-[var(--accent-primary)] ml-1 shrink-0 whitespace-nowrap">
+                        +{bottomAdv}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <span className="font-mono tabular-nums text-xs text-[var(--text-muted)]">
+                <span className="font-mono tabular-nums text-xs text-[var(--text-muted)] whitespace-nowrap">
                   {parsedGame.result}
                 </span>
                 {review && (
                   <div
                     title={t("board.accuracy")}
-                    className={`px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold shrink-0 ${
+                    className={`px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold shrink-0 whitespace-nowrap ${
                       bottomSide === "w"
                         ? "bg-[#F3F4F6] text-[#18181B]"
                         : "bg-[#1E1D1B] text-[#F3F4F6] border border-white/15"
