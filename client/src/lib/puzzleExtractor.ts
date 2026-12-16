@@ -1,5 +1,6 @@
+import { Chess } from "chess.js";
 import type { AnalyzedMove, GameReviewResult, TacticalPuzzle } from "@shared/chess";
-import { evalToWinProbability } from "./chessEngine";
+import { evalToWinProbability, type PositionEvalResult, type StockfishWorkerEngine } from "./chessEngine";
 
 const PUZZLES_STORAGE_KEY = "mirqab_chess_puzzles_v1";
 export const MAX_LOCAL_PUZZLES = 200;
@@ -104,6 +105,10 @@ export function extractTacticalPuzzles(
         nextReviewAt: createdAt.slice(0, 64),
         ply: move.ply,
         color: move.color,
+        pvLine:
+          Array.isArray(move.pvSan) && move.pvSan.length > 0
+            ? move.pvSan.slice(0, 4).map((s) => s.slice(0, 24))
+            : undefined,
       },
     });
   }
@@ -114,6 +119,212 @@ export function extractTacticalPuzzles(
   });
 
   return candidates.slice(0, maxPuzzles).map((c) => c.puzzle);
+}
+
+export interface PuzzleMoveCheckResult {
+  legal: boolean;
+  isCorrect: boolean;
+  isCheckmate: boolean;
+  san?: string;
+  uci?: string;
+  from?: string;
+  to?: string;
+  fenAfter?: string;
+}
+
+export function isValidPuzzleMove(
+  fenBefore: string,
+  from: string,
+  to: string,
+  expectedBestMoveUci: string,
+  promotion = "q"
+): PuzzleMoveCheckResult {
+  try {
+    const chess = new Chess(fenBefore);
+    const move = chess.move({ from, to, promotion });
+    if (!move) {
+      return { legal: false, isCorrect: false, isCheckmate: false };
+    }
+    const playedUci = move.lan.toLowerCase();
+    const expectedUci = expectedBestMoveUci.toLowerCase();
+    const isCheckmate = chess.isCheckmate();
+    const isCorrect = playedUci === expectedUci || isCheckmate;
+    return {
+      legal: true,
+      isCorrect,
+      isCheckmate,
+      san: move.san,
+      uci: playedUci,
+      from: move.from,
+      to: move.to,
+      fenAfter: chess.fen(),
+    };
+  } catch {
+    return { legal: false, isCorrect: false, isCheckmate: false };
+  }
+}
+
+export function evaluateVerifiedPuzzleCandidate(params: {
+  puzzle: TacticalPuzzle;
+  playedUci: string;
+  beforeResDepth18: PositionEvalResult;
+  afterResDepth18?: PositionEvalResult | null;
+}): TacticalPuzzle | null {
+  const { puzzle, playedUci, beforeResDepth18, afterResDepth18 } = params;
+  const bestUci = beforeResDepth18.bestMoveUci;
+  const bestSan = beforeResDepth18.bestMoveSan;
+
+  if (!bestUci || !bestSan || bestUci.length < 4) return null;
+  if (bestUci.toLowerCase() === playedUci.toLowerCase()) return null;
+
+  const secondLineMatchesPlayed =
+    beforeResDepth18.lines[1]?.pvUci[0]?.toLowerCase() ===
+    playedUci.toLowerCase();
+  const afterEval =
+    afterResDepth18?.evalScore ??
+    (secondLineMatchesPlayed ? beforeResDepth18.lines[1]?.evalScore : null);
+
+  if (!afterEval) return null;
+
+  const whiteWinBefore = evalToWinProbability(beforeResDepth18.evalScore);
+  const whiteWinAfter = evalToWinProbability(afterEval);
+  const playerWinBefore =
+    puzzle.color === "w" ? whiteWinBefore : 100 - whiteWinBefore;
+  const playerWinAfter =
+    puzzle.color === "w" ? whiteWinAfter : 100 - whiteWinAfter;
+  const winDrop = Math.max(0, playerWinBefore - playerWinAfter);
+
+  const cpBefore =
+    puzzle.color === "w"
+      ? beforeResDepth18.evalScore.cp
+      : -beforeResDepth18.evalScore.cp;
+  const cpAfter = puzzle.color === "w" ? afterEval.cp : -afterEval.cp;
+  const cpSwing = Math.max(0, cpBefore - cpAfter);
+
+  const playerHadForcedMate =
+    beforeResDepth18.evalScore.mate !== null &&
+    ((puzzle.color === "w" && beforeResDepth18.evalScore.mate > 0) ||
+      (puzzle.color === "b" && beforeResDepth18.evalScore.mate < 0));
+  const playerHasForcedMateAfter =
+    afterEval.mate !== null &&
+    ((puzzle.color === "w" && afterEval.mate > 0) ||
+      (puzzle.color === "b" && afterEval.mate < 0));
+  const missedForcedMate = playerHadForcedMate && !playerHasForcedMateAfter;
+
+  // Discard false-positive puzzles where depth 18 shows played move was fine or alternative isn't clearly better
+  if (winDrop < 10 && !missedForcedMate) {
+    return null;
+  }
+
+  const topLine = beforeResDepth18.lines[0];
+  const rawPv =
+    topLine?.pvSan && topLine.pvSan.length > 0
+      ? topLine.pvSan
+      : [bestSan];
+  const pvLine = rawPv.slice(0, 4).map((s) => s.slice(0, 24));
+  const evalSwing = Math.min(
+    10000,
+    Math.max(0, Math.round(cpSwing > 0 ? cpSwing : winDrop * 10))
+  );
+
+  return {
+    ...puzzle,
+    id: computePuzzleId(puzzle.fenBefore, bestUci, puzzle.playedSan),
+    bestMoveUci: bestUci.slice(0, 10),
+    bestMoveSan: bestSan.slice(0, 24),
+    evalSwing,
+    pvLine,
+    verifiedDepth: 18,
+  };
+}
+
+export async function verifyCandidatePuzzlesAtDepth18(
+  candidates: TacticalPuzzle[],
+  moves: AnalyzedMove[],
+  engine: Pick<StockfishWorkerEngine, "evaluatePosition">,
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (done: number, total: number) => void;
+  } = {}
+): Promise<TacticalPuzzle[]> {
+  if (candidates.length === 0) return [];
+  const verified: TacticalPuzzle[] = [];
+
+  for (let i = 0; i < candidates.length; i++) {
+    if (options.signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+
+    const candidate = candidates[i];
+    const matchedMove = moves.find(
+      (m) => m.ply === candidate.ply && m.fenBefore === candidate.fenBefore
+    );
+
+    let playedUci = matchedMove?.uci ?? "";
+    let fenAfter = matchedMove?.fenAfter ?? "";
+
+    if (!playedUci || !fenAfter) {
+      try {
+        const board = new Chess(candidate.fenBefore);
+        const mv = board.move(candidate.playedSan);
+        if (!mv) {
+          options.onProgress?.(i + 1, candidates.length);
+          continue;
+        }
+        playedUci = mv.lan;
+        fenAfter = board.fen();
+      } catch {
+        options.onProgress?.(i + 1, candidates.length);
+        continue;
+      }
+    }
+
+    const beforeResDepth18 = await engine.evaluatePosition(
+      candidate.fenBefore,
+      18,
+      2,
+      12000,
+      options.signal
+    );
+
+    if (
+      !beforeResDepth18.bestMoveUci ||
+      !beforeResDepth18.bestMoveSan ||
+      beforeResDepth18.bestMoveUci.toLowerCase() === playedUci.toLowerCase()
+    ) {
+      options.onProgress?.(i + 1, candidates.length);
+      continue;
+    }
+
+    const secondLineMatchesPlayed =
+      beforeResDepth18.lines[1]?.pvUci[0]?.toLowerCase() ===
+      playedUci.toLowerCase();
+
+    const afterResDepth18 = secondLineMatchesPlayed
+      ? null
+      : await engine.evaluatePosition(
+          fenAfter,
+          18,
+          1,
+          10000,
+          options.signal
+        );
+
+    const verifiedPuzzle = evaluateVerifiedPuzzleCandidate({
+      puzzle: candidate,
+      playedUci,
+      beforeResDepth18,
+      afterResDepth18,
+    });
+
+    if (verifiedPuzzle) {
+      verified.push(verifiedPuzzle);
+    }
+
+    options.onProgress?.(i + 1, candidates.length);
+  }
+
+  return verified;
 }
 
 export function mergeExtractedPuzzles(

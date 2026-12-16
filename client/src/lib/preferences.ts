@@ -276,8 +276,50 @@ export function loadSavedReviews(): GameReviewResult[] {
 }
 
 export function saveReviewToHistory(review: GameReviewResult): GameReviewResult[] {
-  const existing = loadSavedReviews().filter((r) => r.id !== review.id);
-  const next = [review, ...existing].slice(0, 15);
+  const prevList = loadSavedReviews();
+  const prevMatch = prevList.find(
+    (r) => r.id === review.id || r.pgn.trim() === review.pgn.trim()
+  );
+  const normalizedReview: GameReviewResult = {
+    ...review,
+    isFavorite:
+      typeof review.isFavorite === "boolean"
+        ? review.isFavorite
+        : Boolean(prevMatch?.isFavorite),
+    analysisMode:
+      review.analysisMode ?? (review.depth >= 16 ? "deep" : "standard"),
+  };
+  const existing = prevList.filter(
+    (r) => r.id !== review.id && r.pgn.trim() !== review.pgn.trim()
+  );
+  const next = [normalizedReview, ...existing].slice(0, 30);
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+  return next;
+}
+
+export function toggleReviewFavoriteInHistory(
+  review: GameReviewResult,
+  isFavorite: boolean
+): GameReviewResult[] {
+  const existing = loadSavedReviews();
+  const found = existing.some(
+    (r) => r.id === review.id || r.pgn.trim() === review.pgn.trim()
+  );
+  const updatedReview: GameReviewResult = {
+    ...review,
+    isFavorite,
+  };
+  const next = found
+    ? existing.map((r) =>
+        r.id === review.id || r.pgn.trim() === review.pgn.trim()
+          ? { ...r, isFavorite }
+          : r
+      )
+    : [updatedReview, ...existing].slice(0, 30);
   try {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
   } catch {

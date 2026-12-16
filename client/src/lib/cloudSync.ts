@@ -12,6 +12,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import type {
+  AnalysisMode,
   AnalyzedMove,
   GameReviewResult,
   PlayerSummary,
@@ -92,6 +93,8 @@ export interface CloudGameDocument {
   result: string;
   depth: number;
   analyzedAt: string;
+  isFavorite: boolean;
+  analysisMode: AnalysisMode;
   summary: CloudGameSummary;
 }
 
@@ -111,6 +114,8 @@ export function serializeGameReviewForCloud(
     1,
     Math.min(30, Math.round(Number.isFinite(review.depth) ? review.depth : 12))
   );
+  const resolvedMode: AnalysisMode =
+    review.analysisMode === "deep" || clampedDepth >= 16 ? "deep" : "standard";
 
   const compactMoves = (review.moves || []).slice(0, 500).map((m) =>
     stripUndefined({
@@ -171,6 +176,8 @@ export function serializeGameReviewForCloud(
     result: (review.result || "*").slice(0, 24),
     depth: clampedDepth,
     analyzedAt: (review.analyzedAt || new Date().toISOString()).slice(0, 64),
+    isFavorite: Boolean(review.isFavorite),
+    analysisMode: resolvedMode,
     summary,
   };
 }
@@ -179,6 +186,10 @@ export function hydrateCloudGameToReview(
   docData: CloudGameDocument
 ): GameReviewResult {
   const s = docData.summary;
+  const resolvedMode: AnalysisMode =
+    docData.analysisMode === "deep" || docData.depth >= 16
+      ? "deep"
+      : "standard";
   return {
     id: docData.id,
     pgn: docData.pgn,
@@ -208,9 +219,82 @@ export function hydrateCloudGameToReview(
     criticalPlies: Array.isArray(s.criticalPlies) ? s.criticalPlies : [],
     coachVerdictAr: s.coachVerdictAr || undefined,
     depth: docData.depth,
-    analysisMode: docData.depth >= 16 ? "deep" : "standard",
+    analysisMode: resolvedMode,
+    isFavorite: Boolean(docData.isFavorite),
     analyzedAt: docData.analyzedAt,
   };
+}
+
+export type HistoryFilterTab = "all" | "favorites" | "deep";
+
+export function mergeLocalAndCloudGames(
+  cloudGames: GameReviewResult[],
+  localGames: GameReviewResult[]
+): {
+  mergedGames: GameReviewResult[];
+  unsyncedLocalGames: GameReviewResult[];
+} {
+  const byKey = new Map<string, GameReviewResult>();
+  for (const g of cloudGames) {
+    const key = normalizeGameDocId(g.pgn);
+    byKey.set(key, {
+      ...g,
+      isFavorite: Boolean(g.isFavorite),
+      analysisMode: g.analysisMode ?? (g.depth >= 16 ? "deep" : "standard"),
+    });
+  }
+
+  const unsyncedLocalGames: GameReviewResult[] = [];
+  for (const g of localGames) {
+    const key = normalizeGameDocId(g.pgn);
+    if (!byKey.has(key)) {
+      const normalized: GameReviewResult = {
+        ...g,
+        isFavorite: Boolean(g.isFavorite),
+        analysisMode: g.analysisMode ?? (g.depth >= 16 ? "deep" : "standard"),
+      };
+      byKey.set(key, normalized);
+      unsyncedLocalGames.push(normalized);
+    }
+  }
+
+  const mergedGames = Array.from(byKey.values()).sort((a, b) =>
+    (b.analyzedAt || "").localeCompare(a.analyzedAt || "")
+  );
+
+  return { mergedGames, unsyncedLocalGames };
+}
+
+export function filterAndSearchHistoryGames(
+  games: GameReviewResult[],
+  filter: HistoryFilterTab,
+  searchQuery: string
+): GameReviewResult[] {
+  const q = searchQuery.trim().toLowerCase();
+
+  return games.filter((g) => {
+    if (filter === "favorites" && !g.isFavorite) {
+      return false;
+    }
+    if (filter === "deep" && g.analysisMode !== "deep" && g.depth < 16) {
+      return false;
+    }
+
+    if (!q) return true;
+
+    const haystacks = [
+      g.white?.name,
+      g.black?.name,
+      g.opening?.nameAr,
+      g.opening?.eco,
+      g.headers?.White,
+      g.headers?.Black,
+      g.headers?.Opening,
+    ];
+    return haystacks.some(
+      (val) => typeof val === "string" && val.toLowerCase().includes(q)
+    );
+  });
 }
 
 export async function fetchCloudPreferences(
@@ -304,6 +388,26 @@ export async function saveCloudGame(
   }
 }
 
+export async function updateCloudGameFavorite(
+  uid: string,
+  review: GameReviewResult,
+  isFavorite: boolean
+): Promise<void> {
+  const docId = normalizeGameDocId(review.pgn);
+  const path = `users/${uid}/games/${docId}`;
+  const ref = doc(db, "users", uid, "games", docId);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, serializeGameReviewForCloud({ ...review, isFavorite }));
+    } else {
+      await updateDoc(ref, { isFavorite: Boolean(isFavorite) });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteCloudGame(
   uid: string,
   target: { id?: string; pgn?: string }
@@ -320,6 +424,35 @@ export async function deleteCloudGame(
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
+}
+
+function sanitizePuzzleForCloud(puzzle: TacticalPuzzle): TacticalPuzzle {
+  const sanitized = stripUndefined({
+    ...puzzle,
+    fenBefore: puzzle.fenBefore.slice(0, 120),
+    bestMoveUci: puzzle.bestMoveUci.slice(0, 10),
+    bestMoveSan: puzzle.bestMoveSan.slice(0, 24),
+    playedSan: puzzle.playedSan.slice(0, 24),
+    evalSwing: Math.min(10000, Math.max(0, Math.round(puzzle.evalSwing))),
+    gameTitle: puzzle.gameTitle.slice(0, 240),
+    createdAt: puzzle.createdAt.slice(0, 64),
+    attempts: Math.max(0, Math.min(100000, Math.round(puzzle.attempts))),
+    solved: Boolean(puzzle.solved),
+    nextReviewAt: puzzle.nextReviewAt.slice(0, 64),
+    pvLine:
+      Array.isArray(puzzle.pvLine) && puzzle.pvLine.length > 0
+        ? puzzle.pvLine
+            .filter((s) => typeof s === "string" && s.length > 0)
+            .slice(0, 4)
+            .map((s) => s.slice(0, 24))
+        : undefined,
+    verifiedDepth:
+      typeof puzzle.verifiedDepth === "number" &&
+      Number.isFinite(puzzle.verifiedDepth)
+        ? Math.max(1, Math.min(30, Math.round(puzzle.verifiedDepth)))
+        : undefined,
+  });
+  return sanitized;
 }
 
 export async function fetchCloudPuzzles(uid: string): Promise<TacticalPuzzle[]> {
@@ -352,8 +485,9 @@ export async function saveCloudPuzzles(
   try {
     const batch = writeBatch(db);
     let count = 0;
-    for (const puzzle of toCreate) {
-      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(puzzle.id)) continue;
+    for (const rawPuzzle of toCreate) {
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawPuzzle.id)) continue;
+      const puzzle = sanitizePuzzleForCloud(rawPuzzle);
       // Only write if not already in known set; avoids overwriting solved/attempts
       if (!existingIds) {
         const ref = doc(db, "users", uid, "puzzles", puzzle.id);
@@ -382,15 +516,16 @@ export async function updateCloudPuzzleProgress(
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(puzzle.id)) return;
   const path = `users/${uid}/puzzles/${puzzle.id}`;
   const ref = doc(db, "users", uid, "puzzles", puzzle.id);
+  const sanitized = sanitizePuzzleForCloud(puzzle);
   const patch: Record<string, unknown> = {
-    attempts: Math.max(0, Math.min(100000, Math.round(puzzle.attempts))),
-    solved: Boolean(puzzle.solved),
-    nextReviewAt: (puzzle.nextReviewAt || new Date().toISOString()).slice(0, 64),
+    attempts: sanitized.attempts,
+    solved: sanitized.solved,
+    nextReviewAt: sanitized.nextReviewAt,
   };
-  if (typeof puzzle.solvedCount === "number" && Number.isFinite(puzzle.solvedCount)) {
+  if (typeof sanitized.solvedCount === "number" && Number.isFinite(sanitized.solvedCount)) {
     patch.solvedCount = Math.max(
       0,
-      Math.min(100000, Math.round(puzzle.solvedCount))
+      Math.min(100000, Math.round(sanitized.solvedCount))
     );
   }
 
@@ -398,7 +533,7 @@ export async function updateCloudPuzzleProgress(
     const snap = await getDoc(ref);
     if (!snap.exists()) {
       await setDoc(ref, {
-        ...puzzle,
+        ...sanitized,
         ...patch,
       });
     } else {

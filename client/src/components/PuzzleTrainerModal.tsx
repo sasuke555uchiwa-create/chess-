@@ -7,24 +7,34 @@ import React, {
 } from "react";
 import { Chess } from "chess.js";
 import {
+  Bot,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Eye,
   Flame,
   Lightbulb,
+  Loader2,
   Puzzle,
   Trash2,
   X,
 } from "lucide-react";
-import type { MoveClassification, TacticalPuzzle } from "@shared/chess";
+import type {
+  CoachExplainResponse,
+  MoveClassification,
+  TacticalPuzzle,
+} from "@shared/chess";
 import {
   playChessSound,
   type BoardThemeKey,
   type PieceStyleKey,
   type SoundPackKey,
 } from "@/lib/preferences";
-import { computeNextPuzzleState, isPuzzleDue } from "@/lib/puzzleExtractor";
+import {
+  computeNextPuzzleState,
+  isPuzzleDue,
+  isValidPuzzleMove,
+} from "@/lib/puzzleExtractor";
 import { ChessBoard } from "./ChessBoard";
 
 type PuzzleFilter = "due" | "all" | "solved";
@@ -81,8 +91,15 @@ export function PuzzleTrainerModal({
   const [usedHelp, setUsedHelp] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [streak, setStreak] = useState(0);
+  const [coachExplain, setCoachExplain] = useState<CoachExplainResponse | null>(
+    null
+  );
+  const [coachLoading, setCoachLoading] = useState(false);
+  const [coachError, setCoachError] = useState<string | null>(null);
 
   const resetTimerRef = useRef<number | null>(null);
+  const coachAbortRef = useRef<AbortController | null>(null);
+  const coachCacheRef = useRef<Map<string, CoachExplainResponse>>(new Map());
 
   const clearResetTimer = useCallback(() => {
     if (resetTimerRef.current !== null) {
@@ -92,7 +109,10 @@ export function PuzzleTrainerModal({
   }, []);
 
   useEffect(() => {
-    return () => clearResetTimer();
+    return () => {
+      clearResetTimer();
+      coachAbortRef.current?.abort();
+    };
   }, [clearResetTimer]);
 
   const stats = useMemo(() => {
@@ -158,6 +178,9 @@ export function PuzzleTrainerModal({
   // Sync board position whenever active puzzle ID changes
   useEffect(() => {
     clearResetTimer();
+    coachAbortRef.current?.abort();
+    setCoachLoading(false);
+    setCoachError(null);
     if (!activePuzzle) {
       setBoardFen("");
       setLastMove(null);
@@ -167,6 +190,7 @@ export function PuzzleTrainerModal({
       setStatus("playing");
       setUsedHelp(false);
       setFeedbackMsg(null);
+      setCoachExplain(null);
       return;
     }
 
@@ -178,6 +202,7 @@ export function PuzzleTrainerModal({
     setStatus("playing");
     setUsedHelp(false);
     setFeedbackMsg(null);
+    setCoachExplain(coachCacheRef.current.get(activePuzzle.id) ?? null);
   }, [activePuzzle?.id, clearResetTimer]);
 
   const handleFilterChange = useCallback(
@@ -239,81 +264,78 @@ export function PuzzleTrainerModal({
       if (!activePuzzle) return false;
       if (status !== "playing") return false;
 
-      try {
-        const chess = new Chess(activePuzzle.fenBefore);
-        const move = chess.move({
-          from,
-          to,
-          promotion: promotion || "q",
-        });
-        if (!move) return false;
-
-        const playedUci = move.lan.toLowerCase();
-        const expectedUci = activePuzzle.bestMoveUci.toLowerCase();
-        const isCorrect = playedUci === expectedUci || chess.isCheckmate();
-
-        if (isCorrect) {
-          clearResetTimer();
-          setBoardFen(chess.fen());
-          setLastMove({ from: move.from, to: move.to });
-          setMoveClassification("best");
-          setHintSquare(null);
-          setBestMoveArrow(null);
-          setStatus("solved");
-
-          playChessSound(
-            chess.isCheckmate() ? "end" : "move",
-            soundEnabled,
-            soundPack
-          );
-          playChessSound("brilliant", soundEnabled, soundPack);
-
-          const { updated, intervalDays } = computeNextPuzzleState(
-            activePuzzle,
-            "solved",
-            { usedHelp }
-          );
-
-          if (!usedHelp) {
-            setStreak((prev) => prev + 1);
-            setFeedbackMsg(
-              `أحسنت! ${move.san} هي النقلة الأفضل · المراجعة القادمة بعد ${formatArabicDays(intervalDays)}.`
-            );
-          } else {
-            setFeedbackMsg(
-              `نقلة صحيحة (${move.san}) بعد المساعدة · سيبقى اللغز جاهزًا للتكرار.`
-            );
-          }
-
-          onUpdatePuzzle(updated);
-          return true;
-        }
-
-        // Wrong move: red X shake + error thud + snap back after 500ms
-        clearResetTimer();
-        setBoardFen(chess.fen());
-        setLastMove({ from: move.from, to: move.to });
-        setMoveClassification("miss");
-        setStatus("wrong");
-        setStreak(0);
-        setFeedbackMsg("ليست هذه النقلة، حاول مجدداً");
-        playChessSound("blunder", soundEnabled, soundPack);
-
-        const { updated } = computeNextPuzzleState(activePuzzle, "failed");
-        onUpdatePuzzle(updated);
-
-        resetTimerRef.current = window.setTimeout(() => {
-          resetTimerRef.current = null;
-          setBoardFen(activePuzzle.fenBefore);
-          setLastMove(null);
-          setMoveClassification(null);
-          setStatus("playing");
-        }, 500);
-
-        return true;
-      } catch {
+      const check = isValidPuzzleMove(
+        activePuzzle.fenBefore,
+        from,
+        to,
+        activePuzzle.bestMoveUci,
+        promotion || "q"
+      );
+      if (!check.legal || !check.san || !check.from || !check.to || !check.fenAfter) {
         return false;
       }
+
+      if (check.isCorrect) {
+        clearResetTimer();
+        setBoardFen(check.fenAfter);
+        setLastMove({ from: check.from, to: check.to });
+        setMoveClassification("best");
+        setHintSquare(null);
+        setBestMoveArrow(null);
+        setStatus("solved");
+
+        playChessSound(
+          check.isCheckmate ? "end" : "move",
+          soundEnabled,
+          soundPack
+        );
+        playChessSound("brilliant", soundEnabled, soundPack);
+
+        const { updated, intervalDays } = computeNextPuzzleState(
+          activePuzzle,
+          "solved",
+          { usedHelp }
+        );
+
+        if (!usedHelp) {
+          setStreak((prev) => prev + 1);
+          setFeedbackMsg(
+            check.isCheckmate
+              ? `أحسنت! ${check.san} تنفذ كش مات مباشرة · المراجعة القادمة بعد ${formatArabicDays(intervalDays)}.`
+              : `أحسنت! ${check.san} هي النقلة الأفضل · المراجعة القادمة بعد ${formatArabicDays(intervalDays)}.`
+          );
+        } else {
+          setFeedbackMsg(
+            `نقلة صحيحة (${check.san}) بعد المساعدة · سيبقى اللغز جاهزًا للتكرار.`
+          );
+        }
+
+        onUpdatePuzzle(updated);
+        return true;
+      }
+
+      // Wrong move: red X shake + error thud + snap back after 500ms
+      clearResetTimer();
+      setBoardFen(check.fenAfter);
+      setLastMove({ from: check.from, to: check.to });
+      setMoveClassification("miss");
+      setStatus("wrong");
+      setStreak(0);
+      setFeedbackMsg("ليست هذه النقلة، حاول مجدداً");
+      playChessSound("blunder", soundEnabled, soundPack);
+
+      const { updated } = computeNextPuzzleState(activePuzzle, "failed");
+      onUpdatePuzzle(updated);
+
+      resetTimerRef.current = window.setTimeout(() => {
+        resetTimerRef.current = null;
+        setBoardFen(activePuzzle.fenBefore);
+        setLastMove(null);
+        setMoveClassification(null);
+        setStatus("playing");
+      }, 500);
+
+      return true;
     },
     [
       activePuzzle,
@@ -387,6 +409,59 @@ export function PuzzleTrainerModal({
     onDeletePuzzle(deletedId);
   }, [activePuzzle, filteredPuzzles, clearResetTimer, onDeletePuzzle]);
 
+  const handleExplainMove = useCallback(async () => {
+    if (!activePuzzle) return;
+    const cached = coachCacheRef.current.get(activePuzzle.id);
+    if (cached) {
+      setCoachExplain(cached);
+      return;
+    }
+    if (coachLoading) return;
+
+    coachAbortRef.current?.abort();
+    const controller = new AbortController();
+    coachAbortRef.current = controller;
+
+    setCoachError(null);
+    setCoachLoading(true);
+    try {
+      const res = await fetch("/api/coach/explain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          fenBefore: activePuzzle.fenBefore,
+          moveSan: activePuzzle.bestMoveSan,
+          bestMoveUci: activePuzzle.bestMoveUci,
+          bestMoveSan: activePuzzle.bestMoveSan,
+          pvSan:
+            activePuzzle.pvLine && activePuzzle.pvLine.length > 0
+              ? activePuzzle.pvLine
+              : [activePuzzle.bestMoveSan],
+          classification: "best",
+          cpLoss: 0,
+        }),
+      });
+      const data = (await res.json()) as CoachExplainResponse & {
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || "تعذّر جلب شرح المدرب الذكي.");
+      }
+      coachCacheRef.current.set(activePuzzle.id, data);
+      if (!controller.signal.aborted) {
+        setCoachExplain(data);
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setCoachError(
+        err instanceof Error ? err.message : "تعذّر الاتصال بالمدرب الذكي."
+      );
+    } finally {
+      setCoachLoading(false);
+    }
+  }, [activePuzzle, coachLoading]);
+
   if (!open) return null;
 
   return (
@@ -396,14 +471,17 @@ export function PuzzleTrainerModal({
       aria-labelledby="puzzle-trainer-title"
       data-testid="puzzle-trainer-modal"
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl rounded-xl bg-[var(--surface-1)] border border-[var(--border-strong)] p-4 sm:p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-4xl rounded-xl bg-[var(--surface-1)] border border-[var(--border-strong)] shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden"
       >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
+        {/* Sticky Top Header */}
+        <div
+          data-testid="puzzle-trainer-header"
+          className="sticky top-0 z-20 bg-[var(--surface-1)]/95 backdrop-blur-xs flex items-center justify-between gap-2 pt-3 pb-2 px-4 sm:px-5 border-b border-[var(--border-subtle)] shrink-0"
+        >
           <div className="min-w-0">
             <h2
               id="puzzle-trainer-title"
@@ -422,11 +500,15 @@ export function PuzzleTrainerModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق بنك الألغاز"
-            className="p-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-muted)] hover:text-white shrink-0"
+            data-testid="puzzle-close-button"
+            className="w-9 h-9 flex items-center justify-center rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-secondary)] hover:text-white shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Scrollable Modal Body */}
+        <div className="p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 overflow-y-auto flex-1 min-h-0">
 
         {/* Queue Filter Tabs & Clean Inline Stats */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -551,6 +633,14 @@ export function PuzzleTrainerModal({
                   <span dir="ltr" className="font-mono text-[#81B64C]">
                     فرق {(activePuzzle.evalSwing / 100).toFixed(1)}
                   </span>
+                  {activePuzzle.verifiedDepth && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums text-[var(--accent-primary)]">
+                        عمق {activePuzzle.verifiedDepth}
+                      </span>
+                    </>
+                  )}
                   {activePuzzle.attempts > 0 && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -579,7 +669,7 @@ export function PuzzleTrainerModal({
                 <div
                   role="status"
                   data-testid="puzzle-feedback"
-                  className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold leading-relaxed ${
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold leading-relaxed space-y-1.5 ${
                     status === "solved"
                       ? "bg-[#22C55E]/15 border-[#22C55E]/50 text-[#DCFCE7]"
                       : status === "wrong" ||
@@ -588,7 +678,74 @@ export function PuzzleTrainerModal({
                         : "bg-[var(--surface-2)] border-[var(--accent-primary)]/45 text-[var(--text-primary)]"
                   }`}
                 >
-                  {feedbackMsg}
+                  <div>{feedbackMsg}</div>
+                  {(status === "solved" || status === "revealed") &&
+                    activePuzzle.pvLine &&
+                    activePuzzle.pvLine.length > 0 && (
+                      <div className="pt-1 border-t border-white/10 text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center gap-1.5">
+                        <span>التفريع الأفضل:</span>
+                        <span
+                          dir="ltr"
+                          className="font-mono font-bold text-[#A7E16C]"
+                        >
+                          {activePuzzle.pvLine.join(" ")}
+                        </span>
+                      </div>
+                    )}
+                </div>
+              )}
+
+              {/* AI Coach Explain Section (available after solving or revealing) */}
+              {(status === "solved" || status === "revealed") && (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleExplainMove()}
+                    disabled={coachLoading}
+                    data-testid="puzzle-explain-button"
+                    className="w-full py-2 px-3 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-50 border border-[var(--accent-primary)]/40 text-xs font-semibold text-[var(--accent-primary)] flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    {coachLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Bot className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {coachLoading ? "جارٍ الشرح..." : "لماذا هذه النقلة؟"}
+                    </span>
+                  </button>
+
+                  {coachExplain && (
+                    <div
+                      data-testid="puzzle-coach-explanation"
+                      className="rounded-xl bg-[var(--surface-2)]/80 border border-[var(--accent-primary)]/35 p-3 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--accent-primary)] font-semibold">
+                        <span className="flex items-center gap-1">
+                          <Bot className="w-3.5 h-3.5" />
+                          <span>شرح المدرب</span>
+                        </span>
+                        <span className="text-[10px] text-[var(--text-muted)] font-normal">
+                          {coachExplain.source === "gemini"
+                            ? "تكتيكي + ذكاء اصطناعي"
+                            : "تحليل تكتيكي"}
+                        </span>
+                      </div>
+                      <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                        {coachExplain.explanationAr}
+                      </p>
+                      {coachExplain.motifs.bestMoveMotifs.length > 0 && (
+                        <div className="text-[11px] text-[#A7E16C] pt-1 border-t border-[var(--border-subtle)]">
+                          الأفكار التكتيكية:{" "}
+                          {coachExplain.motifs.bestMoveMotifs.join(" · ")}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {coachError && (
+                    <p className="text-[11px] text-[#FECACA]">{coachError}</p>
+                  )}
                 </div>
               )}
 
@@ -655,6 +812,7 @@ export function PuzzleTrainerModal({
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

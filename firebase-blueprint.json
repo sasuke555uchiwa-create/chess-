@@ -88,6 +88,14 @@
           "format": "date-time",
           "maxLength": 64
         },
+        "isFavorite": {
+          "type": "boolean"
+        },
+        "analysisMode": {
+          "type": "string",
+          "enum": ["standard", "deep"],
+          "maxLength": 20
+        },
         "summary": {
           "type": "object"
         }
@@ -170,6 +178,13 @@
           "type": "string",
           "enum": ["w", "b"],
           "maxLength": 2
+        },
+        "pvLine": {
+          "type": "array",
+          "description": "Top 3-4 half-moves of best continuation line"
+        },
+        "verifiedDepth": {
+          "type": "number"
         }
       },
       "required": [

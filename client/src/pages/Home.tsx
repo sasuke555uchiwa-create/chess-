@@ -17,9 +17,11 @@ import {
   Play,
   Puzzle,
   RotateCcw,
+  Search,
   Settings,
   SmilePlus,
   Sparkles,
+  Star,
   Trash2,
   User as UserIcon,
   Volume2,
@@ -54,11 +56,15 @@ import {
   fetchCloudGames,
   fetchCloudPreferences,
   fetchCloudPuzzles,
+  filterAndSearchHistoryGames,
+  mergeLocalAndCloudGames,
   normalizeGameDocId,
   saveCloudGame,
   saveCloudPreferences,
   saveCloudPuzzles,
+  updateCloudGameFavorite,
   updateCloudPuzzleProgress,
+  type HistoryFilterTab,
 } from "@/lib/cloudSync";
 import { nanoid } from "nanoid";
 import { detectOpening } from "@/lib/openingBook";
@@ -79,6 +85,7 @@ import {
   savePreferences,
   saveReviewToHistory,
   SOUND_PACKS,
+  toggleReviewFavoriteInHistory,
   type BoardThemeKey,
   type PieceStyleKey,
   type SoundPackKey,
@@ -91,6 +98,7 @@ import {
   mergeExtractedPuzzles,
   saveLocalPuzzles,
   updateLocalPuzzle,
+  verifyCandidatePuzzlesAtDepth18,
 } from "@/lib/puzzleExtractor";
 import {
   BoardAnnotationPalette,
@@ -133,6 +141,8 @@ export default function Home() {
     loadLocalPuzzles()
   );
   const [cloudLoading, setCloudLoading] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilterTab>("all");
+  const [historySearch, setHistorySearch] = useState("");
 
   const [parsedGame, setParsedGame] = useState<ParsedGame>(() =>
     parsePgnGame(SAMPLE_TRAINING_PGN)
@@ -328,30 +338,31 @@ export default function Home() {
         if (gamesRes.status === "fulfilled") {
           const cloudGames = gamesRes.value;
           const localGames = loadSavedReviews();
-          const byKey = new Map<string, GameReviewResult>();
-          for (const g of cloudGames) {
-            byKey.set(normalizeGameDocId(g.pgn), g);
-          }
-          for (const g of localGames) {
-            const key = normalizeGameDocId(g.pgn);
-            if (!byKey.has(key)) {
-              byKey.set(key, g);
-            }
-          }
-          const mergedGames = Array.from(byKey.values()).sort((a, b) =>
-            (b.analyzedAt || "").localeCompare(a.analyzedAt || "")
+          const { mergedGames, unsyncedLocalGames } = mergeLocalAndCloudGames(
+            cloudGames,
+            localGames
           );
           setHistory(mergedGames);
+
+          // Automatically merge any unsynced local guest games into Cloud Firestore
+          for (const unsynced of unsyncedLocalGames.slice(0, 15)) {
+            void saveCloudGame(uid, unsynced).catch(() => {});
+          }
         }
 
         if (puzzlesRes.status === "fulfilled") {
           const cloudPuzzles = puzzlesRes.value;
           const localPuzzles = loadLocalPuzzles();
+          const cloudIds = new Set(cloudPuzzles.map((p) => p.id));
           const mergedPuzzles = mergeExtractedPuzzles(
             cloudPuzzles,
             localPuzzles
           );
           setPuzzles(mergedPuzzles);
+
+          if (localPuzzles.some((p) => !cloudIds.has(p.id))) {
+            void saveCloudPuzzles(uid, localPuzzles, cloudIds).catch(() => {});
+          }
         }
       })
       .finally(() => {
@@ -938,8 +949,12 @@ export default function Home() {
 
         if (controller.signal.aborted) return;
         const latestProfiles = playerProfilesRef.current;
+        const matchedExisting = loadSavedReviews().find(
+          (g) => normalizeGameDocId(g.pgn) === normalizeGameDocId(result.pgn)
+        );
         const enrichedResult: GameReviewResult = {
           ...result,
+          isFavorite: Boolean(matchedExisting?.isFavorite),
           white: {
             ...result.white,
             avatarUrl: latestProfiles.w.avatarUrl ?? null,
@@ -955,16 +970,43 @@ export default function Home() {
         setHistory(saveReviewToHistory(enrichedResult));
         void saveCachedAnalysis(enrichedResult, activeDepth, activeMode);
 
-        const extracted = extractTacticalPuzzles(enrichedResult, 5);
+        // Verify candidate tactical puzzles at Depth 18 (MultiPV 2) before saving
+        const candidates = extractTacticalPuzzles(enrichedResult, 5);
+        let verifiedPuzzles: TacticalPuzzle[] = [];
+        if (candidates.length > 0) {
+          setAnalysisProgress({
+            done: 0,
+            total: candidates.length,
+            phaseLabelAr: "التحقق من دقة الألغاز (عمق 18)",
+          });
+          verifiedPuzzles = await verifyCandidatePuzzlesAtDepth18(
+            candidates,
+            enrichedResult.moves,
+            sharedEngine,
+            {
+              signal: controller.signal,
+              onProgress: (done, total) =>
+                setAnalysisProgress({
+                  done,
+                  total,
+                  phaseLabelAr: "التحقق من دقة الألغاز (عمق 18)",
+                }),
+            }
+          );
+        }
+        if (controller.signal.aborted) return;
+
         const currentUser = userRef.current;
-        if (extracted.length > 0) {
+        if (verifiedPuzzles.length > 0) {
           const existingIds = new Set(puzzlesRef.current.map((p) => p.id));
-          const { puzzles: localMerged } = saveLocalPuzzles(extracted);
-          setPuzzles((prev) => mergeExtractedPuzzles(prev, extracted));
+          const { puzzles: localMerged } = saveLocalPuzzles(verifiedPuzzles);
+          setPuzzles((prev) => mergeExtractedPuzzles(prev, verifiedPuzzles));
           if (currentUser) {
-            void saveCloudPuzzles(currentUser.uid, extracted, existingIds).catch(
-              () => {}
-            );
+            void saveCloudPuzzles(
+              currentUser.uid,
+              verifiedPuzzles,
+              existingIds
+            ).catch(() => {});
           } else {
             setPuzzles(localMerged);
           }
@@ -974,18 +1016,18 @@ export default function Home() {
         }
 
         toast.success(
-          extracted.length === 1
+          verifiedPuzzles.length === 1
             ? currentUser
-              ? "اكتمل تحليل المباراة واستُخرج لغز تكتيكي واحد لحسابك."
-              : "اكتمل تحليل المباراة واستُخرج لغز تكتيكي واحد في بنك الألغاز."
-            : extracted.length === 2
+              ? "اكتمل تحليل المباراة واستُخرج لغز تكتيكي واحد موثّق (عمق 18) لحسابك."
+              : "اكتمل تحليل المباراة واستُخرج لغز تكتيكي واحد موثّق (عمق 18) في بنك الألغاز."
+            : verifiedPuzzles.length === 2
               ? currentUser
-                ? "اكتمل تحليل المباراة واستُخرج لغزان تكتيكيان لحسابك."
-                : "اكتمل تحليل المباراة واستُخرج لغزان تكتيكيان في بنك الألغاز."
-              : extracted.length > 2
+                ? "اكتمل تحليل المباراة واستُخرج لغزان تكتيكيان موثّقان (عمق 18) لحسابك."
+                : "اكتمل تحليل المباراة واستُخرج لغزان تكتيكيان موثّقان (عمق 18) في بنك الألغاز."
+              : verifiedPuzzles.length > 2
                 ? currentUser
-                  ? `اكتمل تحليل المباراة واستُخرج ${extracted.length} ألغاز تكتيكية لحسابك.`
-                  : `اكتمل تحليل المباراة واستُخرج ${extracted.length} ألغاز تكتيكية في بنك الألغاز.`
+                  ? `اكتمل تحليل المباراة واستُخرج ${verifiedPuzzles.length} ألغاز تكتيكية موثّقة (عمق 18) لحسابك.`
+                  : `اكتمل تحليل المباراة واستُخرج ${verifiedPuzzles.length} ألغاز تكتيكية موثّقة (عمق 18) في بنك الألغاز.`
                 : "اكتمل تحليل المباراة بنجاح."
         );
       } catch (err) {
@@ -1042,6 +1084,59 @@ export default function Home() {
       void deleteCloudPuzzle(uid, puzzleId).catch(() => {});
     }
   }, []);
+
+  const handleToggleGameFavorite = useCallback((target: GameReviewResult) => {
+    const nextFav = !target.isFavorite;
+    const targetDocId = normalizeGameDocId(target.pgn);
+
+    toggleReviewFavoriteInHistory(target, nextFav);
+    setHistory((prev) => {
+      const exists = prev.some(
+        (g) => normalizeGameDocId(g.pgn) === targetDocId || g.id === target.id
+      );
+      if (!exists) {
+        return [{ ...target, isFavorite: nextFav }, ...prev];
+      }
+      return prev.map((g) =>
+        normalizeGameDocId(g.pgn) === targetDocId || g.id === target.id
+          ? { ...g, isFavorite: nextFav }
+          : g
+      );
+    });
+    setReview((prev) => {
+      if (!prev) return prev;
+      if (
+        normalizeGameDocId(prev.pgn) === targetDocId ||
+        prev.id === target.id
+      ) {
+        return { ...prev, isFavorite: nextFav };
+      }
+      return prev;
+    });
+
+    const uid = userRef.current?.uid;
+    if (uid) {
+      void updateCloudGameFavorite(uid, target, nextFav).catch(() => {});
+    }
+    toast.success(
+      nextFav ? "تمت إضافة المباراة إلى المفضلة." : "تمت إزالة المباراة من المفضلة."
+    );
+  }, []);
+
+  const filteredHistory = useMemo(
+    () => filterAndSearchHistoryGames(history, historyFilter, historySearch),
+    [history, historyFilter, historySearch]
+  );
+
+  const historyCounts = useMemo(() => {
+    let favorites = 0;
+    let deep = 0;
+    for (const g of history) {
+      if (g.isFavorite) favorites++;
+      if (g.analysisMode === "deep" || g.depth >= 16) deep++;
+    }
+    return { all: history.length, favorites, deep };
+  }, [history]);
 
   const handleCancelAnalysis = useCallback(() => {
     abortRef.current?.abort();
@@ -2576,6 +2671,10 @@ export default function Home() {
           onSelectVariationStep={handleSelectVariationStep}
           onDeleteVariation={handleDeleteVariation}
           onUpgradeToDeepAnalysis={handleUpgradeToDeepAnalysis}
+          isFavorite={Boolean(review?.isFavorite)}
+          onToggleFavorite={
+            review ? () => handleToggleGameFavorite(review) : undefined
+          }
         />
       </div>
 
@@ -2636,7 +2735,7 @@ export default function Home() {
             )}
 
             {activeModal === "history" && (
-              <div className="space-y-2.5">
+              <div className="space-y-3" data-testid="history-modal-body">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs text-[var(--text-muted)]">
                     {user
@@ -2671,82 +2770,223 @@ export default function Home() {
                     )}
                   </div>
                 </div>
+
+                {/* History Filter Tabs & Search Input */}
+                <div className="space-y-2">
+                  <div
+                    role="tablist"
+                    aria-label="تصفية سجل المباريات"
+                    className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[var(--background)] border border-[var(--border-subtle)]"
+                  >
+                    {(
+                      [
+                        { key: "all", label: `الكل (${historyCounts.all})` },
+                        {
+                          key: "favorites",
+                          label: `المفضلة ★ (${historyCounts.favorites})`,
+                        },
+                        {
+                          key: "deep",
+                          label: `تحليل عميق (${historyCounts.deep})`,
+                        },
+                      ] as const
+                    ).map((tab) => {
+                      const active = historyFilter === tab.key;
+                      return (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          data-testid={`history-filter-${tab.key}`}
+                          onClick={() => setHistoryFilter(tab.key)}
+                          className={`px-2 py-1.5 rounded-md text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                            active
+                              ? "bg-[var(--accent-primary)] text-white font-bold shadow-xs"
+                              : "text-[var(--text-muted)] hover:text-white"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={historySearch}
+                      onChange={(e) => setHistorySearch(e.target.value)}
+                      placeholder="ابحث باسم اللاعب أو الافتتاح..."
+                      aria-label="ابحث باسم اللاعب أو الافتتاح"
+                      data-testid="history-search-input"
+                      className="w-full rounded-lg bg-[var(--surface-2)]/75 border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none pr-9 pl-8 py-2 text-xs text-white placeholder:text-[var(--text-muted)]"
+                    />
+                    {historySearch && (
+                      <button
+                        type="button"
+                        onClick={() => setHistorySearch("")}
+                        aria-label="مسح البحث"
+                        className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-white"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 {history.length === 0 ? (
                   <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-muted)]">
                     لا توجد مراجعات محفوظة بعد. حلّل مباراة لإضافتها تلقائيًا.
                   </div>
-                ) : (
-                  <div className="space-y-2 max-h-[380px] overflow-y-auto">
-                    {history.map((item) => (
-                      <div
-                        key={item.id}
-                        className="rounded-lg bg-[var(--surface-2)]/75 border border-[var(--border-subtle)] p-2.5 flex items-center justify-between gap-2"
+                ) : filteredHistory.length === 0 ? (
+                  <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-muted)] space-y-2">
+                    <p>لا توجد مباريات مطابقة للبحث أو التصفية الحالية.</p>
+                    {(historyFilter !== "all" || historySearch) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHistoryFilter("all");
+                          setHistorySearch("");
+                        }}
+                        className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline"
                       >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            try {
-                              const loadedGame = parsePgnGame(item.pgn);
-                              setGameSourceHint("pgn");
-                              setPlayerProfiles({
-                                w: {
-                                  avatarUrl: item.white.avatarUrl ?? null,
-                                  title: item.white.title ?? null,
-                                },
-                                b: {
-                                  avatarUrl: item.black.avatarUrl ?? null,
-                                  title: item.black.title ?? null,
-                                },
-                              });
-                              abortAllBranchEvaluations();
-                              setParsedGame(loadedGame);
-                              setReview(item);
-                              setPgnInput(item.pgn);
-                              setCurrentPly(0);
-                              setFollowUpStack([]);
-                              setVariations([]);
-                              setActiveVariationId(null);
-                              setActiveVariationStepIdx(-1);
-                              setRetryState(null);
-                              setActiveModal(null);
-                            } catch (err) {
-                              toast.error(
-                                err instanceof Error
-                                  ? err.message
-                                  : "تعذّر فتح هذه المباراة من السجل."
-                              );
-                            }
-                          }}
-                          className="text-right flex-1 min-w-0"
+                        عرض جميع المباريات
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[360px] overflow-y-auto">
+                    {filteredHistory.map((item) => {
+                      const isDeep =
+                        item.analysisMode === "deep" || item.depth >= 16;
+                      return (
+                        <div
+                          key={item.id}
+                          data-testid="history-game-card"
+                          className="rounded-lg bg-[var(--surface-2)]/75 border border-[var(--border-subtle)] p-2.5 flex items-center justify-between gap-2"
                         >
-                          <div className="text-xs font-semibold text-white truncate">
-                            {item.white.name} × {item.black.name}
-                          </div>
-                          <div className="text-[11px] font-mono tabular-nums text-[var(--accent-primary)] mt-0.5">
-                            {item.white.accuracy}% — {item.black.accuracy}% ·{" "}
-                            {item.result}
-                          </div>
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              try {
+                                const loadedGame = parsePgnGame(item.pgn);
+                                setGameSourceHint("pgn");
+                                setPlayerProfiles({
+                                  w: {
+                                    avatarUrl: item.white.avatarUrl ?? null,
+                                    title: item.white.title ?? null,
+                                  },
+                                  b: {
+                                    avatarUrl: item.black.avatarUrl ?? null,
+                                    title: item.black.title ?? null,
+                                  },
+                                });
+                                abortAllBranchEvaluations();
+                                setParsedGame(loadedGame);
+                                setReview(item);
+                                setPgnInput(item.pgn);
+                                setCurrentPly(0);
+                                setFollowUpStack([]);
+                                setVariations([]);
+                                setActiveVariationId(null);
+                                setActiveVariationStepIdx(-1);
+                                setRetryState(null);
+                                setActiveModal(null);
+                              } catch (err) {
+                                toast.error(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "تعذّر فتح هذه المباراة من السجل."
+                                );
+                              }
+                            }}
+                            className="text-right flex-1 min-w-0"
+                          >
+                            <div className="text-xs font-semibold text-white truncate">
+                              {item.white.name} × {item.black.name}
+                            </div>
+                            <div className="text-[11px] font-mono tabular-nums text-[var(--accent-primary)] mt-0.5 flex flex-wrap items-center gap-1.5">
+                              <span>
+                                {item.white.accuracy}% — {item.black.accuracy}% ·{" "}
+                                {item.result}
+                              </span>
+                              <span
+                                aria-hidden="true"
+                                className="text-[var(--text-muted)]"
+                              >
+                                ·
+                              </span>
+                              <span
+                                className={
+                                  isDeep
+                                    ? "text-[#A7E16C]"
+                                    : "text-[var(--text-muted)]"
+                                }
+                              >
+                                {isDeep
+                                  ? `تحليل عميق (${item.depth})`
+                                  : `عمق ${item.depth}`}
+                              </span>
+                            </div>
+                            {item.opening?.nameAr && (
+                              <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                                {item.opening.nameAr}
+                              </div>
+                            )}
+                          </button>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHistory(deleteReviewFromHistory(item.id));
-                            if (user) {
-                              void deleteCloudGame(user.uid, {
-                                id: item.id,
-                                pgn: item.pgn,
-                              }).catch(() => {});
-                            }
-                          }}
-                          title="حذف من السجل"
-                          aria-label={`حذف ${item.white.name} × ${item.black.name}`}
-                          className="p-1.5 rounded hover:bg-[#EF4444]/20 text-[var(--text-muted)] hover:text-[#EF4444]"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleGameFavorite(item)}
+                              aria-pressed={Boolean(item.isFavorite)}
+                              aria-label={
+                                item.isFavorite
+                                  ? `إزالة ${item.white.name} × ${item.black.name} من المفضلة`
+                                  : `إضافة ${item.white.name} × ${item.black.name} إلى المفضلة`
+                              }
+                              title={
+                                item.isFavorite
+                                  ? "إزالة من المفضلة"
+                                  : "إضافة إلى المفضلة"
+                              }
+                              data-testid="history-favorite-button"
+                              className={`p-1.5 rounded transition-colors ${
+                                item.isFavorite
+                                  ? "text-[#F7C631] bg-[#F7C631]/15"
+                                  : "text-[var(--text-muted)] hover:text-[#F7C631] hover:bg-white/[0.06]"
+                              }`}
+                            >
+                              <Star
+                                className={`w-3.5 h-3.5 ${
+                                  item.isFavorite ? "fill-[#F7C631]" : ""
+                                }`}
+                              />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHistory(deleteReviewFromHistory(item.id));
+                                if (user) {
+                                  void deleteCloudGame(user.uid, {
+                                    id: item.id,
+                                    pgn: item.pgn,
+                                  }).catch(() => {});
+                                }
+                              }}
+                              title="حذف من السجل"
+                              aria-label={`حذف ${item.white.name} × ${item.black.name}`}
+                              className="p-1.5 rounded hover:bg-[#EF4444]/20 text-[var(--text-muted)] hover:text-[#EF4444]"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

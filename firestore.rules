@@ -116,6 +116,8 @@ service cloud.firestore {
           'result',
           'depth',
           'analyzedAt',
+          'isFavorite',
+          'analysisMode',
           'summary'
         ])
         && data.id is string
@@ -143,6 +145,18 @@ service cloud.firestore {
         && data.depth <= 30
         && data.analyzedAt is string
         && data.analyzedAt.size() <= 64
+        && (
+          !('isFavorite' in data)
+          || data.isFavorite is bool
+        )
+        && (
+          !('analysisMode' in data)
+          || (
+            data.analysisMode is string
+            && data.analysisMode.size() <= 20
+            && data.analysisMode in ['standard', 'deep']
+          )
+        )
         && data.summary is map
         && data.summary.keys().hasOnly([
           'initialFen',
@@ -194,7 +208,9 @@ service cloud.firestore {
           'solvedCount',
           'nextReviewAt',
           'ply',
-          'color'
+          'color',
+          'pvLine',
+          'verifiedDepth'
         ])
         && data.id is string
         && data.id == puzzleId
@@ -240,7 +256,26 @@ service cloud.firestore {
         && data.ply <= 1000
         && data.color is string
         && data.color.size() <= 2
-        && data.color in ['w', 'b'];
+        && data.color in ['w', 'b']
+        && (
+          !('pvLine' in data)
+          || (
+            data.pvLine is list
+            && data.pvLine.size() <= 4
+            && (
+              data.pvLine.size() == 0
+              || (data.pvLine[0] is string && data.pvLine[0].size() <= 24)
+            )
+          )
+        )
+        && (
+          !('verifiedDepth' in data)
+          || (
+            data.verifiedDepth is number
+            && data.verifiedDepth >= 1
+            && data.verifiedDepth <= 30
+          )
+        );
     }
 
     match /users/{userId}/preferences/{prefId} {
@@ -264,7 +299,24 @@ service cloud.firestore {
         && isValidId(gameId)
         && isOwner(userId)
         && isValidSavedGame(incoming(), gameId)
-        && incoming().id == existing().id;
+        && incoming().id == existing().id
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite'])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'pgn',
+            'whiteName',
+            'blackName',
+            'whiteAcc',
+            'blackAcc',
+            'openingName',
+            'result',
+            'depth',
+            'analyzedAt',
+            'summary',
+            'isFavorite',
+            'analysisMode'
+          ])
+        );
       allow delete: if isValidId(userId) && isValidId(gameId) && isOwner(userId);
     }
 

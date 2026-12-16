@@ -1,15 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { AnalyzedMove, GameReviewResult } from "@shared/chess";
 import {
+  filterAndSearchHistoryGames,
   hydrateCloudGameToReview,
+  mergeLocalAndCloudGames,
   normalizeGameDocId,
   serializeGameReviewForCloud,
 } from "./cloudSync";
 import {
   computeNextPuzzleState,
+  evaluateVerifiedPuzzleCandidate,
   extractTacticalPuzzles,
   isPuzzleDue,
+  isValidPuzzleMove,
   mergeExtractedPuzzles,
+  verifyCandidatePuzzlesAtDepth18,
 } from "./puzzleExtractor";
 
 function makeMove(overrides: Partial<AnalyzedMove>): AnalyzedMove {
@@ -261,5 +266,232 @@ describe("cloudSync serialization and puzzleExtractor", () => {
     });
     expect(withHelp.intervalDays).toBe(0);
     expect(isPuzzleDue(withHelp.updated, baseTime.getTime())).toBe(true);
+  });
+
+  it("validates exact bestMoveUci, alternative immediate checkmates, wrong moves, and illegal moves", () => {
+    // Black king on h8 trapped by pawn g7/h7? Actually White Queen on f7, Rook on a8? Better:
+    // White has Qe6 and Rd1, Black King on h8, pawns on g7, f7? Let's use a simple classic two-mate position:
+    // 6k1/5ppp/8/8/8/8/5Q2/R5K1 w - - 0 1 -> Wait: Ra8# and Qd8# are both mate if Rook covers? Wait: Qd8# isn't mate if Black has f7/g7/h7, Qa8# and Ra8# wait Queen is on f2 -> Qa7 doesn't reach.
+    // Let's use: 6k1/5ppp/8/8/8/8/1Q6/R5K1 w - - 0 1 -> Ra8#, Qb8# (if a8/b8 open and g7/h7/f7 block).
+    const fenTwoMates = "6k1/5ppp/8/8/8/8/1Q6/R5K1 w - - 0 1";
+    // Expected best move is Ra8#, alternative checkmate is Qb8#
+    const exactMatch = isValidPuzzleMove(fenTwoMates, "a1", "a8", "a1a8");
+    expect(exactMatch.legal).toBe(true);
+    expect(exactMatch.isCorrect).toBe(true);
+    expect(exactMatch.isCheckmate).toBe(true);
+
+    const altMate = isValidPuzzleMove(fenTwoMates, "b2", "b8", "a1a8");
+    expect(altMate.legal).toBe(true);
+    expect(altMate.isCorrect).toBe(true);
+    expect(altMate.isCheckmate).toBe(true);
+    expect(altMate.san).toBe("Qb8#");
+
+    const wrongMove = isValidPuzzleMove(fenTwoMates, "b2", "b3", "a1a8");
+    expect(wrongMove.legal).toBe(true);
+    expect(wrongMove.isCorrect).toBe(false);
+    expect(wrongMove.isCheckmate).toBe(false);
+
+    const illegalMove = isValidPuzzleMove(fenTwoMates, "a1", "h8", "a1a8");
+    expect(illegalMove.legal).toBe(false);
+    expect(illegalMove.isCorrect).toBe(false);
+  });
+
+  it("verifies candidate puzzles at depth 18, updates pvLine/verifiedDepth, and discards false positives", async () => {
+    const move1 = makeMove({
+      ply: 9,
+      color: "w",
+      san: "h3",
+      uci: "h2h3",
+      fenBefore: "rnbqkbnr/pppp1ppp/8/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 3",
+      fenAfter: "rnbqkbnr/pppp1ppp/8/4p3/2B1P3/5N1P/PPPP1PP1/RNBQK2R b KQkq - 0 3",
+      classification: "blunder",
+      evalBefore: { cp: 40, mate: null },
+      evalAfter: { cp: -310, mate: null },
+      bestMoveUci: "e1g1",
+      bestMoveSan: "O-O",
+    });
+
+    const moveFalsePositive = makeMove({
+      ply: 11,
+      color: "w",
+      san: "a3",
+      uci: "a2a3",
+      fenBefore: "rnbqkb1r/pppp1ppp/5n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+      fenAfter: "rnbqkb1r/pppp1ppp/5n2/4p3/2B1P3/P4N2/1PPP1PPP/RNBQK2R b KQkq - 0 4",
+      classification: "blunder",
+      evalBefore: { cp: 30, mate: null },
+      evalAfter: { cp: -220, mate: null },
+      bestMoveUci: "d2d3",
+      bestMoveSan: "d3",
+    });
+
+    const review = makeReview([move1, moveFalsePositive]);
+    const candidates = extractTacticalPuzzles(review, 5);
+    expect(candidates).toHaveLength(2);
+
+    const calls: Array<{ fen: string; depth: number; multiPv: number }> = [];
+    const mockEngine = {
+      async evaluatePosition(
+        fen: string,
+        depth = 12,
+        multiPv = 1
+      ) {
+        calls.push({ fen, depth, multiPv });
+        if (fen === move1.fenBefore) {
+          // Depth 18 reveals an even better move c2c3 with sharp winDrop vs h2h3
+          return {
+            evalScore: { cp: 420, mate: null },
+            bestMoveUci: "f3g5",
+            bestMoveSan: "Ng5",
+            pvUci: ["f3g5", "d7d5", "e4d5", "c6a5", "c4b5"],
+            pvSan: ["Ng5", "d5", "exd5", "Na5", "Bb5+"],
+            lines: [
+              {
+                multipv: 1,
+                evalScore: { cp: 420, mate: null },
+                pvUci: ["f3g5", "d7d5", "e4d5", "c6a5", "c4b5"],
+                pvSan: ["Ng5", "d5", "exd5", "Na5", "Bb5+"],
+              },
+              {
+                multipv: 2,
+                evalScore: { cp: -120, mate: null },
+                pvUci: ["h2h3", "f8c5"],
+                pvSan: ["h3", "Bc5"],
+              },
+            ],
+            depth: 18,
+          };
+        }
+        if (fen === moveFalsePositive.fenBefore) {
+          // Depth 18 shows played move a2a3 has almost identical eval -> false positive
+          return {
+            evalScore: { cp: 35, mate: null },
+            bestMoveUci: "d2d3",
+            bestMoveSan: "d3",
+            pvUci: ["d2d3"],
+            pvSan: ["d3"],
+            lines: [
+              {
+                multipv: 1,
+                evalScore: { cp: 35, mate: null },
+                pvUci: ["d2d3"],
+                pvSan: ["d3"],
+              },
+            ],
+            depth: 18,
+          };
+        }
+        // fenAfter for moveFalsePositive: tiny drop (< 10% win prob)
+        return {
+          evalScore: { cp: 20, mate: null },
+          bestMoveUci: "f8c5",
+          bestMoveSan: "Bc5",
+          pvUci: ["f8c5"],
+          pvSan: ["Bc5"],
+          lines: [
+            {
+              multipv: 1,
+              evalScore: { cp: 20, mate: null },
+              pvUci: ["f8c5"],
+              pvSan: ["Bc5"],
+            },
+          ],
+          depth: 18,
+        };
+      },
+    };
+
+    const verified = await verifyCandidatePuzzlesAtDepth18(
+      candidates,
+      [move1, moveFalsePositive],
+      mockEngine
+    );
+
+    expect(calls.every((c) => c.depth === 18)).toBe(true);
+    // move1 verified using 2nd MultiPV line without extra fenAfter call; moveFalsePositive evaluated at fenAfter & discarded
+    expect(calls).toHaveLength(3);
+    expect(verified).toHaveLength(1);
+    expect(verified[0].bestMoveUci).toBe("f3g5");
+    expect(verified[0].bestMoveSan).toBe("Ng5");
+    expect(verified[0].verifiedDepth).toBe(18);
+    expect(verified[0].pvLine).toEqual(["Ng5", "d5", "exd5", "Na5"]);
+
+    // Also verify direct helper discards if depth 18 recommends the played move
+    const sameMoveDiscarded = evaluateVerifiedPuzzleCandidate({
+      puzzle: candidates[0],
+      playedUci: "f3g5",
+      beforeResDepth18: {
+        evalScore: { cp: 100, mate: null },
+        bestMoveUci: "f3g5",
+        bestMoveSan: "Ng5",
+        pvUci: ["f3g5"],
+        pvSan: ["Ng5"],
+        lines: [],
+        depth: 18,
+      },
+    });
+    expect(sameMoveDiscarded).toBeNull();
+  });
+
+  it("round-trips isFavorite and analysisMode, merges local & cloud games, and filters/searches history", () => {
+    const cloudGame = {
+      ...makeReview([]),
+      pgn: "1. d4 d5 2. c4 e6 *",
+      depth: 18,
+      analysisMode: "deep" as const,
+      isFavorite: true,
+      opening: { eco: "D30", nameAr: "غامبيت الوزير المرفوض" },
+      white: { ...makeReview([]).white, name: "Kasparov" },
+      black: { ...makeReview([]).black, name: "Karpov" },
+      analyzedAt: "2026-12-15T09:00:00.000Z",
+    };
+
+    const serialized = serializeGameReviewForCloud(cloudGame);
+    expect(serialized.isFavorite).toBe(true);
+    expect(serialized.analysisMode).toBe("deep");
+    const hydrated = hydrateCloudGameToReview(JSON.parse(JSON.stringify(serialized)));
+    expect(hydrated.isFavorite).toBe(true);
+    expect(hydrated.analysisMode).toBe("deep");
+
+    const localDuplicate = {
+      ...cloudGame,
+      pgn: '[Event "Casual"]\n1. d4 d5 2. c4 e6 *',
+      isFavorite: false, // cloud version should win on merge
+    };
+    const localUnsynced = {
+      ...makeReview([]),
+      pgn: "1. c4 e5 2. Nc3 Nf6 *",
+      depth: 11,
+      analysisMode: "standard" as const,
+      isFavorite: false,
+      opening: { eco: "A22", nameAr: "الافتتاح الإنجليزي" },
+      white: { ...makeReview([]).white, name: "Carlsen" },
+      black: { ...makeReview([]).black, name: "Nepo" },
+      analyzedAt: "2026-12-15T11:30:00.000Z",
+    };
+
+    const { mergedGames, unsyncedLocalGames } = mergeLocalAndCloudGames(
+      [hydrated],
+      [localDuplicate, localUnsynced]
+    );
+    expect(mergedGames).toHaveLength(2);
+    expect(unsyncedLocalGames).toHaveLength(1);
+    expect(unsyncedLocalGames[0].white.name).toBe("Carlsen");
+    // Sorted newest first
+    expect(mergedGames[0].white.name).toBe("Carlsen");
+    expect(mergedGames[1].isFavorite).toBe(true);
+
+    // Filter tabs & search query
+    expect(filterAndSearchHistoryGames(mergedGames, "all", "")).toHaveLength(2);
+    expect(filterAndSearchHistoryGames(mergedGames, "favorites", "")).toHaveLength(1);
+    expect(filterAndSearchHistoryGames(mergedGames, "favorites", "")[0].white.name).toBe(
+      "Kasparov"
+    );
+    expect(filterAndSearchHistoryGames(mergedGames, "deep", "")).toHaveLength(1);
+    expect(
+      filterAndSearchHistoryGames(mergedGames, "all", "غامبيت الوزير")
+    ).toHaveLength(1);
+    expect(filterAndSearchHistoryGames(mergedGames, "all", "carlsen")).toHaveLength(1);
+    expect(filterAndSearchHistoryGames(mergedGames, "favorites", "carlsen")).toHaveLength(0);
   });
 });

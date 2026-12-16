@@ -232,6 +232,7 @@ export interface GameReviewResult {
   coachVerdictAr?: string;
   depth: number;
   analysisMode?: AnalysisMode;
+  isFavorite?: boolean;
   analyzedAt: string;
 }
 
@@ -350,6 +351,8 @@ export interface TacticalPuzzle {
   nextReviewAt: string;
   ply: number;
   color: "w" | "b";
+  pvLine?: string[];
+  verifiedDepth?: number;
 }
 
 export interface SyncedPreferencesPayload {

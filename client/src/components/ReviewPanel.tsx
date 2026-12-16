@@ -13,6 +13,7 @@ import {
   Share2,
   ShieldAlert,
   Sparkles,
+  Star,
   Undo2,
 } from "lucide-react";
 import type {
@@ -77,6 +78,8 @@ interface ReviewPanelProps {
   onSelectVariationStep?: (variationId: string, stepIdx: number) => void;
   onDeleteVariation?: (variationId: string) => void;
   onUpgradeToDeepAnalysis?: () => void;
+  isFavorite?: boolean;
+  onToggleFavorite?: () => void;
 }
 
 export const ReviewPanel = memo(function ReviewPanel({
@@ -119,6 +122,8 @@ export const ReviewPanel = memo(function ReviewPanel({
   onSelectVariationStep,
   onDeleteVariation,
   onUpgradeToDeepAnalysis,
+  isFavorite = false,
+  onToggleFavorite,
 }: ReviewPanelProps) {
   const [moveFilter, setMoveFilter] = useState<MoveFilter>("all");
   const [badgeFilter, setBadgeFilter] = useState<MoveClassification | null>(
@@ -270,6 +275,30 @@ export const ReviewPanel = memo(function ReviewPanel({
           >
             <Download className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
             <span>PGN</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleFavorite}
+            disabled={!review || !onToggleFavorite}
+            aria-pressed={Boolean(isFavorite)}
+            aria-label={isFavorite ? "إزالة من المفضلة" : "إضافة إلى المفضلة"}
+            title={isFavorite ? "إزالة من المفضلة" : "إضافة إلى المفضلة"}
+            data-testid="review-header-favorite-button"
+            className={`px-2 py-1.5 rounded-md text-xs border flex items-center gap-1 whitespace-nowrap shrink-0 disabled:opacity-40 disabled:cursor-not-allowed transition-colors ${
+              isFavorite
+                ? "bg-[#F7C631]/15 border-[#F7C631]/55 text-[#F7C631] font-semibold"
+                : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-secondary)] border-[var(--border-subtle)]"
+            }`}
+          >
+            <Star
+              className={`w-3.5 h-3.5 ${
+                isFavorite
+                  ? "fill-[#F7C631] text-[#F7C631]"
+                  : "text-[var(--accent-primary)]"
+              }`}
+            />
+            <span className="hidden sm:inline">مفضلة</span>
           </button>
 
           <button
