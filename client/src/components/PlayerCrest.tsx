@@ -1,4 +1,5 @@
 import React, { memo, useEffect, useState } from "react";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 interface PlayerCrestProps {
   side: "w" | "b";
@@ -33,6 +34,7 @@ export const PlayerCrest = memo(function PlayerCrest({
   avatarUrl,
   altName,
 }: PlayerCrestProps) {
+  const { t } = useLanguage();
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [crestFailed, setCrestFailed] = useState(false);
 
@@ -67,10 +69,7 @@ export const PlayerCrest = memo(function PlayerCrest({
   return (
     <img
       src={hasValidAvatar ? avatarUrl : defaultCrestSrc}
-      alt={
-        altName ||
-        (side === "w" ? "شعار اللاعب الأبيض" : "شعار اللاعب الأسود")
-      }
+      alt={altName || (side === "w" ? t("board.whitePlayer") : t("board.blackPlayer"))}
       referrerPolicy="no-referrer"
       onError={() => {
         if (hasValidAvatar) {

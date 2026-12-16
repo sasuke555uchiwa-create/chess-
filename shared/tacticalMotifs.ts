@@ -1,5 +1,5 @@
 import { Chess, type Color, type PieceSymbol, type Square } from "chess.js";
-import type { TacticalMotifSummary } from "./chess";
+import type { AppLanguage, TacticalMotifSummary } from "./chess";
 
 const PIECE_VALUES: Record<PieceSymbol, number> = {
   p: 1,
@@ -10,20 +10,46 @@ const PIECE_VALUES: Record<PieceSymbol, number> = {
   k: 0,
 };
 
-const PIECE_AR_SINGULAR: Record<PieceSymbol, string> = {
-  p: "بيدق",
-  n: "حصان",
-  b: "فيل",
-  r: "قلعة",
-  q: "وزير",
-  k: "ملك",
+const PIECE_LOCALIZED_SINGULAR: Record<
+  AppLanguage,
+  Record<PieceSymbol, string>
+> = {
+  en: {
+    p: "pawn",
+    n: "knight",
+    b: "bishop",
+    r: "rook",
+    q: "queen",
+    k: "king",
+  },
+  fr: {
+    p: "pion",
+    n: "cavalier",
+    b: "fou",
+    r: "tour",
+    q: "dame",
+    k: "roi",
+  },
+  ar: {
+    p: "بيدق",
+    n: "حصان",
+    b: "فيل",
+    r: "قلعة",
+    q: "وزير",
+    k: "ملك",
+  },
 };
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"];
 
-function findHangingPieces(board: Chess, targetColor: Color): string[] {
+function findHangingPieces(
+  board: Chess,
+  targetColor: Color,
+  language: AppLanguage
+): string[] {
   const attackerColor: Color = targetColor === "w" ? "b" : "w";
   const hanging: string[] = [];
+  const names = PIECE_LOCALIZED_SINGULAR[language] ?? PIECE_LOCALIZED_SINGULAR.en;
 
   for (const row of board.board()) {
     for (const sq of row) {
@@ -34,7 +60,7 @@ function findHangingPieces(board: Chess, targetColor: Color): string[] {
       if (attackers.length === 0) continue;
       const defenders = board.attackers(sq.square, targetColor);
       if (defenders.length === 0) {
-        hanging.push(`${PIECE_AR_SINGULAR[sq.type]} (${sq.square})`);
+        hanging.push(`${names[sq.type]} (${sq.square})`);
       }
     }
   }
@@ -181,8 +207,11 @@ export function extractTacticalMotifs(params: {
   moveSan: string;
   bestMoveUci?: string | null;
   bestMoveSan?: string | null;
+  language?: AppLanguage;
 }): TacticalMotifSummary {
-  const { fenBefore, moveSan, bestMoveUci, bestMoveSan } = params;
+  const { fenBefore, moveSan, bestMoveUci, bestMoveSan, language = "en" } = params;
+  const pieceNames =
+    PIECE_LOCALIZED_SINGULAR[language] ?? PIECE_LOCALIZED_SINGULAR.en;
 
   const boardBefore = new Chess(fenBefore);
   const playerColor = boardBefore.turn();
@@ -199,7 +228,7 @@ export function extractTacticalMotifs(params: {
   const isCheck = boardAfter.inCheck();
   const isCheckmate = boardAfter.isCheckmate();
   const capturedPiece = playedMove?.captured
-    ? PIECE_AR_SINGULAR[playedMove.captured]
+    ? pieceNames[playedMove.captured]
     : undefined;
   const castled = moveSan.startsWith("O-O");
 
@@ -210,9 +239,9 @@ export function extractTacticalMotifs(params: {
   const hasCastlingAfter = playerCastleChars.test(castlingAfter);
   const lostCastlingRights = Boolean(!castled && hadCastling && !hasCastlingAfter);
 
-  const hangingBeforeFriendly = findHangingPieces(boardBefore, playerColor);
-  const hangingFriendlySquares = findHangingPieces(boardAfter, playerColor);
-  const hangingEnemySquares = findHangingPieces(boardAfter, enemyColor);
+  const hangingBeforeFriendly = findHangingPieces(boardBefore, playerColor, language);
+  const hangingFriendlySquares = findHangingPieces(boardAfter, playerColor, language);
+  const hangingEnemySquares = findHangingPieces(boardAfter, enemyColor, language);
   const newlyLeftHanging = hangingFriendlySquares.filter(
     (item) => !hangingBeforeFriendly.includes(item)
   );
@@ -236,23 +265,58 @@ export function extractTacticalMotifs(params: {
 
       if (bestMoveObj) {
         if (sim.isCheckmate()) {
-          bestMoveMotifs.push("كش مات مباشرة");
+          bestMoveMotifs.push(
+            language === "ar"
+              ? "كش مات مباشرة"
+              : language === "fr"
+                ? "échec et mat immédiat"
+                : "immediate checkmate"
+          );
         } else if (sim.inCheck()) {
-          bestMoveMotifs.push("كش للملك");
+          bestMoveMotifs.push(
+            language === "ar"
+              ? "كش للملك"
+              : language === "fr"
+                ? "échec au roi"
+                : "check to the king"
+          );
         }
         if (bestMoveObj.captured) {
+          const cap = pieceNames[bestMoveObj.captured];
           bestMoveMotifs.push(
-            `أسر ${PIECE_AR_SINGULAR[bestMoveObj.captured]}`
+            language === "ar"
+              ? `أسر ${cap}`
+              : language === "fr"
+                ? `capture (${cap})`
+                : `capturing ${cap}`
           );
         }
         if (bestMoveObj.isPromotion()) {
-          bestMoveMotifs.push("ترقية بيدق");
+          bestMoveMotifs.push(
+            language === "ar"
+              ? "ترقية بيدق"
+              : language === "fr"
+                ? "promotion de pion"
+                : "pawn promotion"
+          );
         }
         if (detectForkFromSquare(sim, to, playerColor)) {
-          bestMoveMotifs.push("شوكة / هجوم مزدوج");
+          bestMoveMotifs.push(
+            language === "ar"
+              ? "شوكة / هجوم مزدوج"
+              : language === "fr"
+                ? "fourchette / attaque double"
+                : "fork / double attack"
+          );
         }
         if (detectPinOrSkewerFromSquare(sim, to, playerColor)) {
-          bestMoveMotifs.push("ربط أو اختراق تكتيكي");
+          bestMoveMotifs.push(
+            language === "ar"
+              ? "ربط أو اختراق تكتيكي"
+              : language === "fr"
+                ? "clouage ou enfilade"
+                : "pin or skewer"
+          );
         }
       }
     } catch {
@@ -260,47 +324,105 @@ export function extractTacticalMotifs(params: {
     }
   }
 
-  const factsAr: string[] = [];
-  if (isCheckmate) {
-    factsAr.push("النقلة تنفذ كش مات مباشرة.");
-  } else if (isCheck) {
-    factsAr.push("النقلة تعطي كشًا للملك المنافس.");
-  }
-  if (castled) {
-    factsAr.push("تؤمّن النقلة الملك عبر التبييت وتفعّل القلعة.");
-  } else if (lostCastlingRights) {
-    factsAr.push("يفقد اللاعب حق التبييت بعد هذه النقلة.");
-  }
-  if (capturedPiece) {
-    factsAr.push(`تم أسر ${capturedPiece} بهذه النقلة.`);
-  }
-  if (newlyLeftHanging.length > 0) {
-    factsAr.push(
-      `تركت النقلة قطعة غير محمية: ${newlyLeftHanging.join("، ")}.`
-    );
-  }
-  if (hangingEnemySquares.length > 0) {
-    factsAr.push(
-      `توجد قطع مكشوفة لدى المنافس: ${hangingEnemySquares.join("، ")}.`
-    );
-  }
-  if (kingZonePressureDelta >= 2) {
-    factsAr.push("ازداد الضغط الهجومي حول مربع الملك بعد النقلة.");
-  }
-  if (passedPawns.white.length > 0) {
-    factsAr.push(`بيادق سالكة للأبيض: ${passedPawns.white.join("، ")}.`);
-  }
-  if (passedPawns.black.length > 0) {
-    factsAr.push(`بيادق سالكة للأسود: ${passedPawns.black.join("، ")}.`);
-  }
-  if (
-    bestMoveMotifs.length > 0 &&
-    bestMoveSan &&
-    bestMoveSan !== moveSan
-  ) {
-    factsAr.push(
-      `النقلة الأفضل (${bestMoveSan}) تتيح: ${bestMoveMotifs.join("، ")}.`
-    );
+  const facts: string[] = [];
+  const sep = language === "ar" ? "، " : ", ";
+
+  if (language === "fr") {
+    if (isCheckmate) {
+      facts.push("Ce coup inflige échec et mat immédiatement.");
+    } else if (isCheck) {
+      facts.push("Ce coup met le roi adverse en échec.");
+    }
+    if (castled) {
+      facts.push("Le roque met le roi à l'abri et active la tour.");
+    } else if (lostCastlingRights) {
+      facts.push("Le joueur perd le droit de roquer après ce coup.");
+    }
+    if (capturedPiece) {
+      facts.push(`Capture : ${capturedPiece}.`);
+    }
+    if (newlyLeftHanging.length > 0) {
+      facts.push(`Pièce laissée sans défense : ${newlyLeftHanging.join(sep)}.`);
+    }
+    if (hangingEnemySquares.length > 0) {
+      facts.push(`Pièces adverses sans défense : ${hangingEnemySquares.join(sep)}.`);
+    }
+    if (kingZonePressureDelta >= 2) {
+      facts.push("La pression autour du roi a augmenté après ce coup.");
+    }
+    if (passedPawns.white.length > 0) {
+      facts.push(`Pions passés blancs : ${passedPawns.white.join(sep)}.`);
+    }
+    if (passedPawns.black.length > 0) {
+      facts.push(`Pions passés noirs : ${passedPawns.black.join(sep)}.`);
+    }
+    if (bestMoveMotifs.length > 0 && bestMoveSan && bestMoveSan !== moveSan) {
+      facts.push(`Le meilleur coup (${bestMoveSan}) permet : ${bestMoveMotifs.join(sep)}.`);
+    }
+  } else if (language === "en") {
+    if (isCheckmate) {
+      facts.push("The move delivers immediate checkmate.");
+    } else if (isCheck) {
+      facts.push("The move gives check to the opposing king.");
+    }
+    if (castled) {
+      facts.push("Castling safeguards the king and activates the rook.");
+    } else if (lostCastlingRights) {
+      facts.push("The player loses castling rights after this move.");
+    }
+    if (capturedPiece) {
+      facts.push(`Captures a ${capturedPiece} on the board.`);
+    }
+    if (newlyLeftHanging.length > 0) {
+      facts.push(`Leaves piece(s) undefended: ${newlyLeftHanging.join(sep)}.`);
+    }
+    if (hangingEnemySquares.length > 0) {
+      facts.push(`Undefended enemy piece(s): ${hangingEnemySquares.join(sep)}.`);
+    }
+    if (kingZonePressureDelta >= 2) {
+      facts.push("Attacking pressure around the king zone increased.");
+    }
+    if (passedPawns.white.length > 0) {
+      facts.push(`White passed pawn(s): ${passedPawns.white.join(sep)}.`);
+    }
+    if (passedPawns.black.length > 0) {
+      facts.push(`Black passed pawn(s): ${passedPawns.black.join(sep)}.`);
+    }
+    if (bestMoveMotifs.length > 0 && bestMoveSan && bestMoveSan !== moveSan) {
+      facts.push(`Best move (${bestMoveSan}) creates: ${bestMoveMotifs.join(sep)}.`);
+    }
+  } else {
+    if (isCheckmate) {
+      facts.push("النقلة تنفذ كش مات مباشرة.");
+    } else if (isCheck) {
+      facts.push("النقلة تعطي كشًا للملك المنافس.");
+    }
+    if (castled) {
+      facts.push("تؤمّن النقلة الملك عبر التبييت وتفعّل القلعة.");
+    } else if (lostCastlingRights) {
+      facts.push("يفقد اللاعب حق التبييت بعد هذه النقلة.");
+    }
+    if (capturedPiece) {
+      facts.push(`تم أسر ${capturedPiece} بهذه النقلة.`);
+    }
+    if (newlyLeftHanging.length > 0) {
+      facts.push(`تركت النقلة قطعة غير محمية: ${newlyLeftHanging.join(sep)}.`);
+    }
+    if (hangingEnemySquares.length > 0) {
+      facts.push(`توجد قطع مكشوفة لدى المنافس: ${hangingEnemySquares.join(sep)}.`);
+    }
+    if (kingZonePressureDelta >= 2) {
+      facts.push("ازداد الضغط الهجومي حول مربع الملك بعد النقلة.");
+    }
+    if (passedPawns.white.length > 0) {
+      facts.push(`بيادق سالكة للأبيض: ${passedPawns.white.join(sep)}.`);
+    }
+    if (passedPawns.black.length > 0) {
+      facts.push(`بيادق سالكة للأسود: ${passedPawns.black.join(sep)}.`);
+    }
+    if (bestMoveMotifs.length > 0 && bestMoveSan && bestMoveSan !== moveSan) {
+      facts.push(`النقلة الأفضل (${bestMoveSan}) تتيح: ${bestMoveMotifs.join(sep)}.`);
+    }
   }
 
   return {
@@ -315,6 +437,8 @@ export function extractTacticalMotifs(params: {
     kingZonePressureDelta,
     passedPawns,
     bestMoveMotifs,
-    factsAr,
+    factsAr: facts,
+    facts,
+    language,
   };
 }

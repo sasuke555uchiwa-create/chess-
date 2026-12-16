@@ -2,12 +2,15 @@ import React, { memo, useMemo } from "react";
 import { Filter, Loader2, X } from "lucide-react";
 import {
   CLASSIFICATION_META,
+  getClassificationLabel,
   type AnalyzedMove,
   type BranchVariation,
   type BranchVariationStep,
   type GameReviewResult,
   type MoveClassification,
 } from "@shared/chess";
+import { useLanguage } from "@/contexts/LanguageContext";
+import type { TranslationKey } from "@/lib/i18n";
 import type { ParsedMoveStep } from "@/lib/pgnUtils";
 import { EvalChart } from "../EvalChart";
 import { MoveBadgeIcon } from "../MoveBadgeIcon";
@@ -46,10 +49,13 @@ interface MoveListTabProps {
   onExitBranch?: () => void;
 }
 
-function formatResultLabel(result: string): string {
-  if (result === "1-0") return "1-0 · فوز الأبيض";
-  if (result === "0-1") return "0-1 · فوز الأسود";
-  if (result === "1/2-1/2" || result === "½-½") return "½-½ · تعادل";
+function formatResultLabel(
+  result: string,
+  t: (key: TranslationKey) => string
+): string {
+  if (result === "1-0") return t("moves.resultWhite");
+  if (result === "0-1") return t("moves.resultBlack");
+  if (result === "1/2-1/2" || result === "½-½") return t("moves.resultDraw");
   return result || "*";
 }
 
@@ -57,6 +63,7 @@ function renderVariationBlock(
   variation: BranchVariation,
   activeVariationId: string | null | undefined,
   activeVariationStepIdx: number | undefined,
+  t: (key: TranslationKey) => string,
   onSelectVariationStep?: (variationId: string, stepIdx: number) => void,
   onDeleteVariation?: (variationId: string) => void
 ) {
@@ -65,7 +72,7 @@ function renderVariationBlock(
     <div
       key={variation.id}
       data-testid={`variation-block-${variation.id}`}
-      className={`mx-1 my-1 rounded-md border-r-2 px-2 py-1.5 flex items-start justify-between gap-2 transition-colors ${
+      className={`mx-1 my-1 rounded-md border-s-2 px-2 py-1.5 flex items-start justify-between gap-2 transition-colors ${
         isActiveVariation
           ? "bg-[#1C1B18] border-[#81B64C] ring-1 ring-white/10"
           : "bg-[#1F1E1B]/85 border-white/25"
@@ -117,7 +124,7 @@ function renderVariationBlock(
               {step.evalStatus === "evaluating" ? (
                 <Loader2
                   className="w-3 h-3 animate-spin text-[#81B64C] shrink-0"
-                  aria-label="جارٍ تقييم النقلة"
+                  aria-label={t("moves.evaluating")}
                 />
               ) : (
                 cls && <MoveBadgeIcon classification={cls} size="xs" />
@@ -131,8 +138,8 @@ function renderVariationBlock(
         <button
           type="button"
           onClick={() => onDeleteVariation(variation.id)}
-          aria-label="حذف التفريعة"
-          title="حذف التفريعة"
+          aria-label={t("moves.deleteVar")}
+          title={t("moves.deleteVar")}
           className="p-0.5 mt-0.5 rounded text-[var(--text-muted)] hover:text-[#FECACA] hover:bg-[#EF4444]/15 shrink-0"
         >
           <X className="w-3 h-3" />
@@ -172,6 +179,7 @@ export const MoveListTab = memo(function MoveListTab({
   onDeleteVariation,
   onExitBranch,
 }: MoveListTabProps) {
+  const { language, t } = useLanguage();
   const variationsByAnchor = useMemo(() => {
     const map = new Map<number, BranchVariation[]>();
     for (const v of variations) {
@@ -285,7 +293,7 @@ export const MoveListTab = memo(function MoveListTab({
       {criticalMoments.length > 0 && (
         <div className="space-y-1.5">
           <span className="text-[11px] font-semibold text-[var(--text-muted)]">
-            اللحظات الحاسمة
+            {t("report.turningPoints")}
           </span>
           <div className="flex flex-wrap gap-1.5">
             {criticalMoments.map((m) => (
@@ -316,7 +324,7 @@ export const MoveListTab = memo(function MoveListTab({
           <div className="flex items-center gap-1.5">
             <Filter className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
             <span className="text-xs font-semibold text-[var(--text-secondary)]">
-              دفتر النقلات
+              {t("moves.title")}
             </span>
             {badgeFilter && (
               <button
@@ -324,7 +332,7 @@ export const MoveListTab = memo(function MoveListTab({
                 onClick={onClearBadgeFilter}
                 className="px-1.5 py-0.5 rounded bg-[#81B64C]/20 text-[#A7E16C] text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap"
               >
-                <span>{CLASSIFICATION_META[badgeFilter].labelAr}</span>
+                <span>{getClassificationLabel(badgeFilter, language)}</span>
                 <X className="w-3 h-3" />
               </button>
             )}
@@ -333,9 +341,9 @@ export const MoveListTab = memo(function MoveListTab({
           <div className="flex items-center gap-1">
             {(
               [
-                { key: "all", label: "الكل" },
-                { key: "critical", label: "الحرجة" },
-                { key: "accurate", label: "الدقيقة" },
+                { key: "all", label: t("moves.filterAll") },
+                { key: "critical", label: t("moves.filterCritical") },
+                { key: "accurate", label: t("moves.filterAccurate") },
               ] as const
             ).map((tab) => (
               <button
@@ -358,7 +366,7 @@ export const MoveListTab = memo(function MoveListTab({
           </div>
         </div>
 
-        <div className="overflow-y-auto flex-1 pr-0.5">
+        <div className="overflow-y-auto flex-1 pe-0.5">
           {rootVariations.length > 0 && (
             <div className="mb-1.5 space-y-1">
               {rootVariations.map((v) =>
@@ -366,6 +374,7 @@ export const MoveListTab = memo(function MoveListTab({
                   v,
                   activeVariationId,
                   activeVariationStepIdx,
+                  t,
                   onSelectVariationStep,
                   onDeleteVariation
                 )
@@ -375,7 +384,7 @@ export const MoveListTab = memo(function MoveListTab({
 
           {moveRows.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)] text-center py-6">
-              لا توجد نقلات مطابقة لهذا المرشّح.
+              {t("moves.emptyFilter")}
             </p>
           ) : (
             <div className="divide-y divide-white/[0.03]">
@@ -471,6 +480,7 @@ export const MoveListTab = memo(function MoveListTab({
                             v,
                             activeVariationId,
                             activeVariationStepIdx,
+                            t,
                             onSelectVariationStep,
                             onDeleteVariation
                           )
@@ -483,7 +493,7 @@ export const MoveListTab = memo(function MoveListTab({
 
               {/* Game Result Footer inside Move Notebook */}
               <div className="pt-2.5 mt-1 text-center font-mono tabular-nums text-[11px] text-[var(--text-muted)]">
-                {formatResultLabel(gameResult)}
+                {formatResultLabel(gameResult, t)}
               </div>
             </div>
           )}

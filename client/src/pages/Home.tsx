@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Cloud,
   FlipVertical2,
+  Globe,
   History,
   Import,
   LogIn,
@@ -40,6 +41,7 @@ import type {
   TacticalPuzzle,
 } from "@shared/chess";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { getCachedAnalysis, saveCachedAnalysis } from "@/lib/analysisCache";
 import {
   analyzeGameWithStockfish,
@@ -67,7 +69,14 @@ import {
   type HistoryFilterTab,
 } from "@/lib/cloudSync";
 import { nanoid } from "nanoid";
-import { detectOpening } from "@/lib/openingBook";
+import {
+  getPieceStyleLabel,
+  getSoundPackLabel,
+  getThemeLabel,
+  LANGUAGE_LABELS,
+  SUPPORTED_LANGUAGES,
+} from "@/lib/i18n";
+import { detectOpening, getLocalizedOpeningName } from "@/lib/openingBook";
 import {
   exportAnnotatedPgn,
   parsePgnGame,
@@ -80,8 +89,11 @@ import {
   deleteReviewFromHistory,
   loadPreferences,
   loadSavedReviews,
+  MAX_BOARD_SIZE_PX,
+  MIN_BOARD_SIZE_PX,
   PIECE_STYLES,
   playChessSound,
+  sanitizeUserPreferences,
   savePreferences,
   saveReviewToHistory,
   SOUND_PACKS,
@@ -129,6 +141,7 @@ export default function Home() {
     signInWithGoogle,
     signOut,
   } = useAuth();
+  const { language, setLanguage, t } = useLanguage();
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [pgnInput, setPgnInput] = useState("");
@@ -145,7 +158,7 @@ export default function Home() {
   const [historySearch, setHistorySearch] = useState("");
 
   const [parsedGame, setParsedGame] = useState<ParsedGame>(() =>
-    parsePgnGame(SAMPLE_TRAINING_PGN)
+    parsePgnGame(SAMPLE_TRAINING_PGN, language)
   );
   const [review, setReview] = useState<GameReviewResult | null>(null);
   const [currentPly, setCurrentPly] = useState<number>(0);
@@ -213,6 +226,10 @@ export default function Home() {
   userRef.current = user;
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const tRef = useRef(t);
+  tRef.current = t;
   const puzzlesRef = useRef(puzzles);
   puzzlesRef.current = puzzles;
   const prefsSyncTimerRef = useRef<number | null>(null);
@@ -253,31 +270,48 @@ export default function Home() {
     setIsPlayingFollowUp(false);
   }, []);
 
-  const updatePrefs = useCallback((patch: Partial<StudioPreferences>) => {
-    setPrefs((prev) => {
-      const next = { ...prev, ...patch };
+  const updatePrefs = useCallback(
+    (patch: Partial<StudioPreferences>) => {
+      const next = sanitizeUserPreferences(
+        { ...prefsRef.current, ...patch },
+        prefsRef.current
+      );
+      prefsRef.current = next;
+      setPrefs(next);
       savePreferences(next);
 
-      const syncRelevant =
-        "boardTheme" in patch ||
-        "pieceStyle" in patch ||
-        "soundPack" in patch ||
-        "soundEnabled" in patch ||
-        "boardSizePx" in patch;
-      const uid = userRef.current?.uid;
-      if (syncRelevant && uid) {
-        if (prefsSyncTimerRef.current !== null) {
-          window.clearTimeout(prefsSyncTimerRef.current);
-        }
-        prefsSyncTimerRef.current = window.setTimeout(() => {
-          prefsSyncTimerRef.current = null;
-          void saveCloudPreferences(uid, next).catch(() => {});
-        }, 900);
+      if ("language" in patch) {
+        setLanguage(next.language);
       }
 
-      return next;
-    });
-  }, []);
+      const uid = userRef.current?.uid;
+      if (uid) {
+        const isDragResize =
+          "boardSizePx" in patch &&
+          typeof patch.boardSizePx === "number" &&
+          Object.keys(patch).length === 1;
+
+        if (prefsSyncTimerRef.current !== null) {
+          window.clearTimeout(prefsSyncTimerRef.current);
+          prefsSyncTimerRef.current = null;
+        }
+
+        if (isDragResize) {
+          prefsSyncTimerRef.current = window.setTimeout(() => {
+            prefsSyncTimerRef.current = null;
+            void saveCloudPreferences(uid, next).catch(() => {
+              toast.error(tRef.current("toast.cloudSyncError"));
+            });
+          }, 400);
+        } else {
+          void saveCloudPreferences(uid, next).catch(() => {
+            toast.error(tRef.current("toast.cloudSyncError"));
+          });
+        }
+      }
+    },
+    [setLanguage]
+  );
 
   useEffect(() => {
     return () => {
@@ -325,11 +359,14 @@ export default function Home() {
         if (prefsRes.status === "fulfilled") {
           const cloudPrefs = prefsRes.value;
           if (cloudPrefs) {
-            setPrefs((prev) => {
-              const merged = { ...prev, ...cloudPrefs };
-              savePreferences(merged);
-              return merged;
-            });
+            const merged = sanitizeUserPreferences(
+              cloudPrefs,
+              prefsRef.current
+            );
+            prefsRef.current = merged;
+            setPrefs(merged);
+            savePreferences(merged);
+            setLanguage(merged.language);
           } else {
             void saveCloudPreferences(uid, prefsRef.current).catch(() => {});
           }
@@ -372,7 +409,7 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user?.uid]);
+  }, [authReady, user?.uid, setLanguage]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -384,7 +421,7 @@ export default function Home() {
       .then((data: { review?: GameReviewResult } | null) => {
         if (!data?.review) return;
         const shared = data.review;
-        setParsedGame(parsePgnGame(shared.pgn));
+        setParsedGame(parsePgnGame(shared.pgn, languageRef.current));
         setReview(shared);
         setPlayerProfiles({
           w: {
@@ -402,7 +439,7 @@ export default function Home() {
         setVariations([]);
         setActiveVariationId(null);
         setActiveVariationStepIdx(-1);
-        toast.success("تم تحميل المراجعة المشتركة بنجاح.");
+        toast.success(tRef.current("toast.sharedLoaded"));
       })
       .catch(() => {});
   }, []);
@@ -826,10 +863,10 @@ export default function Home() {
 
       let nextGame: ParsedGame;
       try {
-        nextGame = parsePgnGame(rawPgn);
+        nextGame = parsePgnGame(rawPgn, languageRef.current);
       } catch (err) {
         const msg =
-          err instanceof Error ? err.message : "تعذّر قراءة نص PGN.";
+          err instanceof Error ? err.message : t("error.invalidPgn");
         setEngineError(msg);
         toast.error(msg);
         return;
@@ -885,7 +922,7 @@ export default function Home() {
       setActiveModal(null);
 
       if (!autoAnalyze) {
-        toast.success("تم تحميل المباراة للاستعراض.");
+        toast.success(t("toast.loadedForReview"));
         return;
       }
 
@@ -921,7 +958,7 @@ export default function Home() {
           };
           setReview(mergedCached);
           setHistory(saveReviewToHistory(mergedCached));
-          toast.success("تم استرجاع التحليل المخزّن فورًا.");
+          toast.success(t("toast.loadedFromCache"));
           return;
         }
       }
@@ -932,7 +969,7 @@ export default function Home() {
       setAnalysisProgress({
         done: 0,
         total: nextGame.moves.length + 1,
-        phaseLabelAr: `المسح الأولي (عمق ${activeDepth})`,
+        phaseLabelAr: t("analysis.initialScan", { depth: activeDepth }),
       });
 
       try {
@@ -941,7 +978,12 @@ export default function Home() {
         freeEngineRef.current = sharedEngine;
         const result = await analyzeGameWithStockfish(
           nextGame.pgn,
-          { depth: activeDepth, mode: activeMode, engine: sharedEngine },
+          {
+            depth: activeDepth,
+            mode: activeMode,
+            language: languageRef.current,
+            engine: sharedEngine,
+          },
           (done, total, phaseLabelAr) =>
             setAnalysisProgress({ done, total, phaseLabelAr }),
           controller.signal
@@ -977,7 +1019,7 @@ export default function Home() {
           setAnalysisProgress({
             done: 0,
             total: candidates.length,
-            phaseLabelAr: "التحقق من دقة الألغاز (عمق 18)",
+            phaseLabelAr: t("analysis.verifyingPuzzles"),
           });
           verifiedPuzzles = await verifyCandidatePuzzlesAtDepth18(
             candidates,
@@ -989,7 +1031,7 @@ export default function Home() {
                 setAnalysisProgress({
                   done,
                   total,
-                  phaseLabelAr: "التحقق من دقة الألغاز (عمق 18)",
+                  phaseLabelAr: t("analysis.verifyingPuzzles"),
                 }),
             }
           );
@@ -1015,27 +1057,28 @@ export default function Home() {
           void saveCloudGame(currentUser.uid, enrichedResult).catch(() => {});
         }
 
-        toast.success(
-          verifiedPuzzles.length === 1
-            ? currentUser
-              ? "اكتمل تحليل المباراة واستُخرج لغز تكتيكي واحد موثّق (عمق 18) لحسابك."
-              : "اكتمل تحليل المباراة واستُخرج لغز تكتيكي واحد موثّق (عمق 18) في بنك الألغاز."
-            : verifiedPuzzles.length === 2
-              ? currentUser
-                ? "اكتمل تحليل المباراة واستُخرج لغزان تكتيكيان موثّقان (عمق 18) لحسابك."
-                : "اكتمل تحليل المباراة واستُخرج لغزان تكتيكيان موثّقان (عمق 18) في بنك الألغاز."
-              : verifiedPuzzles.length > 2
-                ? currentUser
-                  ? `اكتمل تحليل المباراة واستُخرج ${verifiedPuzzles.length} ألغاز تكتيكية موثّقة (عمق 18) لحسابك.`
-                  : `اكتمل تحليل المباراة واستُخرج ${verifiedPuzzles.length} ألغاز تكتيكية موثّقة (عمق 18) في بنك الألغاز.`
-                : "اكتمل تحليل المباراة بنجاح."
-        );
+        if (verifiedPuzzles.length > 0) {
+          toast.success(
+            t(
+              currentUser
+                ? "toast.analysisCompleteSynced"
+                : "toast.analysisCompleteLocal",
+              { count: verifiedPuzzles.length }
+            )
+          );
+        } else {
+          toast.success(
+            t(
+              activeMode === "deep"
+                ? "toast.deepComplete"
+                : "toast.analysisComplete"
+            )
+          );
+        }
       } catch (err) {
         if (controller.signal.aborted) return;
         const msg =
-          err instanceof Error
-            ? err.message
-            : "تعذّر إكمال التحليل عبر Stockfish.";
+          err instanceof Error ? err.message : t("engine.error");
         setEngineError(msg);
         toast.error(msg);
       } finally {
@@ -1044,7 +1087,13 @@ export default function Home() {
         }
       }
     },
-    [abortAllBranchEvaluations, clearFollowUpTimers, prefs.analysisDepth, prefs.analysisMode]
+    [
+      abortAllBranchEvaluations,
+      clearFollowUpTimers,
+      prefs.analysisDepth,
+      prefs.analysisMode,
+      t,
+    ]
   );
 
   const handleAnalysisModeChange = useCallback(
@@ -1118,10 +1167,10 @@ export default function Home() {
     if (uid) {
       void updateCloudGameFavorite(uid, target, nextFav).catch(() => {});
     }
-    toast.success(
-      nextFav ? "تمت إضافة المباراة إلى المفضلة." : "تمت إزالة المباراة من المفضلة."
-    );
-  }, []);
+      toast.success(t(nextFav ? "toast.favAdded" : "toast.favRemoved"));
+    },
+    [t]
+  );
 
   const filteredHistory = useMemo(
     () => filterAndSearchHistoryGames(history, historyFilter, historySearch),
@@ -1141,8 +1190,8 @@ export default function Home() {
   const handleCancelAnalysis = useCallback(() => {
     abortRef.current?.abort();
     setIsAnalyzing(false);
-    toast.info("تم إيقاف التحليل.");
-  }, []);
+    toast.info(t("toast.analysisStopped"));
+  }, [t]);
 
   const handleStartRetry = useCallback(
     (move: AnalyzedMove) => {
@@ -1152,14 +1201,16 @@ export default function Home() {
       setActiveVariationStepIdx(-1);
       setCurrentPly(move.ply - 1);
       setFollowUpStack([]);
+      const sideLabel =
+        move.color === "w" ? t("board.white") : t("board.black");
       setRetryState({
         active: true,
         targetPly: move.ply,
         status: "prompt",
-        messageAr: `حاول إيجاد النقلة الأفضل ل${move.color === "w" ? "لأبيض" : "لأسود"} بدلًا من ${move.san}.`,
+        messageAr: t("toast.retryPrompt", { side: sideLabel, san: move.san }),
       });
     },
-    [clearFollowUpTimers]
+    [clearFollowUpTimers, t]
   );
 
   const handleShowFollowUp = useCallback(
@@ -1365,6 +1416,7 @@ export default function Home() {
         prevMove,
         opponentJustBlundered,
         depth: 10,
+        language: languageRef.current,
         signal: controller.signal,
       })
         .then(({ analyzedMove, beforeRes, afterRes }) => {
@@ -1454,7 +1506,9 @@ export default function Home() {
               active: true,
               targetPly: targetMove.ply,
               status: "solved",
-              messageAr: `أحسنت! ${targetMove.bestMoveSan} هي النقلة الأفضل في هذا الموقف.`,
+              messageAr: t("toast.retrySolved", {
+                san: targetMove.bestMoveSan || move.san,
+              }),
             });
             return true;
           } else {
@@ -1463,7 +1517,7 @@ export default function Home() {
               active: true,
               targetPly: retryState.targetPly,
               status: "wrong",
-              messageAr: `النقلة ${move.san} ليست الأدق هنا. جرّب نقلة أخرى أو اضغط «إنهاء التحدي».`,
+              messageAr: t("toast.retryWrong", { san: move.san }),
             });
             return false;
           }
@@ -1540,6 +1594,7 @@ export default function Home() {
       recordAndEvaluateBranchMove,
       retryState,
       review,
+      t,
     ]
   );
 
@@ -1771,15 +1826,15 @@ export default function Home() {
   const handleCopyFen = useCallback(async () => {
     try {
       await navigator.clipboard.writeText(activeFen);
-      toast.success("تم نسخ FEN للموضع الحالي.");
+      toast.success(t("toast.fenCopied"));
     } catch {
-      toast.error("تعذّر النسخ إلى الحافظة.");
+      toast.error(t("toast.clipboardError"));
     }
-  }, [activeFen]);
+  }, [activeFen, t]);
 
   const handleExportAnnotatedPgn = useCallback(() => {
     if (!review || isAnalyzing) return;
-    const annotated = exportAnnotatedPgn(review);
+    const annotated = exportAnnotatedPgn(review, languageRef.current);
     const blob = new Blob([annotated], { type: "application/x-chess-pgn" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -1789,8 +1844,8 @@ export default function Home() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    toast.success("تم تنزيل ملف PGN المعلّق.");
-  }, [review, isAnalyzing]);
+    toast.success(t("toast.pgnDownloaded"));
+  }, [review, isAnalyzing, t]);
 
   const handleShareReview = useCallback(async () => {
     if (!review) return;
@@ -1807,19 +1862,25 @@ export default function Home() {
 
       if (navigator.share) {
         await navigator.share({
-          title: `مِرقاب الشطرنج — ${review.white.name} × ${review.black.name}`,
-          text: `مراجعة مباراة بدقة ${review.white.accuracy}% مقابل ${review.black.accuracy}%`,
+          title: t("toast.shareTitle", {
+            white: review.white.name,
+            black: review.black.name,
+          }),
+          text: t("toast.shareBody", {
+            whiteAcc: review.white.accuracy,
+            blackAcc: review.black.accuracy,
+          }),
           url: shareUrl,
         });
         return;
       }
 
       await navigator.clipboard.writeText(shareUrl);
-      toast.success("تم نسخ رابط مشاركة التحليل إلى الحافظة.");
+      toast.success(t("toast.shareCreated"));
     } catch {
-      toast.error("تعذّر إنشاء رابط المشاركة.");
+      toast.error(t("toast.shareFailed"));
     }
-  }, [review]);
+  }, [review, t]);
 
   const boardLastMove = useMemo(() => {
     if (latestFollowUp) {
@@ -1956,20 +2017,20 @@ export default function Home() {
 
   const handleBoardResetSize = useCallback(() => {
     updatePrefs({ boardSizePx: null });
-    toast.info("تمت إعادة حجم الرقعة إلى الوضع التلقائي.");
-  }, [updatePrefs]);
+    toast.info(t("toast.boardSizeReset"));
+  }, [updatePrefs, t]);
 
   const topSide: "w" | "b" = orientation === "w" ? "b" : "w";
   const bottomSide: "w" | "b" = orientation;
 
   const topPlayerName =
     topSide === "b"
-      ? parsedGame.headers.Black || "الأسود"
-      : parsedGame.headers.White || "الأبيض";
+      ? parsedGame.headers.Black || t("board.black")
+      : parsedGame.headers.White || t("board.white");
   const bottomPlayerName =
     bottomSide === "w"
-      ? parsedGame.headers.White || "الأبيض"
-      : parsedGame.headers.Black || "الأسود";
+      ? parsedGame.headers.White || t("board.white")
+      : parsedGame.headers.Black || t("board.black");
 
   const topPlayerRating =
     topSide === "b"
@@ -2060,49 +2121,50 @@ export default function Home() {
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)] flex flex-col">
       {/* Slim Top Navbar */}
       <header className="h-14 border-b border-[var(--border-subtle)] bg-[var(--surface-1)] sticky top-0 z-30 shrink-0">
-        <div className="max-w-[1360px] mx-auto w-full h-full px-3 sm:px-6 flex items-center justify-between gap-2">
-          {/* Logo Right (RTL Start) + Subtle Engine Ready Status */}
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="flex items-center gap-2 shrink-0">
-              <MirqabLogo className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
-              <h1 className="text-sm sm:text-base font-bold text-white whitespace-nowrap">
-                <span className="sm:hidden">مِرقاب</span>
-                <span className="hidden sm:inline">مِرقاب الشطرنج</span>
+        <div className="max-w-[1360px] mx-auto w-full h-full px-2.5 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-2">
+          {/* Logo Start + Subtle Engine Ready Status */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <MirqabLogo className="w-6 h-6 sm:w-8 sm:h-8 shrink-0" />
+              <h1 className="text-xs sm:text-base font-bold text-white whitespace-nowrap">
+                <span className="sm:hidden">{t("nav.shortName")}</span>
+                <span className="hidden sm:inline">{t("app.name")}</span>
               </h1>
             </div>
             {engineReady && (
               <span
                 data-testid="engine-ready-badge"
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] whitespace-nowrap"
+                className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] whitespace-nowrap"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-[#81B64C]" />
-                <span>المحرك جاهز محلياً</span>
+                <span>{t("engine.ready")}</span>
               </span>
             )}
           </div>
 
-          {/* Action Buttons Left (RTL End) */}
-          <nav className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* Action Buttons + Language Switcher */}
+          <nav className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setActiveModal("import")}
-              className="btn-chess-primary px-2 py-1.5 text-[11px] sm:px-3.5 sm:text-sm flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              aria-label={t("nav.import")}
+              data-testid="navbar-import-button"
+              className="btn-chess-primary px-2 py-1.5 text-[11px] sm:px-3 sm:text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Import className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">استيراد مباراة</span>
-              <span className="sm:hidden">استيراد</span>
+              <span className="hidden sm:inline">{t("nav.import")}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveModal("puzzles")}
-              aria-label="بنك الألغاز"
-              title="بنك الألغاز التفاعلي"
+              aria-label={t("nav.puzzles")}
+              title={t("puzzles.title")}
               data-testid="navbar-puzzles-button"
               className="btn-chess-secondary px-2 py-1.5 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Puzzle className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-              <span className="hidden sm:inline">الألغاز</span>
+              <span className="hidden sm:inline">{t("nav.puzzles")}</span>
               {puzzles.length > 0 && (
                 <span className="font-mono tabular-nums text-[10px] text-[#A7E16C]">
                   {puzzles.length}
@@ -2113,21 +2175,25 @@ export default function Home() {
             <button
               type="button"
               onClick={() => setActiveModal("history")}
-              aria-label="السجل"
+              aria-label={t("nav.history")}
+              title={t("nav.history")}
+              data-testid="navbar-history-button"
               className="btn-chess-secondary px-2 py-1.5 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <History className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-              <span className="hidden sm:inline">السجل</span>
+              <span className="hidden md:inline">{t("nav.history")}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveModal("settings")}
-              aria-label="التخصيص"
+              aria-label={t("nav.settings")}
+              title={t("nav.settings")}
+              data-testid="navbar-settings-button"
               className="btn-chess-secondary px-2 py-1.5 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Settings className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-              <span className="hidden sm:inline">التخصيص</span>
+              <span className="hidden md:inline">{t("nav.settings")}</span>
             </button>
 
             <button
@@ -2135,9 +2201,9 @@ export default function Home() {
               onClick={() =>
                 updatePrefs({ soundEnabled: !prefs.soundEnabled })
               }
-              title={prefs.soundEnabled ? "كتم الصوت" : "تفعيل الصوت"}
-              aria-label={prefs.soundEnabled ? "كتم الصوت" : "تفعيل الصوت"}
-              className="btn-chess-secondary p-1.5 sm:p-2 text-[var(--accent-primary)] shrink-0"
+              title={prefs.soundEnabled ? t("nav.muteSound") : t("nav.enableSound")}
+              aria-label={prefs.soundEnabled ? t("nav.muteSound") : t("nav.enableSound")}
+              className="hidden sm:inline-flex btn-chess-secondary p-1.5 sm:p-2 text-[var(--accent-primary)] shrink-0"
             >
               {prefs.soundEnabled ? (
                 <Volume2 className="w-4 h-4" />
@@ -2146,17 +2212,47 @@ export default function Home() {
               )}
             </button>
 
+            {/* Compact EN | FR | AR Language Switcher */}
+            <div
+              role="group"
+              aria-label={t("nav.language")}
+              dir="ltr"
+              data-testid="navbar-language-switcher"
+              className="inline-flex items-center rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] p-0.5 shrink-0"
+            >
+              {SUPPORTED_LANGUAGES.map((code) => {
+                const active = language === code;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => updatePrefs({ language: code })}
+                    aria-pressed={active}
+                    aria-label={LANGUAGE_LABELS[code].native}
+                    data-testid={`navbar-lang-${code}`}
+                    className={`px-1.5 py-0.5 sm:px-2 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-tight transition-colors whitespace-nowrap ${
+                      active
+                        ? "bg-[#81B64C] text-[#141711] shadow-xs"
+                        : "text-[var(--text-muted)] hover:text-white"
+                    }`}
+                  >
+                    {LANGUAGE_LABELS[code].code}
+                  </button>
+                );
+              })}
+            </div>
+
             {!user ? (
               <button
                 type="button"
                 disabled={authLoading}
                 onClick={() => void signInWithGoogle()}
                 data-testid="google-signin-button"
+                aria-label={t("nav.signIn")}
                 className="btn-chess-secondary px-2 py-1.5 sm:px-3 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
               >
                 <LogIn className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                <span className="hidden sm:inline">تسجيل الدخول</span>
-                <span className="sm:hidden">دخول</span>
+                <span className="hidden sm:inline">{t("nav.signIn")}</span>
               </button>
             ) : (
               <div ref={accountMenuRef} className="relative shrink-0">
@@ -2171,7 +2267,7 @@ export default function Home() {
                   {user.photoURL ? (
                     <img
                       src={user.photoURL}
-                      alt={user.displayName || "المستخدم"}
+                      alt={user.displayName || t("nav.defaultUser")}
                       referrerPolicy="no-referrer"
                       className="w-5 h-5 rounded-full object-cover border border-white/20 shrink-0"
                     />
@@ -2181,7 +2277,7 @@ export default function Home() {
                     </span>
                   )}
                   <span className="hidden sm:inline truncate max-w-[120px] text-white">
-                    {user.displayName || "حسابي"}
+                    {user.displayName || t("nav.accountFallback")}
                   </span>
                   <ChevronDown className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
                 </button>
@@ -2189,23 +2285,23 @@ export default function Home() {
                 {accountMenuOpen && (
                   <div
                     role="menu"
-                    className="absolute left-0 mt-2 w-56 rounded-xl bg-[var(--surface-1)] border border-[var(--border-strong)] shadow-2xl p-1.5 z-50 space-y-1"
+                    className="absolute end-0 mt-2 w-56 rounded-xl bg-[var(--surface-1)] border border-[var(--border-strong)] shadow-2xl p-1.5 z-50 space-y-1"
                   >
-                    <div className="px-2.5 py-2 border-b border-[var(--border-subtle)]">
+                    <div className="px-2.5 py-2 border-b border-[var(--border-subtle)] text-start">
                       <div className="text-xs font-bold text-white truncate">
-                        {user.displayName || "مستخدم مِرقاب"}
+                        {user.displayName || t("nav.defaultUser")}
                       </div>
                       {user.email && (
                         <div
                           dir="ltr"
-                          className="text-[11px] text-[var(--text-muted)] truncate"
+                          className="text-[11px] text-[var(--text-muted)] truncate text-start"
                         >
                           {user.email}
                         </div>
                       )}
                       <div className="mt-1 inline-flex items-center gap-1 text-[10px] text-[#81B64C]">
                         <Cloud className="w-3 h-3" />
-                        <span>مزامنة سحابية نشطة</span>
+                        <span>{t("nav.cloudSyncActive")}</span>
                       </div>
                     </div>
 
@@ -2216,10 +2312,10 @@ export default function Home() {
                         setAccountMenuOpen(false);
                         setActiveModal("history");
                       }}
-                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white flex items-center gap-2 text-right"
+                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white flex items-center gap-2 text-start"
                     >
                       <History className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                      <span>حسابي ومبارياتي</span>
+                      <span>{t("nav.myGames")}</span>
                     </button>
 
                     <button
@@ -2229,11 +2325,11 @@ export default function Home() {
                         setAccountMenuOpen(false);
                         setActiveModal("puzzles");
                       }}
-                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white flex items-center justify-between gap-2 text-right"
+                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white flex items-center justify-between gap-2 text-start"
                     >
                       <span className="flex items-center gap-2">
                         <Puzzle className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                        <span>بنك الألغاز</span>
+                        <span>{t("puzzles.title")}</span>
                       </span>
                       <span className="px-1.5 py-0.5 rounded bg-[var(--surface-2)] font-mono tabular-nums text-[10px] text-[#A7E16C]">
                         {puzzles.length}
@@ -2247,10 +2343,10 @@ export default function Home() {
                         setAccountMenuOpen(false);
                         void signOut();
                       }}
-                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[#FCA5A5] hover:bg-[#EF4444]/15 flex items-center gap-2 text-right"
+                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[#FCA5A5] hover:bg-[#EF4444]/15 flex items-center gap-2 text-start"
                     >
                       <LogOut className="w-3.5 h-3.5 shrink-0" />
-                      <span>تسجيل الخروج</span>
+                      <span>{t("nav.signOut")}</span>
                     </button>
                   </div>
                 )}
@@ -2331,7 +2427,7 @@ export default function Home() {
               </div>
               {review ? (
                 <div
-                  title="دقة اللعب"
+                  title={t("board.accuracy")}
                   className={`px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold shrink-0 ${
                     topSide === "w"
                       ? "bg-[#F3F4F6] text-[#18181B]"
@@ -2346,7 +2442,7 @@ export default function Home() {
                 </div>
               ) : (
                 <span className="text-xs text-[var(--text-muted)] truncate max-w-[160px] shrink-0">
-                  {parsedGame.headers.Event || "مباراة شطرنج"}
+                  {parsedGame.headers.Event || t("board.defaultEvent")}
                 </span>
               )}
             </div>
@@ -2369,6 +2465,7 @@ export default function Home() {
                 moveClassification={currentAnalyzedMove?.classification ?? null}
                 bestMoveArrow={bestMoveArrow}
                 threatArrow={threatArrow}
+                showCoordinates={prefs.showCoordinates}
                 animationsEnabled={prefs.animationsEnabled}
                 animationKey={
                   activeBranchStep
@@ -2435,7 +2532,7 @@ export default function Home() {
                 </span>
                 {review && (
                   <div
-                    title="دقة اللعب"
+                    title={t("board.accuracy")}
                     className={`px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold shrink-0 ${
                       bottomSide === "w"
                         ? "bg-[#F3F4F6] text-[#18181B]"
@@ -2459,8 +2556,8 @@ export default function Home() {
                   type="button"
                   onClick={handleStepFirst}
                   disabled={currentPly === 0 && !isBranchMode}
-                  title="البداية (Home)"
-                  aria-label="البداية"
+                  title={`${t("board.start")} (Home)`}
+                  aria-label={t("board.start")}
                   className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
                 >
                   <ChevronFirst className="w-4 h-4" />
@@ -2469,8 +2566,8 @@ export default function Home() {
                   type="button"
                   onClick={handleStepPrev}
                   disabled={currentPly === 0 && !isBranchMode}
-                  title="النقلة السابقة (ArrowLeft)"
-                  aria-label="النقلة السابقة"
+                  title={`${t("board.prev")} (ArrowLeft)`}
+                  aria-label={t("board.prev")}
                   className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -2479,8 +2576,8 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={handleToggleAutoPlay}
-                  title={isAutoPlaying ? "إيقاف التشغيل التلقائي" : "تشغيل تلقائي"}
-                  aria-label={isAutoPlaying ? "إيقاف التشغيل التلقائي" : "تشغيل تلقائي"}
+                  title={isAutoPlaying ? t("board.pause") : t("board.play")}
+                  aria-label={isAutoPlaying ? t("board.pause") : t("board.play")}
                   className={`h-10 flex items-center justify-center ${
                     isAutoPlaying
                       ? "btn-chess-primary"
@@ -2498,8 +2595,8 @@ export default function Home() {
                   type="button"
                   onClick={handleStepNext}
                   disabled={!canStepNext}
-                  title="النقلة التالية (ArrowRight)"
-                  aria-label="النقلة التالية"
+                  title={`${t("board.next")} (ArrowRight)`}
+                  aria-label={t("board.next")}
                   className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
                 >
                   <ChevronRight className="w-4 h-4" />
@@ -2510,8 +2607,8 @@ export default function Home() {
                   disabled={
                     currentPly >= parsedGame.moves.length && !isBranchMode
                   }
-                  title="النهاية (End)"
-                  aria-label="النهاية"
+                  title={`${t("board.end")} (End)`}
+                  aria-label={t("board.end")}
                   className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
                 >
                   <ChevronLast className="w-4 h-4" />
@@ -2523,11 +2620,11 @@ export default function Home() {
                   <button
                     type="button"
                     onClick={handleToggleOrientation}
-                    title="قلب الرقعة"
+                    title={t("board.flip")}
                     className="btn-chess-secondary h-9 px-3 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <FlipVertical2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                    <span>قلب</span>
+                    <span>{t("board.flipShort")}</span>
                   </button>
 
                   <button
@@ -2535,7 +2632,7 @@ export default function Home() {
                     onClick={() =>
                       updatePrefs({ showBestMoveArrow: !prefs.showBestMoveArrow })
                     }
-                    title="إظهار أو إخفاء سهم النقلة الأفضل"
+                    title={t("board.bestArrowTitle")}
                     aria-pressed={prefs.showBestMoveArrow}
                     className={`btn-chess-secondary h-9 px-3 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                       prefs.showBestMoveArrow
@@ -2550,7 +2647,7 @@ export default function Home() {
                           : "text-[var(--text-muted)]"
                       }`}
                     />
-                    <span>سهم الأفضل</span>
+                    <span>{t("board.bestArrowBtn")}</span>
                   </button>
 
                   <button
@@ -2562,7 +2659,7 @@ export default function Home() {
                       });
                     }}
                     aria-expanded={paletteOpen}
-                    title="لوحة العلامات والملصقات على الرقعة"
+                    title={t("anno.title")}
                     className={`btn-chess-secondary h-9 px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                       paletteOpen || activeStamp
                         ? "text-[#A7E16C] ring-1 ring-[#81B64C]/60"
@@ -2570,7 +2667,7 @@ export default function Home() {
                     }`}
                   >
                     <SmilePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                    <span>لوحة العلامات</span>
+                    <span>{t("board.annotations")}</span>
                   </button>
 
                   <span className="px-1.5 font-mono tabular-nums text-xs text-[var(--text-muted)]">
@@ -2586,7 +2683,11 @@ export default function Home() {
                     className="btn-chess-primary w-full sm:w-auto h-9 px-3.5 disabled:opacity-50 text-xs flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>{isAnalyzing ? "جارٍ التحليل..." : "حلّل المباراة"}</span>
+                    <span>
+                      {isAnalyzing
+                        ? t("engine.analyzing")
+                        : t("analysis.startReview")}
+                    </span>
                   </button>
                 ) : (
                   <button
@@ -2598,7 +2699,11 @@ export default function Home() {
                     className="btn-chess-secondary w-full sm:w-auto h-9 px-3 disabled:opacity-50 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <RotateCcw className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                    <span>{isAnalyzing ? "جارٍ التحليل..." : "إعادة التحليل"}</span>
+                    <span>
+                      {isAnalyzing
+                        ? t("engine.analyzing")
+                        : t("analysis.reanalyze")}
+                    </span>
                   </button>
                 )}
               </div>
@@ -2619,10 +2724,10 @@ export default function Home() {
               )}
 
               {engineReady && (
-                <div className="flex sm:hidden items-center justify-center pt-0.5">
+                <div className="flex lg:hidden items-center justify-center pt-0.5">
                   <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--surface-2)]/70 border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#81B64C]" />
-                    <span>المحرك جاهز محلياً</span>
+                    <span>{t("engine.ready")}</span>
                   </span>
                 </div>
               )}
@@ -2697,26 +2802,26 @@ export default function Home() {
                 {activeModal === "import" && (
                   <>
                     <Import className="w-4 h-4 text-[var(--accent-primary)]" />
-                    <span>استيراد مباراة جديدة</span>
+                    <span>{t("import.modalTitle")}</span>
                   </>
                 )}
                 {activeModal === "history" && (
                   <>
                     <History className="w-4 h-4 text-[var(--accent-primary)]" />
-                    <span>سجل المراجعات المحفوظة</span>
+                    <span>{t("history.title")}</span>
                   </>
                 )}
                 {activeModal === "settings" && (
                   <>
                     <Settings className="w-4 h-4 text-[var(--accent-primary)]" />
-                    <span>تخصيص الرقعة والمحرك</span>
+                    <span>{t("settings.title")}</span>
                   </>
                 )}
               </h2>
               <button
                 type="button"
                 onClick={() => setActiveModal(null)}
-                aria-label="إغلاق"
+                aria-label={t("board.close")}
                 className="p-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[var(--text-muted)] hover:text-white"
               >
                 <X className="w-4 h-4" />
@@ -2738,9 +2843,7 @@ export default function Home() {
               <div className="space-y-3" data-testid="history-modal-body">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs text-[var(--text-muted)]">
-                    {user
-                      ? "المراجعات المتزامنة مع حسابك السحابي:"
-                      : "المراجعات المحفوظة محليًا على هذا المتصفح:"}
+                    {user ? t("history.cloudSynced") : t("history.localOnly")}
                   </p>
                   <div className="flex items-center gap-3">
                     {puzzles.length > 0 && (
@@ -2751,13 +2854,17 @@ export default function Home() {
                         className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline inline-flex items-center gap-1"
                       >
                         <Puzzle className="w-3 h-3" />
-                        <span>بنك الألغاز ({puzzles.length})</span>
+                        <span>
+                          {t("nav.puzzles")} ({puzzles.length})
+                        </span>
                       </button>
                     )}
                     {user ? (
                       <span className="inline-flex items-center gap-1 text-[11px] text-[#81B64C]">
                         <Cloud className="w-3 h-3" />
-                        <span>{cloudLoading ? "جارٍ التحديث..." : "متزامن"}</span>
+                        <span>
+                          {cloudLoading ? t("nav.syncing") : t("nav.synced")}
+                        </span>
                       </span>
                     ) : (
                       <button
@@ -2765,7 +2872,7 @@ export default function Home() {
                         onClick={() => void signInWithGoogle()}
                         className="text-[11px] font-semibold text-[#81B64C] hover:underline"
                       >
-                        سجّل الدخول للمزامنة
+                        {t("nav.signInToSync")}
                       </button>
                     )}
                   </div>
@@ -2775,19 +2882,22 @@ export default function Home() {
                 <div className="space-y-2">
                   <div
                     role="tablist"
-                    aria-label="تصفية سجل المباريات"
+                    aria-label={t("history.filterAria")}
                     className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[var(--background)] border border-[var(--border-subtle)]"
                   >
                     {(
                       [
-                        { key: "all", label: `الكل (${historyCounts.all})` },
+                        {
+                          key: "all",
+                          label: `${t("history.tab.all")} (${historyCounts.all})`,
+                        },
                         {
                           key: "favorites",
-                          label: `المفضلة ★ (${historyCounts.favorites})`,
+                          label: `${t("history.tab.favorites")} ★ (${historyCounts.favorites})`,
                         },
                         {
                           key: "deep",
-                          label: `تحليل عميق (${historyCounts.deep})`,
+                          label: `${t("history.tab.deep")} (${historyCounts.deep})`,
                         },
                       ] as const
                     ).map((tab) => {
@@ -2813,22 +2923,22 @@ export default function Home() {
                   </div>
 
                   <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="search"
                       value={historySearch}
                       onChange={(e) => setHistorySearch(e.target.value)}
-                      placeholder="ابحث باسم اللاعب أو الافتتاح..."
-                      aria-label="ابحث باسم اللاعب أو الافتتاح"
+                      placeholder={t("history.searchPlaceholder")}
+                      aria-label={t("history.searchPlaceholder")}
                       data-testid="history-search-input"
-                      className="w-full rounded-lg bg-[var(--surface-2)]/75 border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none pr-9 pl-8 py-2 text-xs text-white placeholder:text-[var(--text-muted)]"
+                      className="w-full rounded-lg bg-[var(--surface-2)]/75 border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none ps-9 pe-8 py-2 text-xs text-white placeholder:text-[var(--text-muted)]"
                     />
                     {historySearch && (
                       <button
                         type="button"
                         onClick={() => setHistorySearch("")}
-                        aria-label="مسح البحث"
-                        className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-white"
+                        aria-label={t("history.clearSearch")}
+                        className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-white"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -2838,11 +2948,11 @@ export default function Home() {
 
                 {history.length === 0 ? (
                   <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-muted)]">
-                    لا توجد مراجعات محفوظة بعد. حلّل مباراة لإضافتها تلقائيًا.
+                    {t("history.emptyAll")}
                   </div>
                 ) : filteredHistory.length === 0 ? (
                   <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-muted)] space-y-2">
-                    <p>لا توجد مباريات مطابقة للبحث أو التصفية الحالية.</p>
+                    <p>{t("history.emptyFiltered")}</p>
                     {(historyFilter !== "all" || historySearch) && (
                       <button
                         type="button"
@@ -2852,7 +2962,7 @@ export default function Home() {
                         }}
                         className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline"
                       >
-                        عرض جميع المباريات
+                        {t("history.showAllGames")}
                       </button>
                     )}
                   </div>
@@ -2861,6 +2971,10 @@ export default function Home() {
                     {filteredHistory.map((item) => {
                       const isDeep =
                         item.analysisMode === "deep" || item.depth >= 16;
+                      const openingText = getLocalizedOpeningName(
+                        item.opening,
+                        language
+                      );
                       return (
                         <div
                           key={item.id}
@@ -2871,7 +2985,10 @@ export default function Home() {
                             type="button"
                             onClick={() => {
                               try {
-                                const loadedGame = parsePgnGame(item.pgn);
+                                const loadedGame = parsePgnGame(
+                                  item.pgn,
+                                  languageRef.current
+                                );
                                 setGameSourceHint("pgn");
                                 setPlayerProfiles({
                                   w: {
@@ -2898,11 +3015,11 @@ export default function Home() {
                                 toast.error(
                                   err instanceof Error
                                     ? err.message
-                                    : "تعذّر فتح هذه المباراة من السجل."
+                                    : t("history.openError")
                                 );
                               }
                             }}
-                            className="text-right flex-1 min-w-0"
+                            className="text-start flex-1 min-w-0"
                           >
                             <div className="text-xs font-semibold text-white truncate">
                               {item.white.name} × {item.black.name}
@@ -2926,13 +3043,15 @@ export default function Home() {
                                 }
                               >
                                 {isDeep
-                                  ? `تحليل عميق (${item.depth})`
-                                  : `عمق ${item.depth}`}
+                                  ? t("history.deepLabel", { depth: item.depth })
+                                  : t("history.depthBadge", {
+                                      depth: item.depth,
+                                    })}
                               </span>
                             </div>
-                            {item.opening?.nameAr && (
+                            {openingText && (
                               <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
-                                {item.opening.nameAr}
+                                {openingText}
                               </div>
                             )}
                           </button>
@@ -2942,15 +3061,15 @@ export default function Home() {
                               type="button"
                               onClick={() => handleToggleGameFavorite(item)}
                               aria-pressed={Boolean(item.isFavorite)}
-                              aria-label={
+                              aria-label={`${
                                 item.isFavorite
-                                  ? `إزالة ${item.white.name} × ${item.black.name} من المفضلة`
-                                  : `إضافة ${item.white.name} × ${item.black.name} إلى المفضلة`
-                              }
+                                  ? t("review.favoriteRemove")
+                                  : t("review.favoriteAdd")
+                              }: ${item.white.name} vs ${item.black.name}`}
                               title={
                                 item.isFavorite
-                                  ? "إزالة من المفضلة"
-                                  : "إضافة إلى المفضلة"
+                                  ? t("review.favoriteRemove")
+                                  : t("review.favoriteAdd")
                               }
                               data-testid="history-favorite-button"
                               className={`p-1.5 rounded transition-colors ${
@@ -2977,8 +3096,8 @@ export default function Home() {
                                   }).catch(() => {});
                                 }
                               }}
-                              title="حذف من السجل"
-                              aria-label={`حذف ${item.white.name} × ${item.black.name}`}
+                              title={t("history.delete")}
+                              aria-label={`${t("history.delete")}: ${item.white.name} vs ${item.black.name}`}
                               className="p-1.5 rounded hover:bg-[#EF4444]/20 text-[var(--text-muted)] hover:text-[#EF4444]"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -2995,16 +3114,61 @@ export default function Home() {
             {/* Personal Puzzle Bank uses dedicated PuzzleTrainerModal */}
 
             {activeModal === "settings" && (
-              <div className="space-y-4">
+              <div className="space-y-4" data-testid="settings-modal-body">
+                {/* Cloud Sync Status Banner */}
+                <div className="rounded-lg bg-[var(--surface-2)]/65 border border-[var(--border-subtle)] px-3 py-2 flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                  <Cloud
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      user ? "text-[#81B64C]" : "text-[var(--text-muted)]"
+                    }`}
+                  />
+                  <span>
+                    {user ? t("settings.syncCloud") : t("settings.syncLocal")}
+                  </span>
+                </div>
+
+                {/* Language Selector */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    <span>{t("settings.language")}</span>
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {SUPPORTED_LANGUAGES.map((code) => {
+                      const active = language === code;
+                      const meta = LANGUAGE_LABELS[code];
+                      return (
+                        <button
+                          key={code}
+                          type="button"
+                          onClick={() => updatePrefs({ language: code })}
+                          aria-pressed={active}
+                          data-testid={`settings-lang-${code}`}
+                          className={`py-2 px-2.5 rounded-lg text-xs border flex items-center justify-center gap-1.5 transition-colors ${
+                            active
+                              ? "bg-[#81B64C]/20 border-[var(--accent-primary)] text-white font-bold"
+                              : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                          }`}
+                        >
+                          <span className="font-mono text-[10px] text-[var(--accent-primary)]">
+                            {meta.code}
+                          </span>
+                          <span>{meta.native}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Board Themes with 2x2 Mini Swatch */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[var(--text-secondary)] block">
-                    لون الرقعة
+                    {t("settings.boardTheme")}
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     {(Object.keys(BOARD_THEMES) as BoardThemeKey[]).map(
                       (key) => {
-                        const t = BOARD_THEMES[key];
+                        const theme = BOARD_THEMES[key];
                         const isSelected = prefs.boardTheme === key;
                         return (
                           <button
@@ -3020,15 +3184,17 @@ export default function Home() {
                           >
                             <span
                               className="w-7 h-7 rounded overflow-hidden grid grid-cols-2 grid-rows-2 shrink-0 border-2 shadow-sm"
-                              style={{ borderColor: t.frame }}
+                              style={{ borderColor: theme.frame }}
                               aria-hidden="true"
                             >
-                              <span style={{ backgroundColor: t.light }} />
-                              <span style={{ backgroundColor: t.dark }} />
-                              <span style={{ backgroundColor: t.dark }} />
-                              <span style={{ backgroundColor: t.light }} />
+                              <span style={{ backgroundColor: theme.light }} />
+                              <span style={{ backgroundColor: theme.dark }} />
+                              <span style={{ backgroundColor: theme.dark }} />
+                              <span style={{ backgroundColor: theme.light }} />
                             </span>
-                            <span className="truncate">{t.labelAr}</span>
+                            <span className="truncate">
+                              {getThemeLabel(key, language)}
+                            </span>
                           </button>
                         );
                       }
@@ -3039,12 +3205,11 @@ export default function Home() {
                 {/* Piece Styles with White King + Black Knight Live Preview */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[var(--text-secondary)] block">
-                    نمط القطع
+                    {t("settings.pieceStyle")}
                   </label>
                   <div className="flex flex-wrap justify-center gap-1.5">
                     {(Object.keys(PIECE_STYLES) as PieceStyleKey[]).map(
                       (key) => {
-                        const st = PIECE_STYLES[key];
                         const isSelected = prefs.pieceStyle === key;
                         return (
                           <button
@@ -3082,7 +3247,7 @@ export default function Home() {
                               </div>
                             </div>
                             <span className="truncate max-w-full whitespace-nowrap">
-                              {st.labelAr}
+                              {getPieceStyleLabel(key, language)}
                             </span>
                           </button>
                         );
@@ -3095,7 +3260,7 @@ export default function Home() {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                      حزمة المؤثرات الصوتية
+                      {t("settings.soundPack")}
                     </label>
                     <button
                       type="button"
@@ -3108,12 +3273,11 @@ export default function Home() {
                       className="px-2.5 py-1 rounded-md bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--accent-primary)] flex items-center gap-1.5 whitespace-nowrap shrink-0"
                     >
                       <Volume2 className="w-3.5 h-3.5" />
-                      <span>تجربة</span>
+                      <span>{t("settings.testSound")}</span>
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     {(Object.keys(SOUND_PACKS) as SoundPackKey[]).map((key) => {
-                      const pack = SOUND_PACKS[key];
                       const isSelected = prefs.soundPack === key;
                       return (
                         <button
@@ -3121,13 +3285,15 @@ export default function Home() {
                           type="button"
                           onClick={() => updatePrefs({ soundPack: key })}
                           aria-pressed={isSelected}
-                          className={`py-2 px-3 rounded-lg text-xs border text-right flex items-center justify-between gap-2 transition-colors ${
+                          className={`py-2 px-3 rounded-lg text-xs border text-start flex items-center justify-between gap-2 transition-colors ${
                             isSelected
                               ? "bg-[#81B64C]/20 border-[var(--accent-primary)] text-white font-semibold"
                               : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
                           }`}
                         >
-                          <span className="truncate">{pack.labelAr}</span>
+                          <span className="truncate">
+                            {getSoundPackLabel(key, language)}
+                          </span>
                         </button>
                       );
                     })}
@@ -3137,7 +3303,7 @@ export default function Home() {
                 {/* Analysis Mode */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[var(--text-secondary)] block">
-                    وضع التحليل الافتراضي
+                    {t("settings.defaultMode")}
                   </label>
                   <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[var(--background)] border border-[var(--border-subtle)]">
                     <button
@@ -3151,7 +3317,7 @@ export default function Home() {
                           : "text-[var(--text-muted)] hover:text-white"
                       }`}
                     >
-                      تحليل قياسي (سريع)
+                      {t("analysis.standardMode")}
                     </button>
                     <button
                       type="button"
@@ -3164,7 +3330,7 @@ export default function Home() {
                           : "text-[var(--text-muted)] hover:text-white"
                       }`}
                     >
-                      تحليل عميق (Depth 18)
+                      {t("analysis.deepMode")}
                     </button>
                   </div>
                 </div>
@@ -3172,7 +3338,7 @@ export default function Home() {
                 {/* Engine Depth */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[var(--text-secondary)] block">
-                    عمق المسح الأساسي (Stockfish)
+                    {t("settings.analysisDepth")}
                   </label>
                   <div className="grid grid-cols-4 gap-1.5">
                     {[10, 11, 12, 14].map((d) => (
@@ -3186,16 +3352,84 @@ export default function Home() {
                             : "bg-[var(--surface-2)]/60 border-[var(--border-subtle)] text-[var(--text-secondary)]"
                         }`}
                       >
-                        عمق {d}
+                        {t("analysis.depthLabel", { depth: d })}
                       </button>
                     ))}
                   </div>
                 </div>
 
+                {/* Board Size */}
+                <div className="space-y-1.5 pt-1 border-t border-[var(--border-subtle)]">
+                  <div className="flex items-center justify-between gap-2 pt-2">
+                    <label
+                      htmlFor="settings-board-size-slider"
+                      className="text-xs font-semibold text-[var(--text-secondary)]"
+                    >
+                      {t("settings.boardSize")}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono tabular-nums text-[11px] text-[var(--accent-primary)]">
+                        {prefs.boardSizePx
+                          ? t("settings.boardSizeCustom", {
+                              size: prefs.boardSizePx,
+                            })
+                          : t("settings.boardSizeAuto", { size: 560 })}
+                      </span>
+                      {prefs.boardSizePx !== null && (
+                        <button
+                          type="button"
+                          onClick={handleBoardResetSize}
+                          data-testid="settings-reset-board-size"
+                          className="text-[11px] text-[var(--text-muted)] hover:text-white underline"
+                        >
+                          {t("settings.resetBoardSize")}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    id="settings-board-size-slider"
+                    type="range"
+                    min={MIN_BOARD_SIZE_PX}
+                    max={MAX_BOARD_SIZE_PX}
+                    step={10}
+                    value={prefs.boardSizePx ?? 560}
+                    onChange={(e) =>
+                      updatePrefs({
+                        boardSizePx: clampBoardSizePx(Number(e.target.value)),
+                      })
+                    }
+                    className="w-full accent-[#81B64C] cursor-pointer"
+                  />
+                </div>
+
                 {/* Behavior Toggles */}
                 <div className="space-y-2 pt-1 border-t border-[var(--border-subtle)]">
                   <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer pt-2">
-                    <span>إظهار سهم أفضل نقلة</span>
+                    <span>{t("settings.soundToggle")}</span>
+                    <input
+                      type="checkbox"
+                      checked={prefs.soundEnabled}
+                      onChange={(e) =>
+                        updatePrefs({ soundEnabled: e.target.checked })
+                      }
+                      className="accent-[#81B64C] w-4 h-4"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer">
+                    <span>{t("settings.coordsToggle")}</span>
+                    <input
+                      type="checkbox"
+                      checked={prefs.showCoordinates}
+                      onChange={(e) =>
+                        updatePrefs({ showCoordinates: e.target.checked })
+                      }
+                      data-testid="settings-coords-toggle"
+                      className="accent-[#81B64C] w-4 h-4"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer">
+                    <span>{t("settings.bestArrowToggle")}</span>
                     <input
                       type="checkbox"
                       checked={prefs.showBestMoveArrow}
@@ -3206,7 +3440,7 @@ export default function Home() {
                     />
                   </label>
                   <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer">
-                    <span>حركات القطع المرئية</span>
+                    <span>{t("settings.animationsToggle")}</span>
                     <input
                       type="checkbox"
                       checked={prefs.animationsEnabled}
@@ -3231,6 +3465,7 @@ export default function Home() {
         soundPack={prefs.soundPack}
         soundEnabled={prefs.soundEnabled}
         animationsEnabled={prefs.animationsEnabled}
+        showCoordinates={prefs.showCoordinates}
         isSignedIn={Boolean(user)}
         onClose={() => setActiveModal(null)}
         onUpdatePuzzle={handleUpdatePuzzle}

@@ -22,14 +22,16 @@ import { normalizePgnForCache } from "./analysisCache";
 import { db, handleFirestoreError, OperationType } from "./firebase";
 import {
   BOARD_THEMES,
+  clampAnalysisDepth,
   clampBoardSizePx,
   DEFAULT_PREFERENCES,
+  isValidAppLanguage,
   PIECE_STYLES,
   SOUND_PACKS,
   type BoardThemeKey,
   type PieceStyleKey,
   type SoundPackKey,
-  type StudioPreferences,
+  type UserPreferences,
 } from "./preferences";
 
 function fnvHashHex(input: string): string {
@@ -297,42 +299,51 @@ export function filterAndSearchHistoryGames(
   });
 }
 
-export async function fetchCloudPreferences(
-  uid: string
-): Promise<Partial<StudioPreferences> | null> {
-  const path = `users/${uid}/preferences/settings`;
-  try {
-    const snap = await getDoc(doc(db, "users", uid, "preferences", "settings"));
-    if (!snap.exists()) return null;
-    const raw = snap.data() as Record<string, unknown>;
-    const out: Partial<StudioPreferences> = {};
-    if (typeof raw.boardTheme === "string" && raw.boardTheme in BOARD_THEMES) {
-      out.boardTheme = raw.boardTheme as BoardThemeKey;
-    }
-    if (typeof raw.pieceStyle === "string" && raw.pieceStyle in PIECE_STYLES) {
-      out.pieceStyle = raw.pieceStyle as PieceStyleKey;
-    }
-    if (typeof raw.soundPack === "string" && raw.soundPack in SOUND_PACKS) {
-      out.soundPack = raw.soundPack as SoundPackKey;
-    }
-    if (typeof raw.soundEnabled === "boolean") {
-      out.soundEnabled = raw.soundEnabled;
-    }
-    if (raw.boardSizePx === null || typeof raw.boardSizePx === "number") {
-      out.boardSizePx = clampBoardSizePx(raw.boardSizePx);
-    }
-    return out;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
+export function parseCloudPreferences(
+  raw: Record<string, unknown>
+): Partial<UserPreferences> {
+  const out: Partial<UserPreferences> = {};
+  if (isValidAppLanguage(raw.language)) {
+    out.language = raw.language;
   }
+  if (typeof raw.boardTheme === "string" && raw.boardTheme in BOARD_THEMES) {
+    out.boardTheme = raw.boardTheme as BoardThemeKey;
+  }
+  if (typeof raw.pieceStyle === "string" && raw.pieceStyle in PIECE_STYLES) {
+    out.pieceStyle = raw.pieceStyle as PieceStyleKey;
+  }
+  if (typeof raw.soundPack === "string" && raw.soundPack in SOUND_PACKS) {
+    out.soundPack = raw.soundPack as SoundPackKey;
+  }
+  if (typeof raw.soundEnabled === "boolean") {
+    out.soundEnabled = raw.soundEnabled;
+  }
+  if (typeof raw.animationsEnabled === "boolean") {
+    out.animationsEnabled = raw.animationsEnabled;
+  }
+  if (typeof raw.showCoordinates === "boolean") {
+    out.showCoordinates = raw.showCoordinates;
+  }
+  if (typeof raw.showBestMoveArrow === "boolean") {
+    out.showBestMoveArrow = raw.showBestMoveArrow;
+  }
+  if (raw.analysisMode === "deep" || raw.analysisMode === "standard") {
+    out.analysisMode = raw.analysisMode;
+  }
+  if (typeof raw.analysisDepth === "number" && Number.isFinite(raw.analysisDepth)) {
+    out.analysisDepth = clampAnalysisDepth(raw.analysisDepth);
+  }
+  if (raw.boardSizePx === null || typeof raw.boardSizePx === "number") {
+    out.boardSizePx = clampBoardSizePx(raw.boardSizePx);
+  }
+  return out;
 }
 
-export async function saveCloudPreferences(
-  uid: string,
-  prefs: StudioPreferences
-): Promise<void> {
-  const path = `users/${uid}/preferences/settings`;
-  const payload = {
+export function buildCloudPreferencesPayload(prefs: UserPreferences) {
+  return {
+    language: isValidAppLanguage(prefs.language)
+      ? prefs.language
+      : DEFAULT_PREFERENCES.language,
     boardTheme:
       prefs.boardTheme in BOARD_THEMES
         ? prefs.boardTheme
@@ -346,12 +357,44 @@ export async function saveCloudPreferences(
         ? prefs.soundPack
         : DEFAULT_PREFERENCES.soundPack,
     soundEnabled: Boolean(prefs.soundEnabled),
+    animationsEnabled: Boolean(prefs.animationsEnabled),
+    showCoordinates: Boolean(prefs.showCoordinates),
+    showBestMoveArrow: Boolean(prefs.showBestMoveArrow),
+    analysisMode:
+      prefs.analysisMode === "deep" || prefs.analysisMode === "standard"
+        ? prefs.analysisMode
+        : DEFAULT_PREFERENCES.analysisMode,
+    analysisDepth: clampAnalysisDepth(prefs.analysisDepth),
     boardSizePx: clampBoardSizePx(prefs.boardSizePx),
     updatedAt: new Date().toISOString().slice(0, 64),
   };
+}
+
+export async function fetchCloudPreferences(
+  uid: string
+): Promise<Partial<UserPreferences> | null> {
+  const path = `users/${uid}/preferences/settings`;
+  try {
+    const snap = await getDoc(doc(db, "users", uid, "preferences", "settings"));
+    if (!snap.exists()) return null;
+    const raw = snap.data() as Record<string, unknown>;
+    return parseCloudPreferences(raw);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveCloudPreferences(
+  uid: string,
+  prefs: UserPreferences
+): Promise<void> {
+  const path = `users/${uid}/preferences/settings`;
+  const payload = buildCloudPreferencesPayload(prefs);
 
   try {
-    await setDoc(doc(db, "users", uid, "preferences", "settings"), payload);
+    await setDoc(doc(db, "users", uid, "preferences", "settings"), payload, {
+      merge: true,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }

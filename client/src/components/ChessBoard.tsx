@@ -15,8 +15,10 @@ import {
   type BoardThemeKey,
   type PieceStyleKey,
 } from "@/lib/preferences";
+import { useLanguage } from "@/contexts/LanguageContext";
 import {
   BOARD_STAMPS_MAP,
+  getStampLabel,
   type BoardStampId,
 } from "./BoardAnnotationPalette";
 import { isLightSquare } from "@/lib/pgnUtils";
@@ -59,6 +61,7 @@ interface ChessBoardProps {
   bestMoveArrow?: { from: string; to: string } | null;
   threatArrow?: { from: string; to: string } | null;
   hintSquare?: string | null;
+  showCoordinates?: boolean;
   animationsEnabled?: boolean;
   animationKey?: string | number;
   gameEndResult?: "1-0" | "0-1" | "1/2-1/2" | null;
@@ -216,6 +219,7 @@ export const ChessBoard = memo(function ChessBoard({
   bestMoveArrow,
   threatArrow,
   hintSquare = null,
+  showCoordinates = true,
   animationsEnabled = true,
   animationKey,
   gameEndResult = null,
@@ -227,6 +231,7 @@ export const ChessBoard = memo(function ChessBoard({
   onBoardResetSize,
   onMoveAttempt,
 }: ChessBoardProps) {
+  const { language, dir, t } = useLanguage();
   const theme = BOARD_THEMES[themeKey];
   const boardRef = useRef<HTMLDivElement | null>(null);
 
@@ -742,8 +747,8 @@ export const ChessBoard = memo(function ChessBoard({
                   : "rgba(245, 214, 70, 0.42)"
                 : null;
 
-            const showRankLabel = cIdx === 0;
-            const showFileLabel = rIdx === 7;
+            const showRankLabel = showCoordinates && cIdx === 0;
+            const showFileLabel = showCoordinates && rIdx === 7;
             const coordColor = isLight ? theme.coordLight : theme.coordDark;
 
             const badgeAnimClass = animationsEnabled
@@ -889,7 +894,7 @@ export const ChessBoard = memo(function ChessBoard({
                   <div
                     data-stamp-square={square}
                     data-stamp-id={customStamp.id}
-                    aria-label={customStamp.labelAr}
+                    aria-label={getStampLabel(customStamp, language)}
                     className={`absolute ${
                       showBadge
                         ? `${rIdx === 0 ? "top-[3%]" : "-top-[14%]"} ${cIdx === 0 ? "left-[3%]" : "-left-[14%]"}`
@@ -912,10 +917,18 @@ export const ChessBoard = memo(function ChessBoard({
                     data-king-badge={kingEndBadge}
                     aria-label={
                       kingEndBadge === "win"
-                        ? "الملك الفائز"
+                        ? language === "ar"
+                          ? "الملك الفائز"
+                          : language === "fr"
+                            ? "Roi vainqueur"
+                            : "Winning King"
                         : kingEndBadge === "loss"
-                          ? "الملك الخاسر"
-                          : "تعادل"
+                          ? language === "ar"
+                            ? "الملك الخاسر"
+                            : language === "fr"
+                              ? "Roi vaincu"
+                              : "Losing King"
+                          : t("board.gameEnd.draw")
                     }
                     className={`absolute ${
                       showBadge
@@ -1169,10 +1182,12 @@ export const ChessBoard = memo(function ChessBoard({
       {/* Pawn Promotion Picker Modal */}
       {pendingPromotion && (
         <div
-          dir="rtl"
+          dir={dir}
           className="absolute inset-0 z-40 bg-[var(--surface-1)]/85 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-4"
         >
-          <p className="text-sm font-semibold text-white">اختر قطعة الترقية</p>
+          <p className="text-sm font-semibold text-white">
+            {t("board.promotionTitle")}
+          </p>
           <div className="flex items-center gap-2">
             {(["q", "r", "b", "n"] as const).map((promoPiece, idx) => (
               <button
@@ -1187,7 +1202,7 @@ export const ChessBoard = memo(function ChessBoard({
                   setPendingPromotion(null);
                 }}
                 className="w-14 h-14 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--accent-teal)]/40 p-2 flex flex-col items-center justify-center"
-                title={`اختصار ${idx + 1}`}
+                title={`${language === "ar" ? "اختصار" : language === "fr" ? "Raccourci" : "Shortcut"} ${idx + 1}`}
               >
                 <ChessPieceSvg
                   type={promoPiece}
@@ -1202,7 +1217,11 @@ export const ChessBoard = memo(function ChessBoard({
             onClick={() => setPendingPromotion(null)}
             className="text-xs text-[var(--text-muted)] hover:text-white"
           >
-            إلغاء (Esc)
+            {language === "ar"
+              ? "إلغاء (Esc)"
+              : language === "fr"
+                ? "Annuler (Échap)"
+                : "Cancel (Esc)"}
           </button>
         </div>
       )}
@@ -1213,8 +1232,8 @@ export const ChessBoard = memo(function ChessBoard({
         <button
           type="button"
           data-testid="board-resize-handle"
-          aria-label="تغيير حجم الرقعة"
-          title="اسحب لتغيير حجم الرقعة (نقر مزدوج لإعادة التعيين)"
+          aria-label={t("settings.boardSize")}
+          title={t("board.resizeHint")}
           onPointerDown={handleResizePointerDown}
           onDoubleClick={(e) => {
             e.preventDefault();

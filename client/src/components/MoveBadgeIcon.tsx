@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import {
   CLASSIFICATION_META,
+  getClassificationLabel,
   type MoveClassification,
 } from "@shared/chess";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 interface MoveBadgeIconProps {
   classification: MoveClassification;
@@ -70,7 +72,9 @@ export function MoveBadgeIcon({
   variant = "inline",
   className = "",
 }: MoveBadgeIconProps) {
+  const { language } = useLanguage();
   const meta = CLASSIFICATION_META[classification];
+  const label = getClassificationLabel(classification, language);
   const imgSpec = GENERATED_BADGE_IMAGES[classification];
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -82,12 +86,12 @@ export function MoveBadgeIcon({
   if (imgSpec && !imgFailed) {
     return (
       <span
-        title={meta.labelAr}
+        title={label}
         className={`inline-flex items-center justify-center shrink-0 rounded-full overflow-hidden select-none ${SIZE_MAP[size]} ${ringClass} ${className}`}
       >
         <img
           src={imgSpec.src}
-          alt={meta.labelAr}
+          alt={label}
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
           className={`w-full h-full object-cover ${imgSpec.scaleClass}`}
@@ -99,8 +103,8 @@ export function MoveBadgeIcon({
   if (classification === "forced") {
     return (
       <span
-        title={meta.labelAr}
-        aria-label={meta.labelAr}
+        title={label}
+        aria-label={label}
         className={`inline-flex items-center justify-center shrink-0 rounded-full text-white select-none bg-[#64748B] ${SIZE_MAP[size]} ${ringClass} ${className}`}
       >
         <svg
@@ -122,7 +126,7 @@ export function MoveBadgeIcon({
 
   return (
     <span
-      title={meta.labelAr}
+      title={label}
       className={`inline-flex items-center justify-center shrink-0 rounded-full font-mono text-[11px] font-extrabold text-white select-none ${SIZE_MAP[size]} ${ringClass} ${className}`}
       style={{ backgroundColor: meta.color }}
     >

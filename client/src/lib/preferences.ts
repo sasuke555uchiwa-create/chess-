@@ -1,4 +1,4 @@
-import type { AnalysisMode, GameReviewResult } from "@shared/chess";
+import type { AnalysisMode, AppLanguage, GameReviewResult } from "@shared/chess";
 
 export type BoardThemeKey =
   | "wood"
@@ -188,17 +188,21 @@ export const SOUND_PACKS: Record<SoundPackKey, SoundPackMeta> = {
   arcade_retro: { key: "arcade_retro", labelAr: "ريترو رقمي" },
 };
 
-export interface StudioPreferences {
+export interface UserPreferences {
+  language: AppLanguage;
   boardTheme: BoardThemeKey;
   pieceStyle: PieceStyleKey;
   soundPack: SoundPackKey;
   soundEnabled: boolean;
   animationsEnabled: boolean;
+  showCoordinates: boolean;
   showBestMoveArrow: boolean;
   analysisMode: AnalysisMode;
   analysisDepth: number;
   boardSizePx: number | null;
 }
+
+export type StudioPreferences = UserPreferences;
 
 const PREFS_KEY = "mirqab_chess_prefs_v1";
 const HISTORY_KEY = "mirqab_chess_history_v1";
@@ -213,51 +217,96 @@ export function clampBoardSizePx(value: unknown): number | null {
   );
 }
 
-export const DEFAULT_PREFERENCES: StudioPreferences = {
+export function clampAnalysisDepth(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 11;
+  return Math.round(Math.max(1, Math.min(30, value)));
+}
+
+export function isValidAppLanguage(value: unknown): value is AppLanguage {
+  return value === "en" || value === "fr" || value === "ar";
+}
+
+export const DEFAULT_PREFERENCES: UserPreferences = {
+  language: "en",
   boardTheme: "wood",
   pieceStyle: "classic",
   soundPack: "classic_wood",
   soundEnabled: true,
   animationsEnabled: true,
+  showCoordinates: true,
   showBestMoveArrow: true,
   analysisMode: "standard",
   analysisDepth: 11,
   boardSizePx: null,
 };
 
-export function loadPreferences(): StudioPreferences {
+export function sanitizeUserPreferences(
+  parsed: Partial<UserPreferences> | Record<string, unknown>,
+  fallback: UserPreferences = DEFAULT_PREFERENCES
+): UserPreferences {
+  return {
+    language: isValidAppLanguage(parsed.language)
+      ? parsed.language
+      : fallback.language,
+    boardTheme:
+      typeof parsed.boardTheme === "string" && parsed.boardTheme in BOARD_THEMES
+        ? (parsed.boardTheme as BoardThemeKey)
+        : fallback.boardTheme,
+    pieceStyle:
+      typeof parsed.pieceStyle === "string" && parsed.pieceStyle in PIECE_STYLES
+        ? (parsed.pieceStyle as PieceStyleKey)
+        : fallback.pieceStyle,
+    soundPack:
+      typeof parsed.soundPack === "string" && parsed.soundPack in SOUND_PACKS
+        ? (parsed.soundPack as SoundPackKey)
+        : fallback.soundPack,
+    soundEnabled:
+      typeof parsed.soundEnabled === "boolean"
+        ? parsed.soundEnabled
+        : fallback.soundEnabled,
+    animationsEnabled:
+      typeof parsed.animationsEnabled === "boolean"
+        ? parsed.animationsEnabled
+        : fallback.animationsEnabled,
+    showCoordinates:
+      typeof parsed.showCoordinates === "boolean"
+        ? parsed.showCoordinates
+        : fallback.showCoordinates,
+    showBestMoveArrow:
+      typeof parsed.showBestMoveArrow === "boolean"
+        ? parsed.showBestMoveArrow
+        : fallback.showBestMoveArrow,
+    analysisMode:
+      parsed.analysisMode === "deep" || parsed.analysisMode === "standard"
+        ? parsed.analysisMode
+        : fallback.analysisMode,
+    analysisDepth:
+      typeof parsed.analysisDepth === "number" &&
+      Number.isFinite(parsed.analysisDepth)
+        ? clampAnalysisDepth(parsed.analysisDepth)
+        : fallback.analysisDepth,
+    boardSizePx:
+      parsed.boardSizePx === null || typeof parsed.boardSizePx === "number"
+        ? clampBoardSizePx(parsed.boardSizePx)
+        : fallback.boardSizePx,
+  };
+}
+
+export function loadPreferences(): UserPreferences {
   try {
+    if (typeof localStorage === "undefined") return DEFAULT_PREFERENCES;
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) return DEFAULT_PREFERENCES;
-    const parsed = JSON.parse(raw) as Partial<StudioPreferences>;
-    return {
-      ...DEFAULT_PREFERENCES,
-      ...parsed,
-      boardTheme:
-        parsed.boardTheme && parsed.boardTheme in BOARD_THEMES
-          ? parsed.boardTheme
-          : DEFAULT_PREFERENCES.boardTheme,
-      pieceStyle:
-        parsed.pieceStyle && parsed.pieceStyle in PIECE_STYLES
-          ? parsed.pieceStyle
-          : DEFAULT_PREFERENCES.pieceStyle,
-      soundPack:
-        parsed.soundPack && parsed.soundPack in SOUND_PACKS
-          ? parsed.soundPack
-          : DEFAULT_PREFERENCES.soundPack,
-      analysisMode:
-        parsed.analysisMode === "deep" || parsed.analysisMode === "standard"
-          ? parsed.analysisMode
-          : DEFAULT_PREFERENCES.analysisMode,
-      boardSizePx: clampBoardSizePx(parsed.boardSizePx),
-    };
+    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    return sanitizeUserPreferences(parsed, DEFAULT_PREFERENCES);
   } catch {
     return DEFAULT_PREFERENCES;
   }
 }
 
-export function savePreferences(prefs: StudioPreferences): void {
+export function savePreferences(prefs: UserPreferences): void {
   try {
+    if (typeof localStorage === "undefined") return;
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {
     // ignore storage quota errors

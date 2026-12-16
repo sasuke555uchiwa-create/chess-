@@ -1,3 +1,5 @@
+export type AppLanguage = "en" | "fr" | "ar";
+
 export type MoveClassification =
   | "brilliant"
   | "great"
@@ -13,6 +15,10 @@ export type MoveClassification =
 
 export interface ClassificationMeta {
   key: MoveClassification;
+  labelEn: string;
+  shortEn: string;
+  labelFr: string;
+  shortFr: string;
   labelAr: string;
   shortAr: string;
   symbol: string;
@@ -25,6 +31,10 @@ export interface ClassificationMeta {
 export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta> = {
   brilliant: {
     key: "brilliant",
+    labelEn: "Brilliant",
+    shortEn: "Brilliant",
+    labelFr: "Brillant",
+    shortFr: "Brillant",
     labelAr: "مدهشة",
     shortAr: "مدهشة",
     symbol: "!!",
@@ -35,6 +45,10 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
   },
   great: {
     key: "great",
+    labelEn: "Great",
+    shortEn: "Great",
+    labelFr: "Très bon",
+    shortFr: "Très bon",
     labelAr: "رائعة",
     shortAr: "رائعة",
     symbol: "!",
@@ -45,6 +59,10 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
   },
   best: {
     key: "best",
+    labelEn: "Best",
+    shortEn: "Best",
+    labelFr: "Meilleur",
+    shortFr: "Meilleur",
     labelAr: "أفضل",
     shortAr: "أفضل",
     symbol: "★",
@@ -55,6 +73,10 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
   },
   excellent: {
     key: "excellent",
+    labelEn: "Excellent",
+    shortEn: "Excellent",
+    labelFr: "Excellent",
+    shortFr: "Excellent",
     labelAr: "ممتاز",
     shortAr: "ممتاز",
     symbol: "👍",
@@ -65,6 +87,10 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
   },
   good: {
     key: "good",
+    labelEn: "Good",
+    shortEn: "Good",
+    labelFr: "Bon",
+    shortFr: "Bon",
     labelAr: "جيد",
     shortAr: "جيد",
     symbol: "✓",
@@ -75,6 +101,10 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
   },
   book: {
     key: "book",
+    labelEn: "Book",
+    shortEn: "Book",
+    labelFr: "Théorie",
+    shortFr: "Théorie",
     labelAr: "كتاب",
     shortAr: "كتاب",
     symbol: "📖",
@@ -85,6 +115,10 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
   },
   forced: {
     key: "forced",
+    labelEn: "Forced",
+    shortEn: "Forced",
+    labelFr: "Forcé",
+    shortFr: "Forcé",
     labelAr: "إجبارية",
     shortAr: "إجبارية",
     symbol: "→",
@@ -95,6 +129,10 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
   },
   inaccuracy: {
     key: "inaccuracy",
+    labelEn: "Inaccuracy",
+    shortEn: "Inacc.",
+    labelFr: "Imprécision",
+    shortFr: "Impréc.",
     labelAr: "غير دقيقة",
     shortAr: "غير دقيقة",
     symbol: "?!",
@@ -105,6 +143,10 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
   },
   mistake: {
     key: "mistake",
+    labelEn: "Mistake",
+    shortEn: "Mistake",
+    labelFr: "Erreur",
+    shortFr: "Erreur",
     labelAr: "خطأ",
     shortAr: "خطأ",
     symbol: "?",
@@ -115,6 +157,10 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
   },
   miss: {
     key: "miss",
+    labelEn: "Miss",
+    shortEn: "Miss",
+    labelFr: "Occasion manquée",
+    shortFr: "Manqué",
     labelAr: "أضاعت فرصة",
     shortAr: "فرصة",
     symbol: "✕",
@@ -125,6 +171,10 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
   },
   blunder: {
     key: "blunder",
+    labelEn: "Blunder",
+    shortEn: "Blunder",
+    labelFr: "Gaffe",
+    shortFr: "Gaffe",
     labelAr: "خطأ فادح",
     shortAr: "فادح",
     symbol: "??",
@@ -134,6 +184,26 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
     squareTint: "rgba(250, 65, 45, 0.52)",
   },
 };
+
+export function getClassificationLabel(
+  classification: MoveClassification,
+  lang: AppLanguage
+): string {
+  const meta = CLASSIFICATION_META[classification];
+  if (lang === "fr") return meta.labelFr;
+  if (lang === "ar") return meta.labelAr;
+  return meta.labelEn;
+}
+
+export function getClassificationShortLabel(
+  classification: MoveClassification,
+  lang: AppLanguage
+): string {
+  const meta = CLASSIFICATION_META[classification];
+  if (lang === "fr") return meta.shortFr;
+  if (lang === "ar") return meta.shortAr;
+  return meta.shortEn;
+}
 
 export interface EvalScore {
   /** Centipawns from White's perspective (positive = White better) */
@@ -291,12 +361,16 @@ export interface TacticalMotifSummary {
   passedPawns: { white: string[]; black: string[] };
   bestMoveMotifs: string[];
   factsAr: string[];
+  facts?: string[];
+  language?: AppLanguage;
 }
 
 export interface CoachExplainResponse {
   configured: boolean;
   source: "gemini" | "tactical-engine";
   cached?: boolean;
+  language?: AppLanguage;
+  explanation?: string;
   explanationAr: string;
   motifs: TacticalMotifSummary;
   error?: string;
@@ -356,10 +430,16 @@ export interface TacticalPuzzle {
 }
 
 export interface SyncedPreferencesPayload {
+  language: AppLanguage;
   boardTheme: string;
   pieceStyle: string;
   soundPack: string;
   soundEnabled: boolean;
+  animationsEnabled: boolean;
+  showCoordinates: boolean;
+  showBestMoveArrow: boolean;
+  analysisMode: AnalysisMode;
+  analysisDepth: number;
   boardSizePx: number | null;
 }
 

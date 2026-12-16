@@ -1,5 +1,6 @@
 import React, { memo } from "react";
 import type { EvalScore } from "@shared/chess";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { evalToWinProbability, formatEvalDisplay } from "@/lib/chessEngine";
 
 interface EvalBarProps {
@@ -15,11 +16,14 @@ export const EvalBar = memo(function EvalBar({
   isCheckmate,
   isDraw,
 }: EvalBarProps) {
+  const { language, t } = useLanguage();
   const whitePct = isDraw ? 50 : evalToWinProbability(evalScore);
+  const mateWord =
+    language === "ar" ? "مات" : language === "fr" ? "Mat" : "Mate";
   const display = isCheckmate
-    ? "مات"
+    ? mateWord
     : isDraw
-      ? "تعادل"
+      ? t("eval.draw")
       : formatEvalDisplay(evalScore);
 
   const whiteBetter = whitePct >= 50;
@@ -30,8 +34,8 @@ export const EvalBar = memo(function EvalBar({
 
   return (
     <div
-      className="relative w-[22px] sm:w-[24px] self-stretch rounded-md overflow-hidden border border-[var(--border-subtle)] bg-[#23272E] select-none shrink-0"
-      aria-label={`شريط التقييم: ${display}`}
+      className="relative w-[26px] sm:w-[28px] self-stretch rounded-md overflow-hidden border border-[var(--border-subtle)] bg-[#23272E] select-none shrink-0"
+      aria-label={`${t("eval.chartTitle")}: ${display}`}
     >
       {/* White evaluation fill bar (dark base shows underneath) */}
       <div
@@ -47,7 +51,7 @@ export const EvalBar = memo(function EvalBar({
       {/* Crisp evaluation score inside leading half */}
       <div
         dir="ltr"
-        className="absolute inset-x-0 z-10 px-0.5 text-center font-mono tabular-nums text-[9px] font-bold tracking-tighter leading-none pointer-events-none"
+        className="absolute inset-x-0 z-10 px-0.5 text-center font-mono tabular-nums text-[8.5px] sm:text-[9px] font-bold tracking-tighter leading-none pointer-events-none"
         style={{
           color: badgeTextColor,
           top: badgeAtBottom ? "auto" : "5px",

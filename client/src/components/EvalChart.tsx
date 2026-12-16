@@ -9,8 +9,11 @@ import {
 } from "recharts";
 import {
   CLASSIFICATION_META,
+  getClassificationLabel,
   type AnalyzedMove,
+  type AppLanguage,
 } from "@shared/chess";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 interface EvalChartProps {
   moves: AnalyzedMove[];
@@ -33,6 +36,8 @@ interface StaticAreaChartProps {
   data: ChartPoint[];
   width: number;
   height: number;
+  language: AppLanguage;
+  dir: "ltr" | "rtl";
   onSelectPly: (ply: number) => void;
 }
 
@@ -40,6 +45,8 @@ const StaticEvalAreaChart = memo(function StaticEvalAreaChart({
   data,
   width,
   height,
+  language,
+  dir,
   onSelectPly,
 }: StaticAreaChartProps) {
   return (
@@ -76,19 +83,19 @@ const StaticEvalAreaChart = memo(function StaticEvalAreaChart({
             : null;
           return (
             <div
-              dir="rtl"
+              dir={dir}
               className="rounded-md bg-[var(--surface-1)] border border-[var(--border-strong)] px-2.5 py-1.5 shadow-xl text-xs space-y-0.5"
             >
               <div className="flex items-center gap-1.5">
                 <span className="font-mono font-bold text-white" dir="ltr">
                   {pt.label}
                 </span>
-                {meta && (
+                {meta && pt.classification && (
                   <span
                     className="text-[11px] font-semibold"
                     style={{ color: meta.color }}
                   >
-                    {meta.labelAr}
+                    {getClassificationLabel(pt.classification, language)}
                   </span>
                 )}
               </div>
@@ -179,6 +186,7 @@ export const EvalChart = memo(function EvalChart({
   currentPly,
   onSelectPly,
 }: EvalChartProps) {
+  const { language, dir, t } = useLanguage();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState<{ width: number; height: number }>({
     width: 0,
@@ -206,11 +214,14 @@ export const EvalChart = memo(function EvalChart({
     return () => observer.disconnect();
   }, []);
 
+  const startLabel =
+    language === "ar" ? "البداية" : language === "fr" ? "Début" : "Start";
+
   const data = useMemo<ChartPoint[]>(() => {
     const base: ChartPoint[] = [
       {
         ply: 0,
-        label: "البداية",
+        label: startLabel,
         cpClamped: 0.2,
         displayEval: "+0.2",
         color: "#20C5C7",
@@ -251,7 +262,7 @@ export const EvalChart = memo(function EvalChart({
     }
 
     return base;
-  }, [moves]);
+  }, [moves, startLabel]);
 
   const totalPlies = moves.length;
   const clampedPly = Math.max(0, Math.min(totalPlies, currentPly));
@@ -263,10 +274,14 @@ export const EvalChart = memo(function EvalChart({
     <div className="rounded-lg bg-[var(--surface-1)]/90 border border-[var(--border-subtle)] p-2.5">
       <div className="flex items-center justify-between mb-1.5 px-0.5">
         <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
-          منحنى التقييم
+          {t("eval.chartTitle")}
         </span>
         <span className="text-[10px] text-[var(--text-muted)]">
-          اضغط للانتقال لأي نقلة
+          {language === "ar"
+            ? "اضغط للانتقال لأي نقلة"
+            : language === "fr"
+              ? "Cliquez sur un coup"
+              : "Click any move to jump"}
         </span>
       </div>
 
@@ -281,6 +296,8 @@ export const EvalChart = memo(function EvalChart({
               data={data}
               width={size.width}
               height={size.height}
+              language={language}
+              dir={dir}
               onSelectPly={onSelectPly}
             />
             {/* Lightweight CSS vertical playhead needle overlaid with zero chart redraw */}
@@ -298,7 +315,7 @@ export const EvalChart = memo(function EvalChart({
           </>
         ) : (
           <div className="w-full h-full flex items-center justify-center text-xs text-[var(--text-muted)]">
-            جاري تهيئة الرسم...
+            {t("engine.loading")}
           </div>
         )}
       </div>

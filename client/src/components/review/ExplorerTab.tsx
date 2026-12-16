@@ -1,11 +1,14 @@
 import React, { memo, useEffect, useState } from "react";
 import { BookOpen, Compass, Cpu, Loader2, ShieldAlert } from "lucide-react";
 import {
-  CLASSIFICATION_META,
+  getClassificationLabel,
   type ExplorerResponse,
   type TablebaseResponse,
 } from "@shared/chess";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { formatEvalDisplay, type EngineLine } from "@/lib/chessEngine";
+import type { TranslationKey } from "@/lib/i18n";
+import { getLocalizedOpeningName } from "@/lib/openingBook";
 import { MoveBadgeIcon } from "../MoveBadgeIcon";
 import { ORDERED_BADGES } from "./constants";
 
@@ -19,7 +22,12 @@ interface ExplorerTabProps {
   mode: ExplorerViewMode;
   activeFen: string;
   freeLines: EngineLine[];
-  openingInfo?: { eco: string; nameAr: string } | null;
+  openingInfo?: {
+    eco: string;
+    nameAr?: string;
+    nameEn?: string;
+    nameFr?: string;
+  } | null;
   onApplyBestMove: (uci: string) => void;
 }
 
@@ -34,20 +42,23 @@ function countPiecesOnFen(fen: string): number {
   return count;
 }
 
-function translateTablebaseCategory(category?: string): string {
+function translateTablebaseCategory(
+  category: string | undefined,
+  t: (key: TranslationKey) => string
+): string {
   switch (category) {
     case "win":
-      return "فوز إجباري لصاحب الدور";
+      return t("endgame.cat.win");
     case "cursed-win":
-      return "فوز نظري (مقيّد بقاعدة 50 نقلة)";
+      return t("endgame.cat.cursed-win");
     case "draw":
-      return "تعادل نظري";
+      return t("endgame.cat.draw");
     case "blessed-loss":
-      return "خسارة نظرية (يمكن النجاة بقاعدة 50 نقلة)";
+      return t("endgame.cat.blessed-loss");
     case "loss":
-      return "خسارة إجبارية لصاحب الدور";
+      return t("endgame.cat.loss");
     default:
-      return "نهاية معروفة";
+      return t("endgame.known");
   }
 }
 
@@ -58,8 +69,10 @@ export const ExplorerTab = memo(function ExplorerTab({
   openingInfo,
   onApplyBestMove,
 }: ExplorerTabProps) {
+  const { language, t } = useLanguage();
   const pieceCount = countPiecesOnFen(activeFen);
   const isTablebaseEligible = pieceCount <= 7;
+  const localizedOpeningName = getLocalizedOpeningName(openingInfo, language);
 
   const [explorerData, setExplorerData] = useState<ExplorerResponse | null>(
     () => explorerClientCache.get(activeFen) ?? null
@@ -150,16 +163,16 @@ export const ExplorerTab = memo(function ExplorerTab({
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
               <Cpu className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-              <span>ترشيحات Stockfish 18 للموضع الحالي</span>
+              <span>{t("engineTab.title")}</span>
             </h3>
             <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
-              3 خطوط مرشّحة
+              {t("engineTab.linesCount")}
             </span>
           </div>
 
           {freeLines.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)]">
-              حرّك أي قطعة على الرقعة أو اختر نقلة لعرض خطوط التحليل الحية.
+              {t("engineTab.waiting")}
             </p>
           ) : (
             <div className="space-y-2">
@@ -178,7 +191,7 @@ export const ExplorerTab = memo(function ExplorerTab({
                       </span>
                       <span className="text-[var(--text-muted)]">·</span>
                       <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
-                        عمق {line.depth}
+                        {t("engineTab.depth", { depth: line.depth })}
                       </span>
                     </div>
                     <p
@@ -194,7 +207,7 @@ export const ExplorerTab = memo(function ExplorerTab({
                       onClick={() => onApplyBestMove(line.pvUci[0])}
                       className="px-2.5 py-1 rounded bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[11px] text-[var(--accent-primary)] font-semibold shrink-0 whitespace-nowrap border border-[var(--border-subtle)]"
                     >
-                      تنفيذ
+                      {t("review.applyMove")}
                     </button>
                   )}
                 </div>
@@ -206,23 +219,20 @@ export const ExplorerTab = memo(function ExplorerTab({
         {/* Classification Badge Legend */}
         <div className="rounded-lg bg-[var(--surface-2)]/55 border border-[var(--border-subtle)] p-3 space-y-2.5">
           <h3 className="text-xs font-semibold text-[var(--text-secondary)]">
-            دليل علامات التصنيف
+            {t("engineTab.legendTitle")}
           </h3>
           <div className="grid grid-cols-2 gap-2">
-            {ORDERED_BADGES.map((clsKey) => {
-              const meta = CLASSIFICATION_META[clsKey];
-              return (
-                <div
-                  key={clsKey}
-                  className="flex items-center gap-2.5 rounded-md bg-[var(--surface-1)]/80 px-2.5 py-2 border border-[var(--border-subtle)]"
-                >
-                  <MoveBadgeIcon classification={clsKey} size="sm" />
-                  <span className="text-xs text-[var(--text-primary)] font-medium">
-                    {meta.labelAr}
-                  </span>
-                </div>
-              );
-            })}
+            {ORDERED_BADGES.map((clsKey) => (
+              <div
+                key={clsKey}
+                className="flex items-center gap-2.5 rounded-md bg-[var(--surface-1)]/80 px-2.5 py-2 border border-[var(--border-subtle)]"
+              >
+                <MoveBadgeIcon classification={clsKey} size="sm" />
+                <span className="text-xs text-[var(--text-primary)] font-medium">
+                  {getClassificationLabel(clsKey, language)}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       </div>
@@ -232,16 +242,16 @@ export const ExplorerTab = memo(function ExplorerTab({
   if (mode === "openings") {
     return (
       <div className="space-y-3">
-        {openingInfo && (
+        {openingInfo && localizedOpeningName && (
           <div className="rounded-lg bg-[var(--surface-2)]/70 border border-[var(--border-subtle)] p-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Compass className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
               <div className="min-w-0">
                 <div className="text-[11px] text-[var(--text-muted)]">
-                  الافتتاحية المكتشفة
+                  {t("explorer.detectedOpening")}
                 </div>
                 <div className="text-xs font-semibold text-white truncate">
-                  {openingInfo.nameAr}
+                  {localizedOpeningName}
                 </div>
               </div>
             </div>
@@ -255,7 +265,7 @@ export const ExplorerTab = memo(function ExplorerTab({
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
               <BookOpen className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-              <span>مستكشف الافتتاحيات (Lichess)</span>
+              <span>{t("explorer.title")}</span>
             </h3>
             {cloudLoading && (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
@@ -264,22 +274,23 @@ export const ExplorerTab = memo(function ExplorerTab({
 
           {isTablebaseEligible ? (
             <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-              هذا الموضع يحتوي على {pieceCount} قطع فقط وهو من مواضع النهايات. افتح
-              تبويب «النهايات» لاستعراض جدول Syzygy الدقيق.
+              {t("explorer.tablebaseHint", { count: pieceCount })}
             </p>
           ) : explorerData && explorerData.moves.length > 0 ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
                 <span className="truncate">
                   {explorerData.source === "masters"
-                    ? "مباريات الأساتذة"
-                    : "قاعدة Lichess"}
+                    ? t("explorer.source.masters")
+                    : t("explorer.source.lichess")}
                   {explorerData.opening?.name
                     ? ` · ${explorerData.opening.name}`
                     : ""}
                 </span>
                 <span className="font-mono tabular-nums shrink-0">
-                  {explorerData.totalGames.toLocaleString("en-US")} مباراة
+                  {t("explorer.totalGames", {
+                    count: explorerData.totalGames.toLocaleString("en-US"),
+                  })}
                 </span>
               </div>
 
@@ -320,9 +331,7 @@ export const ExplorerTab = memo(function ExplorerTab({
             </div>
           ) : (
             <p className="text-xs text-[var(--text-muted)]">
-              {cloudLoading
-                ? "جارٍ البحث في قاعدة المباريات..."
-                : "خرج الموضع عن قاعدة الافتتاحيات المتاحة."}
+              {cloudLoading ? t("explorer.loading") : t("explorer.empty")}
             </p>
           )}
         </div>
@@ -336,7 +345,7 @@ export const ExplorerTab = memo(function ExplorerTab({
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
           <ShieldAlert className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-          <span>قاعدة النهايات (Syzygy ≤ 7 قطع)</span>
+          <span>{t("endgame.title")}</span>
         </h3>
         {cloudLoading && (
           <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
@@ -346,34 +355,31 @@ export const ExplorerTab = memo(function ExplorerTab({
       {!isTablebaseEligible ? (
         <div className="rounded-md bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3 text-xs text-[var(--text-muted)] leading-relaxed space-y-1">
           <p className="text-[var(--text-secondary)] font-medium">
-            عدد القطع الحالي على الرقعة: {pieceCount} قطعة
+            {t("endgame.pieceCount", { count: pieceCount })}
           </p>
-          <p>
-            قاعدة النهايات Syzygy توفر الحل النظري الدقيق للمواضع التي تحتوي على
-            7 قطع أو أقل (شاملة الملكين).
-          </p>
+          <p>{t("endgame.notEligible")}</p>
         </div>
       ) : tablebaseData?.eligible ? (
         <div className="space-y-2">
           <div className="text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center gap-2">
             <span className="font-semibold text-[var(--accent-primary)]">
-              {translateTablebaseCategory(tablebaseData.category)}
+              {translateTablebaseCategory(tablebaseData.category, t)}
             </span>
             {typeof tablebaseData.dtm === "number" && (
               <span className="font-mono tabular-nums text-[var(--text-muted)]">
-                · DTM {Math.abs(tablebaseData.dtm)}
+                · {t("endgame.dtm")} {Math.abs(tablebaseData.dtm)}
               </span>
             )}
             {typeof tablebaseData.dtz === "number" && (
               <span className="font-mono tabular-nums text-[var(--text-muted)]">
-                · DTZ {Math.abs(tablebaseData.dtz)}
+                · {t("endgame.dtz")} {Math.abs(tablebaseData.dtz)}
               </span>
             )}
           </div>
 
           {tablebaseData.moves.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)]">
-              لا توجد نقلات متاحة في جدول النهايات لهذا الموضع.
+              {t("endgame.noMoves")}
             </p>
           ) : (
             <div className="space-y-1.5">
@@ -388,11 +394,11 @@ export const ExplorerTab = memo(function ExplorerTab({
                     {m.san}
                   </span>
                   <span className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
-                    {translateTablebaseCategory(m.category)}
+                    {translateTablebaseCategory(m.category, t)}
                     {typeof m.dtm === "number"
                       ? ` · M${Math.abs(m.dtm)}`
                       : typeof m.dtz === "number"
-                        ? ` · DTZ ${Math.abs(m.dtz)}`
+                        ? ` · ${t("endgame.dtz")} ${Math.abs(m.dtz)}`
                         : ""}
                   </span>
                 </button>
@@ -402,9 +408,7 @@ export const ExplorerTab = memo(function ExplorerTab({
         </div>
       ) : (
         <p className="text-xs text-[var(--text-muted)]">
-          {cloudLoading
-            ? "جارٍ جلب تقييم Syzygy للنهاية..."
-            : "تعذّر جلب بيانات النهاية لهذا الموضع."}
+          {cloudLoading ? t("endgame.loading") : t("endgame.error")}
         </p>
       )}
     </div>

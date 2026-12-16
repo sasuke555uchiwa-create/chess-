@@ -8,6 +8,8 @@ import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { nanoid } from "nanoid";
 import {
   CLASSIFICATION_META,
+  getClassificationLabel,
+  type AppLanguage,
   type CoachExplainResponse,
   type EvalScore,
   type ExplorerMove,
@@ -49,8 +51,14 @@ function setBoundedCache<K, V>(map: Map<K, V>, key: K, val: V, limit: number) {
   }
 }
 
-function formatScoreForPrompt(score?: EvalScore): string {
-  if (!score) return "غير متاح";
+function normalizeCoachLanguage(raw: unknown): AppLanguage {
+  return raw === "fr" || raw === "ar" || raw === "en" ? raw : "en";
+}
+
+function formatScoreForPrompt(score: EvalScore | undefined, lang: AppLanguage): string {
+  if (!score) {
+    return lang === "ar" ? "غير متاح" : lang === "fr" ? "N/A" : "N/A";
+  }
   if (score.mate !== null) {
     return score.mate > 0 ? `+M${score.mate}` : `-M${Math.abs(score.mate)}`;
   }
@@ -63,14 +71,40 @@ function buildDeterministicCoachSummary(params: {
   bestMoveSan?: string | null;
   classification?: MoveClassification;
   motifs: TacticalMotifSummary;
+  lang: AppLanguage;
 }): string {
-  const { moveSan, bestMoveSan, classification, motifs } = params;
+  const { moveSan, bestMoveSan, classification, motifs, lang } = params;
   const clsLabel = classification
-    ? CLASSIFICATION_META[classification]?.labelAr ?? classification
-    : "نقلة";
+    ? getClassificationLabel(classification, lang)
+    : lang === "ar"
+      ? "نقلة"
+      : lang === "fr"
+        ? "Coup"
+        : "Move";
+  const facts = motifs.facts ?? motifs.factsAr;
 
-  if (motifs.factsAr.length > 0) {
-    return `تُصنَّف النقلة ${moveSan} (${clsLabel}). ${motifs.factsAr.slice(0, 2).join(" ")}`;
+  if (lang === "fr") {
+    if (facts.length > 0) {
+      return `Le coup ${moveSan} est classé « ${clsLabel} ». ${facts.slice(0, 2).join(" ")}`;
+    }
+    if (bestMoveSan && bestMoveSan !== moveSan) {
+      return `Le coup ${moveSan} est classé « ${clsLabel} » ; le meilleur coup selon Stockfish était ${bestMoveSan} pour conserver l'initiative.`;
+    }
+    return `Le coup ${moveSan} (${clsLabel}) répond bien aux exigences de la position.`;
+  }
+
+  if (lang === "en") {
+    if (facts.length > 0) {
+      return `${moveSan} is classified as ${clsLabel}. ${facts.slice(0, 2).join(" ")}`;
+    }
+    if (bestMoveSan && bestMoveSan !== moveSan) {
+      return `${moveSan} is classified as ${clsLabel}; Stockfish preferred ${bestMoveSan} to keep the initiative and piece coordination.`;
+    }
+    return `${moveSan} (${clsLabel}) fits the demands of the current position.`;
+  }
+
+  if (facts.length > 0) {
+    return `تُصنَّف النقلة ${moveSan} (${clsLabel}). ${facts.slice(0, 2).join(" ")}`;
   }
   if (bestMoveSan && bestMoveSan !== moveSan) {
     return `تُصنَّف النقلة ${moveSan} (${clsLabel})؛ كانت النقلة الأفضل وفق المحرك هي ${bestMoveSan} للحفاظ على المبادرة وتماسك القطع.`;
@@ -320,7 +354,7 @@ export function createApp() {
     res.json({ review: item });
   });
 
-  // Hybrid Arabic AI Coach Endpoint (Deterministic Chess.js Motifs + Gemini 4 Hydrogen)
+  // Hybrid Multi-Language AI Coach Endpoint (Deterministic Chess.js Motifs + Gemini 4 Hydrogen)
   app.post("/api/coach/explain", async (req, res) => {
     const {
       fenBefore,
@@ -332,6 +366,7 @@ export function createApp() {
       evalBefore,
       evalAfter,
       cpLoss,
+      language: rawLanguage,
     } = req.body as {
       fenBefore?: string;
       moveSan?: string;
@@ -342,21 +377,36 @@ export function createApp() {
       evalBefore?: EvalScore;
       evalAfter?: EvalScore;
       cpLoss?: number;
+      language?: AppLanguage;
     };
 
+    const lang = normalizeCoachLanguage(rawLanguage);
+
     if (!fenBefore || !moveSan) {
-      return res
-        .status(400)
-        .json({ error: "بيانات الموضع والنقلة مطلوبة للشرح." });
+      return res.status(400).json({
+        error:
+          lang === "ar"
+            ? "بيانات الموضع والنقلة مطلوبة للشرح."
+            : lang === "fr"
+              ? "La position et le coup sont requis."
+              : "Position and move are required.",
+      });
     }
 
     try {
       new Chess(fenBefore);
     } catch {
-      return res.status(400).json({ error: "صيغة FEN غير صالحة." });
+      return res.status(400).json({
+        error:
+          lang === "ar"
+            ? "صيغة FEN غير صالحة."
+            : lang === "fr"
+              ? "Format FEN invalide."
+              : "Invalid FEN string.",
+      });
     }
 
-    const cacheKey = `${fenBefore}_${moveSan}`;
+    const cacheKey = `${fenBefore}_${moveSan}_${lang}`;
     const cachedHit = coachCache.get(cacheKey);
     if (cachedHit) {
       return res.json({ ...cachedHit, cached: true });
@@ -367,19 +417,24 @@ export function createApp() {
       moveSan,
       bestMoveUci,
       bestMoveSan,
+      language: lang,
     });
 
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
+      const summary = buildDeterministicCoachSummary({
+        moveSan,
+        bestMoveSan,
+        classification,
+        motifs,
+        lang,
+      });
       const payload: CoachExplainResponse = {
         configured: false,
         source: "tactical-engine",
-        explanationAr: buildDeterministicCoachSummary({
-          moveSan,
-          bestMoveSan,
-          classification,
-          motifs,
-        }),
+        language: lang,
+        explanation: summary,
+        explanationAr: summary,
         motifs,
       };
       return res.json(payload);
@@ -396,44 +451,90 @@ export function createApp() {
       });
 
       const clsLabel = classification
-        ? CLASSIFICATION_META[classification]?.labelAr ?? classification
-        : "نقلة";
+        ? getClassificationLabel(classification, lang)
+        : lang === "ar"
+          ? "نقلة"
+          : lang === "fr"
+            ? "Coup"
+            : "Move";
+      const facts = motifs.facts ?? motifs.factsAr;
 
-      const prompt = [
-        `الموضع (FEN قبل النقلة): ${fenBefore}`,
-        `النقلة الملعوبة: ${moveSan} (التصنيف: ${clsLabel})`,
-        `التقييم قبل النقلة: ${formatScoreForPrompt(evalBefore)} | بعد النقلة: ${formatScoreForPrompt(evalAfter)} | الخسارة بالسنتي-بيدق: ${Math.round(cpLoss ?? 0)}`,
-        bestMoveSan ? `أفضل نقلة حسب Stockfish: ${bestMoveSan}` : "",
-        Array.isArray(pvSan) && pvSan.length > 0
-          ? `أفضل تسلسل متوقع (PV): ${pvSan.slice(0, 5).join(" ")}`
-          : "",
-        motifs.factsAr.length > 0
-          ? `حقائق تكتيكية مستخلصة من الرقعة:\n- ${motifs.factsAr.join("\n- ")}`
-          : "حقائق تكتيكية: لا توجد تهديدات فورية ظاهرة على القطع.",
-        "اشرح باللغة العربية الفصحى الواضحة في جملتين إلى 3 جمل كحد أقصى لماذا نجحت النقلة الملعوبة أو فشلت، وما الذي يحققه التفريع الأفضل.",
-      ]
-        .filter(Boolean)
-        .join("\n");
+      const prompt =
+        lang === "fr"
+          ? [
+              `Position (FEN avant le coup) : ${fenBefore}`,
+              `Coup joué : ${moveSan} (Classification : ${clsLabel})`,
+              `Évaluation avant : ${formatScoreForPrompt(evalBefore, lang)} | après : ${formatScoreForPrompt(evalAfter, lang)} | Perte en centipions : ${Math.round(cpLoss ?? 0)}`,
+              bestMoveSan ? `Meilleur coup selon Stockfish : ${bestMoveSan}` : "",
+              Array.isArray(pvSan) && pvSan.length > 0
+                ? `Meilleure suite (PV) : ${pvSan.slice(0, 5).join(" ")}`
+                : "",
+              facts.length > 0
+                ? `Faits tactiques extraits de l'échiquier :\n- ${facts.join("\n- ")}`
+                : "Faits tactiques : aucune menace tactique immédiate.",
+              "Expliquez clairement en français en 2 à 3 phrases maximum pourquoi le coup joué a réussi ou échoué, et ce que la meilleure suite accomplit.",
+            ]
+              .filter(Boolean)
+              .join("\n")
+          : lang === "en"
+            ? [
+                `Position (FEN before move): ${fenBefore}`,
+                `Played move: ${moveSan} (Classification: ${clsLabel})`,
+                `Evaluation before: ${formatScoreForPrompt(evalBefore, lang)} | after: ${formatScoreForPrompt(evalAfter, lang)} | Centipawn loss: ${Math.round(cpLoss ?? 0)}`,
+                bestMoveSan ? `Stockfish best move: ${bestMoveSan}` : "",
+                Array.isArray(pvSan) && pvSan.length > 0
+                  ? `Expected principal variation (PV): ${pvSan.slice(0, 5).join(" ")}`
+                  : "",
+                facts.length > 0
+                  ? `Extracted tactical facts from the board:\n- ${facts.join("\n- ")}`
+                  : "Tactical facts: no immediate tactical threats detected.",
+                "Explain clearly in English in 2 to 3 concise sentences why the played move succeeded or failed, and what the strongest continuation achieves.",
+              ]
+                .filter(Boolean)
+                .join("\n")
+            : [
+                `الموضع (FEN قبل النقلة): ${fenBefore}`,
+                `النقلة الملعوبة: ${moveSan} (التصنيف: ${clsLabel})`,
+                `التقييم قبل النقلة: ${formatScoreForPrompt(evalBefore, lang)} | بعد النقلة: ${formatScoreForPrompt(evalAfter, lang)} | الخسارة بالسنتي-بيدق: ${Math.round(cpLoss ?? 0)}`,
+                bestMoveSan ? `أفضل نقلة حسب Stockfish: ${bestMoveSan}` : "",
+                Array.isArray(pvSan) && pvSan.length > 0
+                  ? `أفضل تسلسل متوقع (PV): ${pvSan.slice(0, 5).join(" ")}`
+                  : "",
+                facts.length > 0
+                  ? `حقائق تكتيكية مستخلصة من الرقعة:\n- ${facts.join("\n- ")}`
+                  : "حقائق تكتيكية: لا توجد تهديدات فورية ظاهرة على القطع.",
+                "اشرح باللغة العربية الفصحى الواضحة في جملتين إلى 3 جمل كحد أقصى لماذا نجحت النقلة الملعوبة أو فشلت، وما الذي يحققه التفريع الأفضل.",
+              ]
+                .filter(Boolean)
+                .join("\n");
+
+      const systemInstruction =
+        lang === "fr"
+          ? "Vous êtes un entraîneur d'échecs expert qui explique en français clair et direct. Basez-vous uniquement sur les faits extraits de l'échiquier et les lignes de Stockfish sans inventer de coups. Répondez en 2 à 3 phrases concises et utiles sans formule d'introduction."
+          : lang === "en"
+            ? "You are an expert chess coach explaining in clear, direct English. Stick strictly to the extracted board facts and Stockfish lines without inventing moves. Answer in 2 to 3 focused, helpful sentences with no filler preamble."
+            : "أنت مدرب شطرنج خبير يشرح باللغة العربية الفصحى السلسة والمباشرة. التزم بالحقائق المستخلصة من الرقعة وخطوط Stockfish فقط دون اختراع نقلات. أجب في جملتين إلى ثلاث جمل مركّزة ومفيدة للاعب دون مقدمات إنشائية.";
 
       const response = await ai.models.generateContent({
         model: "gemini-4-hydrogen",
         contents: prompt,
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          systemInstruction:
-            "أنت مدرب شطرنج خبير يشرح باللغة العربية الفصحى السلسة والمباشرة. التزم بالحقائق المستخلصة من الرقعة وخطوط Stockfish فقط دون اختراع نقلات. أجب في جملتين إلى ثلاث جمل مركّزة ومفيدة للاعب دون مقدمات إنشائية.",
+          systemInstruction,
         },
       });
 
       const text = (response.text || "").trim();
       if (!text) {
-        throw new Error("استجابة فارغة من خدمة المدرب الذكي.");
+        throw new Error("Empty response from AI coach service.");
       }
 
       const payload: CoachExplainResponse = {
         configured: true,
         source: "gemini",
         cached: false,
+        language: lang,
+        explanation: text,
         explanationAr: text,
         motifs,
       };
@@ -443,16 +544,24 @@ export function createApp() {
       const msg =
         error instanceof Error
           ? error.message
-          : "تعذّر الحصول على شرح المدرب الذكي حاليًا.";
+          : lang === "ar"
+            ? "تعذّر الحصول على شرح المدرب الذكي حاليًا."
+            : lang === "fr"
+              ? "Impossible d'obtenir l'explication du coach IA."
+              : "Could not fetch AI coach explanation.";
+      const fallbackText = buildDeterministicCoachSummary({
+        moveSan,
+        bestMoveSan,
+        classification,
+        motifs,
+        lang,
+      });
       const fallbackPayload: CoachExplainResponse = {
         configured: true,
         source: "tactical-engine",
-        explanationAr: buildDeterministicCoachSummary({
-          moveSan,
-          bestMoveSan,
-          classification,
-          motifs,
-        }),
+        language: lang,
+        explanation: fallbackText,
+        explanationAr: fallbackText,
         motifs,
         error: msg,
       };

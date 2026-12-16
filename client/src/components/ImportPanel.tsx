@@ -16,6 +16,7 @@ import type {
   ChessComUserGame,
   ImportedGameResponse,
 } from "@shared/chess";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { SAMPLE_TRAINING_PGN } from "@/lib/pgnUtils";
 
 export interface LoadedGameMeta {
@@ -47,6 +48,7 @@ export function ImportPanel({
   analysisMode = "standard",
   onAnalysisModeChange,
 }: ImportPanelProps) {
+  const { t, dir } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pgnTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [urlInput, setUrlInput] = useState("");
@@ -71,7 +73,7 @@ export function ImportPanel({
         error?: string;
       };
       if (!res.ok || !data.pgn) {
-        setErrorMsg(data.error || "تعذّر استيراد المباراة من الرابط.");
+        setErrorMsg(data.error || t("import.errUrl"));
         return;
       }
       onPgnInputChange(data.pgn);
@@ -83,7 +85,7 @@ export function ImportPanel({
         blackTitle: data.blackTitle,
       });
     } catch {
-      setErrorMsg("تعذّر الاتصال بالخادم لاستيراد الرابط.");
+      setErrorMsg(t("import.errUrlNetwork"));
     } finally {
       setLoadingUrl(false);
     }
@@ -104,12 +106,12 @@ export function ImportPanel({
         error?: string;
       };
       if (!res.ok || !data.games) {
-        setErrorMsg(data.error || "تعذّر جلب مباريات هذا الحساب.");
+        setErrorMsg(data.error || t("import.errUser"));
         return;
       }
       setUserGames(data.games);
     } catch {
-      setErrorMsg("تعذّر الاتصال بواجهة Chess.com حاليًا.");
+      setErrorMsg(t("import.errUserNetwork"));
     } finally {
       setLoadingUser(false);
     }
@@ -123,7 +125,7 @@ export function ImportPanel({
     reader.onload = () => {
       const text = typeof reader.result === "string" ? reader.result : "";
       if (!text.trim()) {
-        setErrorMsg("الملف المختار فارغ.");
+        setErrorMsg(t("import.errEmptyFile"));
         return;
       }
       onPgnInputChange(text);
@@ -140,15 +142,15 @@ export function ImportPanel({
         const clipText = await navigator.clipboard.readText();
         if (clipText.trim()) {
           onPgnInputChange(clipText);
-          toast.success("تم لصق نص PGN.");
+          toast.success(t("import.pastedToast"));
           return;
         }
       }
       pgnTextareaRef.current?.focus();
-      toast.info("الحافظة فارغة أو اضغط Ctrl+V للصق النص داخل المربع.");
+      toast.info(t("import.pasteEmptyToast"));
     } catch {
       pgnTextareaRef.current?.focus();
-      toast.info("اضغط Ctrl+V للصق النص داخل المربع.");
+      toast.info(t("import.pasteFallback"));
     }
   };
 
@@ -173,7 +175,7 @@ export function ImportPanel({
       <form onSubmit={handleImportUrl} className="space-y-2">
         <label className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
           <Link2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-          استيراد من رابط Lichess أو Chess.com
+          {t("import.urlLabel")}
         </label>
         <div className="flex gap-1.5">
           <input
@@ -181,7 +183,7 @@ export function ImportPanel({
             dir="ltr"
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
-            placeholder="https://lichess.org/... أو chess.com/game/live/..."
+            placeholder={t("import.urlPlaceholder")}
             className={`flex-1 min-w-0 h-10 rounded-lg bg-[var(--background)] border border-[var(--border-strong)] px-3 py-2 text-[13px] leading-6 ${
               urlInput ? "font-mono" : "font-sans"
             } text-white placeholder:font-sans placeholder:text-[var(--text-muted)]/65 focus:outline-none focus:border-[var(--accent-primary)]`}
@@ -194,7 +196,7 @@ export function ImportPanel({
             {loadingUrl ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
-              "جلب"
+              t("import.fetchBtn")
             )}
           </button>
         </div>
@@ -204,15 +206,15 @@ export function ImportPanel({
       <form onSubmit={handleSearchChessComUser} className="space-y-2">
         <label className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
           <UserSearch className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-          أحدث مباريات حساب Chess.com
+          {t("import.userLabel")}
         </label>
         <div className="flex gap-1.5">
           <input
             type="text"
-            dir={usernameInput ? "ltr" : "rtl"}
+            dir={usernameInput ? "ltr" : dir}
             value={usernameInput}
             onChange={(e) => setUsernameInput(e.target.value)}
-            placeholder="اسم المستخدم (مثل: Hikaru)"
+            placeholder={t("import.userPlaceholder")}
             className={`flex-1 min-w-0 h-10 rounded-lg bg-[var(--background)] border border-[var(--border-strong)] px-3 py-2 text-[13px] leading-6 ${
               usernameInput ? "font-mono" : "font-sans"
             } text-white placeholder:font-sans placeholder:text-[var(--text-muted)]/65 focus:outline-none focus:border-[var(--accent-primary)]`}
@@ -225,7 +227,7 @@ export function ImportPanel({
             {loadingUser ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
-              "بحث"
+              t("import.searchBtn")
             )}
           </button>
         </div>
@@ -246,7 +248,7 @@ export function ImportPanel({
                     blackTitle: g.blackTitle ?? g.black.title ?? null,
                   });
                 }}
-                className="w-full text-right rounded-md bg-[var(--surface-1)] hover:bg-[var(--surface-2)] px-2.5 py-2 text-xs border border-[var(--border-subtle)]"
+                className="w-full text-start rounded-md bg-[var(--surface-1)] hover:bg-[var(--surface-2)] px-2.5 py-2 text-xs border border-[var(--border-subtle)]"
               >
                 <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[var(--text-primary)]">
                   <span className="truncate" dir="ltr">
@@ -269,18 +271,18 @@ export function ImportPanel({
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <label className="text-xs font-semibold text-[var(--text-secondary)]">
-            لصق نص PGN أو رفع ملف
+            {t("import.pgnLabel")}
           </label>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={handlePastePgn}
-              aria-label="لصق نص PGN"
-              title="لصق من الحافظة"
+              aria-label={t("import.pasteBtn")}
+              title={t("import.pasteTitle")}
               className="px-2 py-1 rounded bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[11px] text-[var(--accent-primary)] flex items-center gap-1 border border-[var(--border-subtle)] whitespace-nowrap"
             >
               <ClipboardPaste className="w-3 h-3" />
-              لصق
+              {t("import.pasteBtn")}
             </button>
             <button
               type="button"
@@ -288,7 +290,7 @@ export function ImportPanel({
               className="px-2 py-1 rounded bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[11px] text-[var(--text-secondary)] flex items-center gap-1 border border-[var(--border-subtle)] whitespace-nowrap"
             >
               <FileUp className="w-3 h-3 text-[var(--accent-primary)]" />
-              ملف PGN
+              {t("import.fileBtn")}
             </button>
             <input
               ref={fileInputRef}
@@ -307,26 +309,26 @@ export function ImportPanel({
             rows={5}
             value={pgnInput}
             onChange={(e) => onPgnInputChange(e.target.value)}
-            placeholder='[Event "..."]&#10;1. e4 e5 2. Nf3 Nc6 ...'
+            placeholder={t("import.pgnPlaceholder")}
             className="w-full rounded-lg bg-[var(--background)] border border-[var(--border-strong)] p-2.5 pb-10 text-xs leading-5 font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 focus:outline-none focus:border-[var(--accent-primary)] resize-y"
           />
           <button
             type="button"
             disabled={pgnInput.length === 0}
             onClick={handleClearPgn}
-            aria-label="حذف نص PGN"
-            title="حذف نص PGN"
-            className="absolute bottom-2.5 right-3 z-10 px-2.5 py-1 rounded-md bg-[var(--surface-2)]/95 hover:bg-[#CA3431]/25 disabled:opacity-35 disabled:cursor-not-allowed text-[11px] font-semibold text-[#FCA5A5] disabled:text-[var(--text-muted)] border border-[#CA3431]/40 disabled:border-[var(--border-subtle)] shadow-sm flex items-center gap-1 whitespace-nowrap"
+            aria-label={t("import.clear")}
+            title={t("import.clear")}
+            className="absolute bottom-2.5 end-3 z-10 px-2.5 py-1 rounded-md bg-[var(--surface-2)]/95 hover:bg-[#CA3431]/25 disabled:opacity-35 disabled:cursor-not-allowed text-[11px] font-semibold text-[#FCA5A5] disabled:text-[var(--text-muted)] border border-[#CA3431]/40 disabled:border-[var(--border-subtle)] shadow-sm flex items-center gap-1 whitespace-nowrap"
           >
             <Trash2 className="w-3 h-3" />
-            <span>حذف</span>
+            <span>{t("import.clear")}</span>
           </button>
         </div>
 
         {onAnalysisModeChange && (
           <div className="space-y-1.5 pt-1">
             <span className="text-[11px] font-semibold text-[var(--text-secondary)] block">
-              وضع التحليل
+              {t("import.modeTitle")}
             </span>
             <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[var(--background)] border border-[var(--border-subtle)]">
               <button
@@ -340,7 +342,7 @@ export function ImportPanel({
                     : "text-[var(--text-muted)] hover:text-white"
                 }`}
               >
-                تحليل قياسي (سريع)
+                {t("analysis.standardMode")}
               </button>
               <button
                 type="button"
@@ -353,7 +355,7 @@ export function ImportPanel({
                     : "text-[var(--text-muted)] hover:text-white"
                 }`}
               >
-                تحليل عميق (عمق 18)
+                {t("analysis.deepMode")}
               </button>
             </div>
           </div>
@@ -371,7 +373,7 @@ export function ImportPanel({
             ) : (
               <Sparkles className="w-4 h-4" />
             )}
-            <span>حلّل المباراة</span>
+            <span>{t("import.submitPgn")}</span>
           </button>
 
           <div className="grid grid-cols-2 gap-2">
@@ -382,7 +384,7 @@ export function ImportPanel({
               className="py-2 px-3 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] disabled:opacity-40 text-xs font-semibold text-[var(--text-secondary)] border border-[var(--border-subtle)] flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <Play className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-              استعراض فقط
+              {t("import.browseOnly")}
             </button>
 
             <button
@@ -394,7 +396,7 @@ export function ImportPanel({
               className="py-2 px-3 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-xs font-semibold text-[var(--accent-primary)] border border-[var(--border-subtle)] flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <BookOpen className="w-3.5 h-3.5" />
-              المباراة التدريبية
+              {t("import.trainingGame")}
             </button>
           </div>
         </div>

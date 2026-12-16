@@ -2,6 +2,7 @@ import React, { memo, useEffect, useRef, useState } from "react";
 import {
   Bot,
   ChevronLeft,
+  ChevronRight,
   FastForward,
   Loader2,
   Play,
@@ -9,11 +10,19 @@ import {
 } from "lucide-react";
 import {
   CLASSIFICATION_META,
+  getClassificationLabel,
   type AnalyzedMove,
   type CoachExplainResponse,
   type GameReviewResult,
 } from "@shared/chess";
-import { formatEvalDisplay } from "@/lib/chessEngine";
+import { useLanguage } from "@/contexts/LanguageContext";
+import {
+  formatEvalDisplay,
+  getLocalizedCoachVerdict,
+  getLocalizedMoveExplanation,
+  getLocalizedTacticalTag,
+} from "@/lib/chessEngine";
+import { getLocalizedOpeningName } from "@/lib/openingBook";
 import { MirqabLogo } from "../MirqabLogo";
 import { MoveBadgeIcon } from "../MoveBadgeIcon";
 
@@ -60,8 +69,9 @@ export const CoachCard = memo(function CoachCard({
   onStartRetry,
   onExitBranch,
 }: CoachCardProps) {
+  const { language, isRtl, t } = useLanguage();
   const activeCoachKey = analyzedMove
-    ? `${analyzedMove.fenBefore}_${analyzedMove.san}`
+    ? `${analyzedMove.fenBefore}_${analyzedMove.san}_${language}`
     : null;
 
   const [cachedEntry, setCachedEntry] = useState<CoachExplainResponse | null>(
@@ -83,6 +93,11 @@ export const CoachCard = memo(function CoachCard({
     };
   }, [activeCoachKey]);
 
+  const bubblePointerClass = isRtl
+    ? "w-3 h-3 rotate-45 bg-[#262522] border-t border-r border-white/10 absolute top-4 -right-[7px]"
+    : "w-3 h-3 rotate-45 bg-[#262522] border-b border-l border-white/10 absolute top-4 -left-[7px]";
+  const ForwardChevron = isRtl ? ChevronLeft : ChevronRight;
+
   if (isBranchEvaluating) {
     return (
       <div className="flex items-start gap-3" data-testid="coach-thinking-card">
@@ -91,15 +106,12 @@ export const CoachCard = memo(function CoachCard({
             <MirqabLogo className="w-8 h-8" />
           </div>
           <span className="text-[10px] font-semibold text-[var(--text-muted)]">
-            المدرب
+            {t("coach.shortName")}
           </span>
         </div>
 
         <div className="flex-1 min-w-0 bg-[#262522] border border-white/10 rounded-xl relative p-3.5 space-y-2.5 shadow-md">
-          <span
-            aria-hidden="true"
-            className="w-3 h-3 rotate-45 bg-[#262522] border-t border-r border-white/10 absolute top-4 -right-[7px]"
-          />
+          <span aria-hidden="true" className={bubblePointerClass} />
 
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -114,7 +126,7 @@ export const CoachCard = memo(function CoachCard({
                 </span>
               )}
               <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
-                يفكر المدرب قليلاً...
+                {t("coach.thinking")}
               </span>
             </div>
             <div className="h-5 w-12 rounded bg-white/10 animate-pulse shrink-0" />
@@ -137,22 +149,19 @@ export const CoachCard = memo(function CoachCard({
             <MirqabLogo className="w-8 h-8" />
           </div>
           <span className="text-[10px] font-semibold text-[var(--text-muted)]">
-            المدرب
+            {t("coach.shortName")}
           </span>
         </div>
 
         <div className="flex-1 min-w-0 bg-[#262522] border border-white/10 rounded-xl relative p-3.5 flex items-center justify-between gap-2.5 shadow-md">
-          <span
-            aria-hidden="true"
-            className="w-3 h-3 rotate-45 bg-[#262522] border-t border-r border-white/10 absolute top-4 -right-[7px]"
-          />
+          <span aria-hidden="true" className={bubblePointerClass} />
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
             {isBranchMode
-              ? "استعرض تفريعتك الحرة على الرقعة أو اضغط العودة للمباراة."
+              ? t("coach.emptyBranch")
               : review
-                ? review.coachVerdictAr ||
-                  "اختر أي نقلة من الدفتر أو المنحنى لقراءة تعليق المدرب واستعراض البدائل."
-                : "اضغط «حلّل المباراة» لتشغيل مراجعة Stockfish 18 الكاملة وتقييم كل نقلة."}
+                ? getLocalizedCoachVerdict(review, language) ||
+                  t("coach.emptyReview")
+                : t("coach.emptyStart")}
           </p>
           {isBranchMode && onExitBranch ? (
             <button
@@ -160,7 +169,7 @@ export const CoachCard = memo(function CoachCard({
               onClick={onExitBranch}
               className="btn-chess-primary px-3 py-1.5 text-xs whitespace-nowrap shrink-0"
             >
-              العودة للمباراة
+              {t("coach.exitSandbox")}
             </button>
           ) : (
             review &&
@@ -170,8 +179,8 @@ export const CoachCard = memo(function CoachCard({
                 onClick={() => onSelectPly(1)}
                 className="btn-chess-primary px-3 py-1.5 text-xs flex items-center gap-1 whitespace-nowrap shrink-0"
               >
-                <span>ابدأ</span>
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>{t("coach.beginBtn")}</span>
+                <ForwardChevron className="w-3.5 h-3.5" />
               </button>
             )
           )}
@@ -217,13 +226,14 @@ export const CoachCard = memo(function CoachCard({
           evalBefore: analyzedMove.evalBefore,
           evalAfter: analyzedMove.evalAfter,
           cpLoss: analyzedMove.cpLoss,
+          language,
         }),
       });
       const data = (await res.json()) as CoachExplainResponse & {
         error?: string;
       };
       if (!res.ok) {
-        throw new Error(data.error || "تعذّر جلب تحليل المدرب الذكي.");
+        throw new Error(data.error || t("coach.errFetch"));
       }
       coachClientCache.set(activeCoachKey, data);
       if (!controller.signal.aborted) {
@@ -231,9 +241,7 @@ export const CoachCard = memo(function CoachCard({
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
-      setCoachError(
-        err instanceof Error ? err.message : "تعذّر الاتصال بالمدرب الذكي."
-      );
+      setCoachError(err instanceof Error ? err.message : t("coach.errConnect"));
     } finally {
       setLoadingKey((prev) => (prev === activeCoachKey ? null : prev));
     }
@@ -241,6 +249,19 @@ export const CoachCard = memo(function CoachCard({
 
   const isLoadingThisMove = loadingKey === activeCoachKey;
   const meta = CLASSIFICATION_META[analyzedMove.classification];
+  const clsLabel = getClassificationLabel(analyzedMove.classification, language);
+  const localizedOpeningName =
+    review?.opening
+      ? getLocalizedOpeningName(review.opening, language) ?? undefined
+      : undefined;
+  const localizedTag =
+    getLocalizedTacticalTag(analyzedMove, language) ??
+    analyzedMove.tacticalTagAr;
+  const localizedExplanation = getLocalizedMoveExplanation(
+    analyzedMove,
+    language,
+    localizedOpeningName
+  );
   const hasBetterAlternative = Boolean(
     analyzedMove.bestMoveSan &&
       analyzedMove.bestMoveSan !== analyzedMove.san &&
@@ -255,6 +276,10 @@ export const CoachCard = memo(function CoachCard({
     }
   };
 
+  const motifFacts = cachedEntry
+    ? cachedEntry.motifs.facts ?? cachedEntry.motifs.factsAr
+    : [];
+
   return (
     <div className="flex items-start gap-3">
       <div className="flex flex-col items-center gap-1 shrink-0 pt-0.5">
@@ -262,15 +287,12 @@ export const CoachCard = memo(function CoachCard({
           <MirqabLogo className="w-8 h-8" />
         </div>
         <span className="text-[10px] font-semibold text-[var(--text-muted)]">
-          المدرب
+          {t("coach.shortName")}
         </span>
       </div>
 
       <div className="flex-1 min-w-0 bg-[#262522] border border-white/10 rounded-xl relative p-3 space-y-2.5 shadow-md">
-        <span
-          aria-hidden="true"
-          className="w-3 h-3 rotate-45 bg-[#262522] border-t border-r border-white/10 absolute top-4 -right-[7px]"
-        />
+        <span aria-hidden="true" className={bubblePointerClass} />
 
         {/* Chess.com-style Move Verdict Header */}
         <div
@@ -300,15 +322,15 @@ export const CoachCard = memo(function CoachCard({
                     className="text-xs font-bold"
                     style={{ color: meta.color }}
                   >
-                    نقلة {meta.labelAr}{" "}
+                    {t("coach.movePrefix", { label: clsLabel })}{" "}
                     <span dir="ltr" className="font-mono">
                       {meta.symbol}
                     </span>
                   </span>
                 </div>
-                {analyzedMove.tacticalTagAr && (
+                {localizedTag && (
                   <div className="text-[11px] text-[var(--text-secondary)]/85 mt-0.5">
-                    {analyzedMove.tacticalTagAr}
+                    {localizedTag}
                   </div>
                 )}
               </div>
@@ -317,7 +339,7 @@ export const CoachCard = memo(function CoachCard({
             <div className="flex items-center gap-1.5 shrink-0">
               {analyzedMove.deepened && (
                 <span className="text-[10px] font-mono tabular-nums text-[var(--accent-primary)] whitespace-nowrap">
-                  عمق 18
+                  {t("coach.deepShort")}
                 </span>
               )}
               <span
@@ -338,7 +360,7 @@ export const CoachCard = memo(function CoachCard({
                   className="btn-chess-secondary px-2.5 py-1 text-[11px] font-semibold text-[#F59E0B] border border-[#F59E0B]/35 flex items-center gap-1 whitespace-nowrap shrink-0"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>أعد المحاولة</span>
+                  <span>{t("coach.retryMove")}</span>
                 </button>
               )}
 
@@ -349,7 +371,7 @@ export const CoachCard = memo(function CoachCard({
                   className="btn-chess-secondary px-2.5 py-1 text-[11px] font-semibold text-[#81B64C] border border-[#81B64C]/35 flex items-center gap-1 whitespace-nowrap shrink-0"
                 >
                   <Play className="w-2.5 h-2.5" />
-                  <span>إظهار أفضل نقلة</span>
+                  <span>{t("coach.showBestMove")}</span>
                   <span dir="ltr" className="font-mono font-bold text-white">
                     ({analyzedMove.bestMoveSan})
                   </span>
@@ -362,29 +384,29 @@ export const CoachCard = memo(function CoachCard({
         {/* Verdict Details & Coach Body */}
         <div className="space-y-2.5">
           <p className="text-xs leading-relaxed text-[var(--text-primary)] px-0.5">
-            {analyzedMove.explanationAr}
+            {localizedExplanation}
           </p>
 
-          {/* On-demand Hybrid Arabic AI Coach Explanation */}
+          {/* On-demand Hybrid AI Coach Explanation */}
           {cachedEntry && (
             <div className="rounded-lg bg-[var(--surface-1)]/85 border border-[var(--accent-primary)]/35 p-2.5 space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--accent-primary)] font-semibold">
                 <span className="flex items-center gap-1">
                   <Bot className="w-3.5 h-3.5" />
-                  <span>تحليل المدرب الذكي</span>
+                  <span>{t("coach.aiBoxTitle")}</span>
                 </span>
                 <span className="text-[10px] text-[var(--text-muted)] font-normal">
                   {cachedEntry.source === "gemini"
-                    ? "تكتيكي + ذكاء اصطناعي"
-                    : "تحليل تكتيكي"}
+                    ? t("coach.aiHybridSource")
+                    : t("coach.aiSourceEngine")}
                 </span>
               </div>
               <p className="text-xs leading-relaxed text-[var(--text-primary)]">
-                {cachedEntry.explanationAr}
+                {cachedEntry.explanation ?? cachedEntry.explanationAr}
               </p>
-              {cachedEntry.motifs.factsAr.length > 0 && (
+              {motifFacts.length > 0 && (
                 <ul className="space-y-0.5 pt-1 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
-                  {cachedEntry.motifs.factsAr.slice(0, 3).map((fact, idx) => (
+                  {motifFacts.slice(0, 3).map((fact, idx) => (
                     <li key={idx}>• {fact}</li>
                   ))}
                 </ul>
@@ -412,10 +434,10 @@ export const CoachCard = memo(function CoachCard({
                 )}
                 <span>
                   {isLoadingThisMove
-                    ? "جارٍ الشرح..."
+                    ? t("coach.askingAi")
                     : cachedEntry
-                      ? "تم الشرح"
-                      : "اسأل المدرب الذكي"}
+                      ? t("coach.explained")
+                      : t("coach.askAi")}
                 </span>
               </button>
 
@@ -427,7 +449,7 @@ export const CoachCard = memo(function CoachCard({
                   className="px-2.5 py-1.5 rounded-md bg-[var(--surface-1)]/90 hover:bg-[var(--surface-2)] disabled:opacity-45 text-xs font-semibold text-[var(--text-secondary)] border border-[var(--border-strong)] flex items-center gap-1 whitespace-nowrap shrink-0"
                 >
                   <FastForward className="w-3 h-3 text-[var(--accent-primary)]" />
-                  <span>عرض التسلسل</span>
+                  <span>{t("coach.showSequence")}</span>
                 </button>
               )}
 
@@ -437,13 +459,13 @@ export const CoachCard = memo(function CoachCard({
                   onClick={() => onSelectPly(nextMistakeOrKeyPly)}
                   className="px-2.5 py-1.5 rounded-md bg-[var(--surface-1)]/80 hover:bg-[var(--surface-3)] text-xs font-semibold text-[var(--accent-primary)] border border-[var(--accent-primary)]/30 whitespace-nowrap shrink-0"
                 >
-                  اللحظة الحاسمة
+                  {t("coach.criticalMoment")}
                 </button>
               )}
 
               {isBranchMode && (
                 <span className="px-2 py-0.5 rounded bg-[#81B64C]/15 border border-[#81B64C]/35 text-[10px] font-semibold text-[#A7E16C]">
-                  تفريعة مقترحة
+                  {t("coach.branchTag")}
                 </span>
               )}
             </div>
@@ -456,8 +478,8 @@ export const CoachCard = memo(function CoachCard({
                 }
                 className="btn-chess-primary px-3.5 py-1.5 text-xs flex items-center gap-1 whitespace-nowrap shrink-0"
               >
-                <span>التالي</span>
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>{t("coach.nextBtn")}</span>
+                <ForwardChevron className="w-3.5 h-3.5" />
               </button>
             )}
           </div>

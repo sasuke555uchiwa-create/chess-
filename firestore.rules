@@ -34,13 +34,27 @@ service cloud.firestore {
           'soundEnabled'
         ])
         && data.keys().hasOnly([
+          'language',
           'boardTheme',
           'pieceStyle',
           'soundPack',
           'soundEnabled',
+          'animationsEnabled',
+          'showCoordinates',
+          'showBestMoveArrow',
+          'analysisMode',
+          'analysisDepth',
           'boardSizePx',
           'updatedAt'
         ])
+        && (
+          !('language' in data)
+          || (
+            data.language is string
+            && data.language.size() <= 8
+            && data.language in ['en', 'fr', 'ar']
+          )
+        )
         && data.boardTheme is string
         && data.boardTheme.size() <= 40
         && data.boardTheme in [
@@ -75,6 +89,34 @@ service cloud.firestore {
           'arcade_retro'
         ]
         && data.soundEnabled is bool
+        && (
+          !('animationsEnabled' in data)
+          || data.animationsEnabled is bool
+        )
+        && (
+          !('showCoordinates' in data)
+          || data.showCoordinates is bool
+        )
+        && (
+          !('showBestMoveArrow' in data)
+          || data.showBestMoveArrow is bool
+        )
+        && (
+          !('analysisMode' in data)
+          || (
+            data.analysisMode is string
+            && data.analysisMode.size() <= 20
+            && data.analysisMode in ['standard', 'deep']
+          )
+        )
+        && (
+          !('analysisDepth' in data)
+          || (
+            data.analysisDepth is number
+            && data.analysisDepth >= 1
+            && data.analysisDepth <= 30
+          )
+        )
         && (
           !('boardSizePx' in data)
           || data.boardSizePx == null

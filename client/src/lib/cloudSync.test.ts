@@ -1,12 +1,23 @@
 import { describe, expect, it } from "vitest";
 import type { AnalyzedMove, GameReviewResult } from "@shared/chess";
+import { extractTacticalMotifs } from "@shared/tacticalMotifs";
 import {
+  buildCloudPreferencesPayload,
   filterAndSearchHistoryGames,
   hydrateCloudGameToReview,
   mergeLocalAndCloudGames,
   normalizeGameDocId,
+  parseCloudPreferences,
   serializeGameReviewForCloud,
 } from "./cloudSync";
+import { TRANSLATIONS } from "./i18n";
+import {
+  DEFAULT_PREFERENCES,
+  MAX_BOARD_SIZE_PX,
+  MIN_BOARD_SIZE_PX,
+  sanitizeUserPreferences,
+  type UserPreferences,
+} from "./preferences";
 import {
   computeNextPuzzleState,
   evaluateVerifiedPuzzleCandidate,
@@ -493,5 +504,103 @@ describe("cloudSync serialization and puzzleExtractor", () => {
     ).toHaveLength(1);
     expect(filterAndSearchHistoryGames(mergedGames, "all", "carlsen")).toHaveLength(1);
     expect(filterAndSearchHistoryGames(mergedGames, "favorites", "carlsen")).toHaveLength(0);
+  });
+
+  it("defaults to English with coordinates enabled and sanitizes/syncs all 11 UserPreferences", () => {
+    expect(DEFAULT_PREFERENCES.language).toBe("en");
+    expect(DEFAULT_PREFERENCES.showCoordinates).toBe(true);
+    expect(DEFAULT_PREFERENCES.boardSizePx).toBeNull();
+
+    const sanitized = sanitizeUserPreferences({
+      language: "fr",
+      boardTheme: "emerald",
+      pieceStyle: "neo",
+      soundPack: "crisp_modern",
+      soundEnabled: false,
+      animationsEnabled: false,
+      showCoordinates: false,
+      showBestMoveArrow: false,
+      analysisMode: "deep",
+      analysisDepth: 99,
+      boardSizePx: 1200,
+    });
+
+    expect(sanitized.language).toBe("fr");
+    expect(sanitized.analysisDepth).toBe(30);
+    expect(sanitized.boardSizePx).toBe(MAX_BOARD_SIZE_PX);
+
+    const invalidFallback = sanitizeUserPreferences({
+      language: "es" as unknown as UserPreferences["language"],
+      boardTheme: "unknown" as unknown as UserPreferences["boardTheme"],
+      boardSizePx: 120,
+    });
+    expect(invalidFallback.language).toBe("en");
+    expect(invalidFallback.boardTheme).toBe(DEFAULT_PREFERENCES.boardTheme);
+    expect(invalidFallback.boardSizePx).toBe(MIN_BOARD_SIZE_PX);
+
+    const customPrefs: UserPreferences = {
+      language: "ar",
+      boardTheme: "petrol",
+      pieceStyle: "royal",
+      soundPack: "soft_minimal",
+      soundEnabled: false,
+      animationsEnabled: true,
+      showCoordinates: false,
+      showBestMoveArrow: false,
+      analysisMode: "deep",
+      analysisDepth: 14,
+      boardSizePx: 620,
+    };
+
+    const payload = buildCloudPreferencesPayload(customPrefs);
+    expect(typeof payload.updatedAt).toBe("string");
+    const parsed = parseCloudPreferences(payload as unknown as Record<string, unknown>);
+    expect(parsed).toEqual(customPrefs);
+  });
+
+  it("maintains translation key parity and non-empty strings across en, fr, and ar", () => {
+    const enKeys = Object.keys(TRANSLATIONS.en).sort();
+    const frKeys = Object.keys(TRANSLATIONS.fr).sort();
+    const arKeys = Object.keys(TRANSLATIONS.ar).sort();
+
+    expect(frKeys).toEqual(enKeys);
+    expect(arKeys).toEqual(enKeys);
+
+    for (const lang of ["en", "fr", "ar"] as const) {
+      for (const key of enKeys) {
+        const value = TRANSLATIONS[lang][key as keyof typeof TRANSLATIONS.en];
+        expect(typeof value).toBe("string");
+        expect(value.trim().length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("extracts localized tactical motifs in en, fr, and ar", () => {
+    const fenBefore =
+      "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 3";
+    const enMotifs = extractTacticalMotifs({
+      fenBefore,
+      moveSan: "a3",
+      bestMoveUci: "e1g1",
+      bestMoveSan: "O-O",
+      language: "en",
+    });
+    const frMotifs = extractTacticalMotifs({
+      fenBefore,
+      moveSan: "O-O",
+      language: "fr",
+    });
+    const arMotifs = extractTacticalMotifs({
+      fenBefore,
+      moveSan: "O-O",
+      language: "ar",
+    });
+
+    expect(enMotifs.language).toBe("en");
+    expect(frMotifs.language).toBe("fr");
+    expect(frMotifs.castled).toBe(true);
+    expect(frMotifs.facts.some((f) => f.includes("roque"))).toBe(true);
+    expect(arMotifs.language).toBe("ar");
+    expect(arMotifs.facts.some((f) => f.includes("التبييت"))).toBe(true);
   });
 });

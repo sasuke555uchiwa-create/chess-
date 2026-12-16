@@ -12,7 +12,9 @@ describe("pgnUtils", () => {
     const parsed = parsePgnGame(SAMPLE_TRAINING_PGN);
     expect(parsed.moves.length).toBe(33);
     expect(parsed.result).toBe("1-0");
-    expect(parsed.headers.White).toBe("بول مورفي");
+    expect(parsed.headers.White).toBe("Paul Morphy");
+    const parsedAr = parsePgnGame(SAMPLE_TRAINING_PGN, "ar");
+    expect(parsedAr.headers.White).toBe("Paul Morphy");
   });
 
   it("supports custom FEN starting positions in PGN", () => {
@@ -84,9 +86,16 @@ describe("pgnUtils", () => {
       analyzedAt: new Date().toISOString(),
     };
 
-    const annotated = exportAnnotatedPgn(mockReview);
-    expect(annotated).toContain("مِرقاب: [أفضل]");
-    expect(annotated).toContain("Qxf7#");
+    const annotatedEn = exportAnnotatedPgn(mockReview);
+    expect(annotatedEn).toContain("Mirqab: [Best]");
+    expect(annotatedEn).toContain("Qxf7#");
+
+    const annotatedAr = exportAnnotatedPgn(mockReview, "ar");
+    expect(annotatedAr).toContain("مِرقاب: [أفضل]");
+    expect(annotatedAr).toContain("Qxf7#");
+
+    const annotatedFr = exportAnnotatedPgn(mockReview, "fr");
+    expect(annotatedFr).toContain("Mirqab: [Meilleur]");
   });
 
   it("detects Arabic ECO opening names accurately", async () => {
@@ -107,7 +116,7 @@ describe("pgnUtils", () => {
   it("extracts tactical motifs including checkmate, hanging pieces, and forks", async () => {
     const { extractTacticalMotifs } = await import("@shared/tacticalMotifs");
 
-    // 1) Scholar's mate Qxf7#
+    // 1) Scholar's mate Qxf7# (default EN + explicit AR)
     const mateMotifs = extractTacticalMotifs({
       fenBefore: "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
       moveSan: "Qxf7#",
@@ -116,7 +125,16 @@ describe("pgnUtils", () => {
     });
     expect(mateMotifs.isCheckmate).toBe(true);
     expect(mateMotifs.isCheck).toBe(true);
-    expect(mateMotifs.capturedPiece).toBe("بيدق");
+    expect(mateMotifs.capturedPiece).toBe("pawn");
+
+    const mateMotifsAr = extractTacticalMotifs({
+      fenBefore: "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+      moveSan: "Qxf7#",
+      bestMoveUci: "h5f7",
+      bestMoveSan: "Qxf7#",
+      language: "ar",
+    });
+    expect(mateMotifsAr.capturedPiece).toBe("بيدق");
 
     // 2) Best move knight fork (Nc7+ forking King on e8 and Rook on a8)
     const forkMotifs = extractTacticalMotifs({
@@ -124,6 +142,7 @@ describe("pgnUtils", () => {
       moveSan: "Kf1",
       bestMoveUci: "b5c7",
       bestMoveSan: "Nc7+",
+      language: "ar",
     });
     expect(forkMotifs.bestMoveMotifs).toContain("شوكة / هجوم مزدوج");
     expect(forkMotifs.bestMoveMotifs).toContain("كش للملك");

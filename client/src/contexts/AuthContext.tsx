@@ -13,7 +13,9 @@ import {
   type User,
 } from "firebase/auth";
 import { toast } from "sonner";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { auth, googleProvider } from "@/lib/firebase";
+import type { TranslationKey } from "@/lib/i18n";
 
 export interface AuthContextValue {
   user: User | null;
@@ -31,7 +33,7 @@ const AuthContext = createContext<AuthContextValue>({
   signOut: async () => undefined,
 });
 
-function formatAuthErrorAr(err: unknown): string | null {
+function formatAuthErrorKey(err: unknown): TranslationKey | null {
   const code =
     typeof err === "object" && err !== null && "code" in err
       ? String((err as { code?: unknown }).code)
@@ -44,18 +46,13 @@ function formatAuthErrorAr(err: unknown): string | null {
     return null;
   }
   if (code === "auth/popup-blocked") {
-    return "تم حظر نافذة تسجيل الدخول من المتصفح. يرجى السماح بالنوافذ المنبثقة والمحاولة مجدداً.";
+    return "toast.authPopupBlocked";
   }
-  if (code === "auth/network-request-failed") {
-    return "تعذّر الاتصال بخدمة المصادقة. تحقق من اتصال الشبكة.";
-  }
-  if (code === "auth/unauthorized-domain") {
-    return "نطاق التشغيل غير مصرح به في إعدادات Firebase Auth.";
-  }
-  return "تعذّر تسجيل الدخول عبر Google. حاول مرة أخرى.";
+  return "toast.authFailed";
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useLanguage();
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
@@ -81,30 +78,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       if (cred.user) {
-        toast.success(
-          `أهلاً ${cred.user.displayName || "بك"}! تم تفعيل المزامنة السحابية.`
-        );
+        toast.success(t("toast.signInSuccess"));
       }
       return cred.user ?? null;
     } catch (err) {
-      const msg = formatAuthErrorAr(err);
-      if (msg) {
-        toast.error(msg);
+      const key = formatAuthErrorKey(err);
+      if (key) {
+        toast.error(t(key));
       }
       return null;
     } finally {
       setSigningIn(false);
     }
-  }, [signingIn]);
+  }, [signingIn, t]);
 
   const signOut = useCallback(async () => {
     try {
       await firebaseSignOut(auth);
-      toast.info("تم تسجيل الخروج.");
+      toast.info(t("toast.signOutSuccess"));
     } catch {
-      toast.error("تعذّر تسجيل الخروج.");
+      toast.error(t("toast.authFailed"));
     }
-  }, []);
+  }, [t]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

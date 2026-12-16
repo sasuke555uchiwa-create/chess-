@@ -2,9 +2,14 @@
   "entities": {
     "UserPreferences": {
       "title": "UserPreferences",
-      "description": "Synced studio preferences for board theme, piece style, sound pack, and sizing.",
+      "description": "Synced studio preferences for language, board theme, piece style, sound pack, analysis settings, and sizing.",
       "type": "object",
       "properties": {
+        "language": {
+          "type": "string",
+          "enum": ["en", "fr", "ar"],
+          "maxLength": 8
+        },
         "boardTheme": {
           "type": "string",
           "enum": [
@@ -33,6 +38,23 @@
         },
         "soundEnabled": {
           "type": "boolean"
+        },
+        "animationsEnabled": {
+          "type": "boolean"
+        },
+        "showCoordinates": {
+          "type": "boolean"
+        },
+        "showBestMoveArrow": {
+          "type": "boolean"
+        },
+        "analysisMode": {
+          "type": "string",
+          "enum": ["standard", "deep"],
+          "maxLength": 20
+        },
+        "analysisDepth": {
+          "type": "number"
         },
         "boardSizePx": {
           "type": "number"

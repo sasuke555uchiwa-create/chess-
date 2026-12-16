@@ -4,13 +4,14 @@ import {
   CLASSIFICATION_META,
   type AnalysisMode,
   type AnalyzedMove,
+  type AppLanguage,
   type EvalScore,
   type GameReviewResult,
   type MoveClassification,
   type PhaseAccuracy,
   type PlayerSummary,
 } from "@shared/chess";
-import { detectOpening } from "./openingBook";
+import { detectOpening, getLocalizedOpeningName } from "./openingBook";
 import { parsePgnGame } from "./pgnUtils";
 
 export interface EngineLine {
@@ -43,14 +44,39 @@ const PIECE_VALUES: Record<PieceSymbol, number> = {
   k: 0,
 };
 
-const PIECE_AR_NAMES: Record<PieceSymbol, string> = {
-  p: "بيدقًا",
-  n: "حصانًا",
-  b: "فيلًا",
-  r: "قلعة",
-  q: "وزيرًا",
-  k: "الملك",
+const PIECE_LOCALIZED_NAMES: Record<
+  AppLanguage,
+  Record<PieceSymbol, string>
+> = {
+  en: {
+    p: "a pawn",
+    n: "a knight",
+    b: "a bishop",
+    r: "a rook",
+    q: "a queen",
+    k: "the king",
+  },
+  fr: {
+    p: "un pion",
+    n: "un cavalier",
+    b: "un fou",
+    r: "une tour",
+    q: "une dame",
+    k: "le roi",
+  },
+  ar: {
+    p: "بيدقًا",
+    n: "حصانًا",
+    b: "فيلًا",
+    r: "قلعة",
+    q: "وزيرًا",
+    k: "الملك",
+  },
 };
+
+function getPieceName(piece: PieceSymbol, lang: AppLanguage): string {
+  return PIECE_LOCALIZED_NAMES[lang]?.[piece] ?? PIECE_LOCALIZED_NAMES.en[piece];
+}
 
 const START_COUNTS: Record<Exclude<PieceSymbol, "k">, number> = {
   q: 1,
@@ -371,6 +397,7 @@ function detectTacticalContext(params: {
   bestMoveSan: string | null;
   winBefore: number;
   winAfter: number;
+  language?: AppLanguage;
 }): {
   tacticalTagAr?: string;
   capturedPiece?: PieceSymbol;
@@ -390,6 +417,7 @@ function detectTacticalContext(params: {
     bestMoveUci,
     winBefore,
     winAfter,
+    language = "en",
   } = params;
   const before = new Chess(fenBefore);
   const after = new Chess(fenAfter);
@@ -413,7 +441,6 @@ function detectTacticalContext(params: {
     }
   }
 
-  // Detect Fork / Double Attack created by moved piece on `to`
   let attackedValuableCount = 0;
   let attacksKing = false;
   for (const row of after.board()) {
@@ -440,21 +467,37 @@ function detectTacticalContext(params: {
 
   let tacticalTagAr: string | undefined;
   if (after.isCheckmate()) {
-    tacticalTagAr = "كش مات";
+    tacticalTagAr =
+      language === "ar" ? "كش مات" : language === "fr" ? "Échec et mat" : "Checkmate";
   } else if (isPromotion) {
-    tacticalTagAr = "ترقية بيدق";
+    tacticalTagAr =
+      language === "ar" ? "ترقية بيدق" : language === "fr" ? "Promotion" : "Pawn Promotion";
   } else if (isFork) {
-    tacticalTagAr = "هجوم مزدوج";
+    tacticalTagAr =
+      language === "ar" ? "هجوم مزدوج" : language === "fr" ? "Fourchette" : "Double Attack";
   } else if (isTurningPoint) {
-    tacticalTagAr = "نقطة تحوّل";
+    tacticalTagAr =
+      language === "ar" ? "نقطة تحوّل" : language === "fr" ? "Tournant" : "Turning Point";
   } else if (isFreeCapture && capturedPiece) {
-    tacticalTagAr = `أسر ${PIECE_AR_NAMES[capturedPiece]} مجانًا`;
+    tacticalTagAr =
+      language === "ar"
+        ? `أسر ${getPieceName(capturedPiece, "ar")} مجانًا`
+        : language === "fr"
+          ? `Capture gratuite (${getPieceName(capturedPiece, "fr")})`
+          : `Free capture (${getPieceName(capturedPiece, "en")})`;
   } else if (isCastle) {
-    tacticalTagAr = "تبييت آمن";
+    tacticalTagAr =
+      language === "ar" ? "تبييت آمن" : language === "fr" ? "Roque" : "Castling";
   } else if (after.isCheck()) {
-    tacticalTagAr = "كش للملك";
+    tacticalTagAr =
+      language === "ar" ? "كش للملك" : language === "fr" ? "Échec" : "Check";
   } else if (capturedPiece && PIECE_VALUES[capturedPiece] >= 3) {
-    tacticalTagAr = `أسر ${PIECE_AR_NAMES[capturedPiece]}`;
+    tacticalTagAr =
+      language === "ar"
+        ? `أسر ${getPieceName(capturedPiece, "ar")}`
+        : language === "fr"
+          ? `Prend ${getPieceName(capturedPiece, "fr")}`
+          : `Captures ${getPieceName(capturedPiece, "en")}`;
   }
 
   return {
@@ -469,7 +512,7 @@ function detectTacticalContext(params: {
   };
 }
 
-function buildMoveExplanationAr(params: {
+function buildMoveExplanation(params: {
   classification: MoveClassification;
   san: string;
   bestMoveSan: string | null;
@@ -482,6 +525,7 @@ function buildMoveExplanationAr(params: {
   opponentJustBlundered: boolean;
   openingName?: string;
   tactical: ReturnType<typeof detectTacticalContext>;
+  language?: AppLanguage;
 }): string {
   const {
     classification,
@@ -496,7 +540,185 @@ function buildMoveExplanationAr(params: {
     opponentJustBlundered,
     openingName,
     tactical,
+    language = "en",
   } = params;
+
+  if (language === "fr") {
+    const playerLabel = color === "w" ? "les Blancs" : "les Noirs";
+    if (isCheckmate) {
+      return `Échec et mat décisif avec ${san}, assurant la victoire immédiate pour ${playerLabel}.`;
+    }
+    if (evalAfter.mate !== null) {
+      const mateForPlayer =
+        (color === "w" && evalAfter.mate > 0) ||
+        (color === "b" && evalAfter.mate < 0);
+      if (mateForPlayer) {
+        return `${san} ouvre une ligne forcée vers le mat en ${Math.abs(evalAfter.mate)} coups.`;
+      }
+    }
+    const missedMate =
+      evalBefore.mate !== null &&
+      ((color === "w" && evalBefore.mate > 0) ||
+        (color === "b" && evalBefore.mate < 0)) &&
+      evalAfter.mate === null;
+    if (missedMate && bestMoveSan) {
+      return `Mat forcé manqué ! ${bestMoveSan} concluait immédiatement la partie.`;
+    }
+    switch (classification) {
+      case "brilliant":
+        return tactical.isFork
+          ? `Coup brillant !! ${san} est un sacrifice tactique créant une attaque double décisive.`
+          : `Coup brillant !! ${san} est un sacrifice calculé qui saisit l'initiative et brise la défense adverse.`;
+      case "great":
+        return `Très bon coup (${san}) ! C'était pratiquement la seule option pour préserver l'avantage ou retourner la position.`;
+      case "book":
+        return openingName
+          ? `Coup théorique dans ${openingName} (${san}), développant les pièces selon les principes de l'ouverture.`
+          : `Coup d'ouverture théorique (${san}) aidant au développement et au contrôle du centre.`;
+      case "forced":
+        return `Coup forcé (${san}) ; c'est le seul coup légal dans cette position.`;
+      case "best":
+        if (tactical.isFork) {
+          return `Meilleur coup (${san}) ; crée une fourchette mettant plusieurs pièces sous pression.`;
+        }
+        if (tactical.isFreeCapture && tactical.capturedPiece) {
+          return `Meilleur coup (${san}) ; capture ${getPieceName(tactical.capturedPiece, "fr")} gratuitement.`;
+        }
+        if (tactical.isCastle) {
+          return `Meilleur coup : un roque opportun (${san}) qui met le roi à l'abri et active la tour.`;
+        }
+        return isCheck
+          ? `Meilleur coup (${san}) avec échec direct limitant la mobilité du roi adverse.`
+          : `Meilleur coup de la position (${san}), maintenant le plan optimal pour ${playerLabel}.`;
+      case "excellent":
+        return bestMoveSan && bestMoveSan !== san
+          ? `Coup excellent (${san}) gardant la pression, presque aussi précis que ${bestMoveSan}.`
+          : `Coup excellent (${san}) préservant l'activité des pièces.`;
+      case "good":
+        return bestMoveSan && bestMoveSan !== san
+          ? `Bon coup (${san}) gardant la position solide, bien que ${bestMoveSan} fût légèrement plus précis.`
+          : `Bon coup (${san}) maintenant l'équilibre de la position.`;
+      case "inaccuracy":
+        return bestMoveSan
+          ? `Imprécision (${san}) perdant environ ${(cpLoss / 100).toFixed(1)} pion ; ${bestMoveSan} était plus précis.`
+          : `Imprécision (${san}) réduisant légèrement l'initiative.`;
+      case "mistake":
+        return bestMoveSan
+          ? `Erreur tactique (${san}) qui affaiblit la position ; ${bestMoveSan} était nécessaire pour garder le contrôle.`
+          : `Erreur avec ${san} offrant un net avantage à l'adversaire.`;
+      case "miss":
+        if (opponentJustBlundered && bestMoveSan) {
+          return `Occasion manquée de punir l'erreur adverse ! ${bestMoveSan} donnait un avantage décisif.`;
+        }
+        return bestMoveSan
+          ? `Occasion manquée ! ${bestMoveSan} convertissait directement l'avantage.`
+          : `Occasion manquée d'aggraver la pression dans la position.`;
+      case "blunder":
+        if (evalAfter.mate !== null) {
+          return bestMoveSan
+            ? `Gaffe (${san}) permettant un mat forcé ! Il fallait jouer ${bestMoveSan}.`
+            : `Gaffe (${san}) exposant le roi à un mat forcé.`;
+        }
+        return bestMoveSan
+          ? `Gaffe (${san}) renversant l'évaluation ! Il fallait jouer ${bestMoveSan} pour éviter la perte matérielle ou tactique.`
+          : `Gaffe grave avec ${san} permettant à l'adversaire de prendre le dessus.`;
+    }
+  }
+
+  if (language === "en") {
+    const playerLabel = color === "w" ? "White" : "Black";
+    if (isCheckmate) {
+      return `Decisive checkmate with ${san}, winning the game immediately for ${playerLabel}.`;
+    }
+    if (evalAfter.mate !== null) {
+      const mateForPlayer =
+        (color === "w" && evalAfter.mate > 0) ||
+        (color === "b" && evalAfter.mate < 0);
+      if (mateForPlayer) {
+        return `${san} opens a forced checkmate sequence in ${Math.abs(evalAfter.mate)} moves.`;
+      }
+    }
+    const missedMate =
+      evalBefore.mate !== null &&
+      ((color === "w" && evalBefore.mate > 0) ||
+        (color === "b" && evalBefore.mate < 0)) &&
+      evalAfter.mate === null;
+    if (missedMate && bestMoveSan) {
+      return `Missed forced checkmate! ${bestMoveSan} won the game on the spot.`;
+    }
+    switch (classification) {
+      case "brilliant":
+        return tactical.isFork
+          ? `Brilliant!! ${san} is a calculated sacrifice creating a decisive double attack.`
+          : `Brilliant!! ${san} is a sound tactical sacrifice that seizes the initiative and breaks open the defense.`;
+      case "great":
+        return tactical.isFork
+          ? `Great move (${san})! Creates a double attack as the only move to maintain the edge.`
+          : `Great move (${san})! Virtually the only move to hold the advantage or turn the tables.`;
+      case "book":
+        return openingName
+          ? `Book move in ${openingName} (${san}), following standard opening theory.`
+          : `Theoretical opening move (${san}) developing pieces and contesting the center.`;
+      case "forced":
+        return `Forced move (${san}) — the only legal move available in this position.`;
+      case "best":
+        if (tactical.isFork) {
+          return `Best move (${san}); launches a double attack putting enemy pieces under immediate pressure.`;
+        }
+        if (tactical.isFreeCapture && tactical.capturedPiece) {
+          return `Best move (${san}); wins ${getPieceName(tactical.capturedPiece, "en")} for free and extends ${playerLabel}'s lead.`;
+        }
+        if (tactical.isCastle) {
+          return `Best move: timely castling (${san}) safeguards the king and activates the rook.`;
+        }
+        if (tactical.capturedPiece && PIECE_VALUES[tactical.capturedPiece] >= 3) {
+          return `Best move (${san}); captures ${getPieceName(tactical.capturedPiece, "en")} and secures a clear material advantage.`;
+        }
+        return isCheck
+          ? `Best move (${san}) with a forcing check that restricts the opposing king.`
+          : `Best move in the position (${san}), keeping ${playerLabel}'s plan at peak accuracy.`;
+      case "excellent":
+        return bestMoveSan && bestMoveSan !== san
+          ? `Excellent move (${san}) keeping strong pressure, nearly matching ${bestMoveSan}.`
+          : `Excellent move (${san}) preserving piece coordination and activity.`;
+      case "good":
+        return bestMoveSan && bestMoveSan !== san
+          ? `Good move (${san}) keeping the position solid, though ${bestMoveSan} was slightly sharper.`
+          : `Good move (${san}) keeping the balance under control.`;
+      case "inaccuracy":
+        if (tactical.missedCapturePiece && bestMoveSan) {
+          return `Inaccuracy (${san}) misses capturing ${getPieceName(tactical.missedCapturePiece, "en")} with ${bestMoveSan}.`;
+        }
+        return bestMoveSan
+          ? `Inaccuracy (${san}) drops ~${(cpLoss / 100).toFixed(1)} pawns; ${bestMoveSan} was stronger.`
+          : `Inaccuracy (${san}) slightly eases the pressure.`;
+      case "mistake":
+        if (tactical.missedCapturePiece && bestMoveSan) {
+          return `Mistake (${san}) overlooks winning ${getPieceName(tactical.missedCapturePiece, "en")}; ${bestMoveSan} was the key move.`;
+        }
+        return bestMoveSan
+          ? `Mistake that weakens ${playerLabel}'s position; ${bestMoveSan} was much stronger.`
+          : `Mistake with ${san} handing a clear advantage to the opponent.`;
+      case "miss":
+        if (opponentJustBlundered && bestMoveSan) {
+          return `Missed win! Playing ${bestMoveSan} would have punished the opponent's error immediately.`;
+        }
+        return bestMoveSan
+          ? `Missed golden opportunity! ${bestMoveSan} secured a winning advantage for ${playerLabel}.`
+          : `Missed a critical chance to extend the advantage.`;
+      case "blunder":
+        if (evalAfter.mate !== null) {
+          return bestMoveSan
+            ? `Blunder (${san}) allows a forced checkmate! ${bestMoveSan} was required.`
+            : `Blunder (${san}) walks into a forced checkmate.`;
+        }
+        return bestMoveSan
+          ? `Blunder (${san}) swings the evaluation! ${bestMoveSan} was needed to avoid heavy material or tactical loss.`
+          : `Blunder with ${san} lets the opponent take over the game.`;
+    }
+  }
+
+  // Arabic ("ar")
   const playerLabel = color === "w" ? "الأبيض" : "الأسود";
 
   if (isCheckmate) {
@@ -542,13 +764,13 @@ function buildMoveExplanationAr(params: {
         return `أفضل نقلة (${san})؛ تصنع هجومًا مزدوجًا يضع قطع المنافس تحت ضغط مباشر.`;
       }
       if (tactical.isFreeCapture && tactical.capturedPiece) {
-        return `أفضل نقلة (${san})؛ تلتقط ${PIECE_AR_NAMES[tactical.capturedPiece]} دون مقابل وتضاعف تفوق ${playerLabel}.`;
+        return `أفضل نقلة (${san})؛ تلتقط ${getPieceName(tactical.capturedPiece, "ar")} دون مقابل وتضاعف تفوق ${playerLabel}.`;
       }
       if (tactical.isCastle) {
         return `أفضل نقلة: تبييت في التوقيت المثالي (${san}) يحمي الملك ويدخل القلعة في اللعب.`;
       }
       if (tactical.capturedPiece && PIECE_VALUES[tactical.capturedPiece] >= 3) {
-        return `أفضل نقلة (${san})؛ تلتهم ${PIECE_AR_NAMES[tactical.capturedPiece]} وتمنح ${playerLabel} تفوقًا ماديًا واضحًا.`;
+        return `أفضل نقلة (${san})؛ تلتهم ${getPieceName(tactical.capturedPiece, "ar")} وتمنح ${playerLabel} تفوقًا ماديًا واضحًا.`;
       }
       return isCheck
         ? `أفضل نقلة (${san}) مع كش مباشر يُقيّد حركة ملك المنافس.`
@@ -563,14 +785,14 @@ function buildMoveExplanationAr(params: {
         : `نقلة جيدة (${san}) تُبقي توازن الموقف تحت السيطرة.`;
     case "inaccuracy":
       if (tactical.missedCapturePiece && bestMoveSan) {
-        return `نقلة غير دقيقة (${san}) تفوّت فرصة أسر ${PIECE_AR_NAMES[tactical.missedCapturePiece]} بالنقلة ${bestMoveSan}.`;
+        return `نقلة غير دقيقة (${san}) تفوّت فرصة أسر ${getPieceName(tactical.missedCapturePiece, "ar")} بالنقلة ${bestMoveSan}.`;
       }
       return bestMoveSan
         ? `نقلة غير دقيقة (${san}) تفقد نحو ${(cpLoss / 100).toFixed(1)} بيدق؛ كان الأفضل ${bestMoveSan}.`
         : `نقلة غير دقيقة (${san}) تقلص من مبادرة ${playerLabel}.`;
     case "mistake":
       if (tactical.missedCapturePiece && bestMoveSan) {
-        return `خطأ تكتيكي (${san}) أهدر أسر ${PIECE_AR_NAMES[tactical.missedCapturePiece]}؛ النقلة الحاسمة كانت ${bestMoveSan}.`;
+        return `خطأ تكتيكي (${san}) أهدر أسر ${getPieceName(tactical.missedCapturePiece, "ar")}؛ النقلة الحاسمة كانت ${bestMoveSan}.`;
       }
       return bestMoveSan
         ? `خطأ يضعف موقف ${playerLabel}؛ النقلة الأدق كانت ${bestMoveSan} للحفاظ على الخطة.`
@@ -592,6 +814,131 @@ function buildMoveExplanationAr(params: {
         ? `خطأ فادح (${san}) يقلب تقييم المباراة! كان يجب لعب ${bestMoveSan} لتفادي الخسارة التكتيكية.`
         : `خطأ فادح بالنقلة ${san} يسمح للمنافس بحسم الموقف.`;
   }
+}
+
+export function getLocalizedMoveExplanation(
+  move: AnalyzedMove,
+  lang: AppLanguage,
+  openingName?: string
+): string {
+  const afterBoard = new Chess(move.fenAfter);
+  const whiteWinBefore = evalToWinProbability(move.evalBefore);
+  const whiteWinAfter = evalToWinProbability(move.evalAfter);
+  const winBefore = move.color === "w" ? whiteWinBefore : 100 - whiteWinBefore;
+  const winAfter = move.color === "w" ? whiteWinAfter : 100 - whiteWinAfter;
+  const tactical = detectTacticalContext({
+    fenBefore: move.fenBefore,
+    fenAfter: move.fenAfter,
+    from: move.from,
+    to: move.to,
+    san: move.san,
+    color: move.color,
+    bestMoveUci: move.bestMoveUci,
+    bestMoveSan: move.bestMoveSan,
+    winBefore,
+    winAfter,
+    language: lang,
+  });
+
+  return buildMoveExplanation({
+    classification: move.classification,
+    san: move.san,
+    bestMoveSan: move.bestMoveSan,
+    cpLoss: move.cpLoss,
+    evalBefore: move.evalBefore,
+    evalAfter: move.evalAfter,
+    color: move.color,
+    isCheckmate: afterBoard.isCheckmate(),
+    isCheck: afterBoard.isCheck(),
+    opponentJustBlundered: false,
+    openingName,
+    tactical,
+    language: lang,
+  });
+}
+
+export function getLocalizedTacticalTag(
+  move: AnalyzedMove,
+  lang: AppLanguage
+): string | undefined {
+  const whiteWinBefore = evalToWinProbability(move.evalBefore);
+  const whiteWinAfter = evalToWinProbability(move.evalAfter);
+  const winBefore = move.color === "w" ? whiteWinBefore : 100 - whiteWinBefore;
+  const winAfter = move.color === "w" ? whiteWinAfter : 100 - whiteWinAfter;
+  return detectTacticalContext({
+    fenBefore: move.fenBefore,
+    fenAfter: move.fenAfter,
+    from: move.from,
+    to: move.to,
+    san: move.san,
+    color: move.color,
+    bestMoveUci: move.bestMoveUci,
+    bestMoveSan: move.bestMoveSan,
+    winBefore,
+    winAfter,
+    language: lang,
+  }).tacticalTagAr;
+}
+
+export function getLocalizedCoachVerdict(
+  review: GameReviewResult,
+  lang: AppLanguage
+): string {
+  const whiteAcc = review.white.accuracy;
+  const blackAcc = review.black.accuracy;
+  const firstTurningPly = review.criticalPlies[0];
+  const firstTurningMove = firstTurningPly
+    ? review.moves.find((m) => m.ply === firstTurningPly) ?? null
+    : null;
+
+  if (lang === "fr") {
+    if (whiteAcc >= 88 && blackAcc >= 88) {
+      return `Partie de haut niveau des deux côtés avec ${whiteAcc}% de précision pour les Blancs et ${blackAcc}% pour les Noirs.`;
+    }
+    if (review.result === "1-0") {
+      return firstTurningMove
+        ? `Les Blancs l'emportent avec ${whiteAcc}% de précision ; le coup ${firstTurningMove.moveNumber}${firstTurningMove.color === "w" ? "." : "..."} ${firstTurningMove.san} fut le tournant majeur.`
+        : `Les Blancs ont contrôlé la partie et gagné avec ${whiteAcc}% de précision.`;
+    }
+    if (review.result === "0-1") {
+      return firstTurningMove
+        ? `Les Noirs s'imposent avec ${blackAcc}% de précision ; ${firstTurningMove.moveNumber}${firstTurningMove.color === "w" ? "." : "..."} ${firstTurningMove.san} a fait basculer la partie.`
+        : `Les Noirs ont concrétisé leurs chances et gagné avec ${blackAcc}% de précision.`;
+    }
+    return `Partie équilibrée conclue par la nulle (${whiteAcc}% pour les Blancs contre ${blackAcc}% pour les Noirs).`;
+  }
+
+  if (lang === "en") {
+    if (whiteAcc >= 88 && blackAcc >= 88) {
+      return `High-accuracy battle from both sides: White scored ${whiteAcc}% and Black scored ${blackAcc}%.`;
+    }
+    if (review.result === "1-0") {
+      return firstTurningMove
+        ? `White claimed victory at ${whiteAcc}% accuracy, with ${firstTurningMove.moveNumber}${firstTurningMove.color === "w" ? "." : "..."} ${firstTurningMove.san} marking the decisive turning point.`
+        : `White controlled the game and converted the win at ${whiteAcc}% accuracy.`;
+    }
+    if (review.result === "0-1") {
+      return firstTurningMove
+        ? `Black prevailed at ${blackAcc}% accuracy, with ${firstTurningMove.moveNumber}${firstTurningMove.color === "w" ? "." : "..."} ${firstTurningMove.san} turning the tide.`
+        : `Black capitalized on the chances and won at ${blackAcc}% accuracy.`;
+    }
+    return `Balanced contest ending in a draw (${whiteAcc}% accuracy for White vs ${blackAcc}% for Black).`;
+  }
+
+  if (whiteAcc >= 88 && blackAcc >= 88) {
+    return `مباراة رفيعة المستوى من الطرفين بدقة ${whiteAcc}% للأبيض و${blackAcc}% للأسود.`;
+  }
+  if (review.result === "1-0") {
+    return firstTurningMove
+      ? `حسم الأبيض المواجهة بدقة ${whiteAcc}%، وكانت النقلة ${firstTurningMove.moveNumber}${firstTurningMove.color === "w" ? "." : "..."} ${firstTurningMove.san} أبرز محطة تحوّل.`
+      : `سيطر الأبيض على مجريات اللعب وحقّق الفوز بدقة ${whiteAcc}%.`;
+  }
+  if (review.result === "0-1") {
+    return firstTurningMove
+      ? `تفوّق الأسود بدقة ${blackAcc}%، وشكلت النقلة ${firstTurningMove.moveNumber}${firstTurningMove.color === "w" ? "." : "..."} ${firstTurningMove.san} منعطف المباراة.`
+      : `نجح الأسود في استثمار الفرص وحقق الفوز بدقة ${blackAcc}%.`;
+  }
+  return `مواجهة متوازنة انتهت بالتعادل بدقة ${whiteAcc}% للأبيض مقابل ${blackAcc}% للأسود.`;
 }
 
 export function supportsMultiThreadedStockfish(): boolean {
@@ -1235,6 +1582,7 @@ export interface SingleMoveClassifyInput {
   opponentJustBlundered?: boolean;
   prevMove?: { to: string; wasCapture: boolean } | null;
   deepened?: boolean;
+  language?: AppLanguage;
 }
 
 export interface ClassifiedMoveOutcome {
@@ -1267,6 +1615,7 @@ export function classifySingleMoveFromEvals(
     opponentJustBlundered = false,
     prevMove = null,
     deepened = false,
+    language = "en",
   } = input;
 
   const isForced =
@@ -1374,9 +1723,10 @@ export function classifySingleMoveFromEvals(
     bestMoveSan: beforeRes.bestMoveSan,
     winBefore: playerWinBefore,
     winAfter: playerWinAfter,
+    language,
   });
 
-  const explanationAr = buildMoveExplanationAr({
+  const explanationAr = buildMoveExplanation({
     classification,
     san,
     bestMoveSan: beforeRes.bestMoveSan,
@@ -1389,6 +1739,7 @@ export function classifySingleMoveFromEvals(
     opponentJustBlundered,
     openingName,
     tactical,
+    language,
   });
 
   const analyzedMove: AnalyzedMove = {
@@ -1475,6 +1826,7 @@ export interface EvaluateBranchMoveParams {
   prevMove?: { to: string; wasCapture: boolean } | null;
   opponentJustBlundered?: boolean;
   depth?: number;
+  language?: AppLanguage;
   signal?: AbortSignal;
 }
 
@@ -1547,6 +1899,7 @@ export async function evaluateBranchMoveWithEngine(
     opponentJustBlundered: params.opponentJustBlundered ?? false,
     prevMove: params.prevMove ?? null,
     deepened: false,
+    language: params.language ?? "en",
   });
 
   return { analyzedMove, beforeRes, afterRes };
@@ -1557,6 +1910,7 @@ export async function analyzeGameWithStockfish(
   options: {
     depth?: number;
     mode?: AnalysisMode;
+    language?: AppLanguage;
     id?: string;
     engine?: StockfishWorkerEngine;
   } = {},
@@ -1564,14 +1918,34 @@ export async function analyzeGameWithStockfish(
   signal?: AbortSignal
 ): Promise<GameReviewResult> {
   const mode: AnalysisMode = options.mode ?? "standard";
+  const lang: AppLanguage = options.language ?? "en";
   const pass1Depth = options.depth ?? (mode === "deep" ? 12 : 11);
   const pass2Depth = 18;
-  const parsed = parsePgnGame(rawPgn);
+  const parsed = parsePgnGame(rawPgn, lang);
   const opening = !parsed.headers.FEN
     ? detectOpening(parsed.moves.map((m) => m.san))
     : null;
   const ownsEngine = !options.engine;
   const engine = options.engine ?? new StockfishWorkerEngine();
+
+  const abortedMsg =
+    lang === "ar"
+      ? "تم إيقاف التحليل."
+      : lang === "fr"
+        ? "Analyse interrompue."
+        : "Analysis stopped.";
+  const scanLabel =
+    lang === "ar"
+      ? `المسح الأولي (عمق ${pass1Depth})`
+      : lang === "fr"
+        ? `Balayage initial (Prof. ${pass1Depth})`
+        : `Initial scan (Depth ${pass1Depth})`;
+  const deepLabel =
+    lang === "ar"
+      ? `تعميق اللحظات الحرجة (عمق ${pass2Depth})`
+      : lang === "fr"
+        ? `Approfondissement critique (Prof. ${pass2Depth})`
+        : `Deepening critical moments (Depth ${pass2Depth})`;
 
   try {
     await engine.init();
@@ -1581,10 +1955,10 @@ export async function analyzeGameWithStockfish(
     const terminalFlags: boolean[] = [];
     const singleLegalFlags: boolean[] = [];
 
-    // PASS 1: Scan all positions at depth 12, MultiPV = 2 (skip checkmates, draws, and single-legal-move forced positions)
+    // PASS 1: Scan all positions at configured depth, MultiPV = 2
     for (let i = 0; i < totalPositions; i++) {
       if (signal?.aborted) {
-        throw new Error("تم إيقاف التحليل.");
+        throw new Error(abortedMsg);
       }
 
       const fen =
@@ -1639,11 +2013,7 @@ export async function analyzeGameWithStockfish(
         positionEvals.push(res);
       }
 
-      onProgress?.(
-        i + 1,
-        totalPositions,
-        `المسح الأولي (عمق ${pass1Depth})`
-      );
+      onProgress?.(i + 1, totalPositions, scanLabel);
       await new Promise((r) => setTimeout(r, 0));
     }
 
@@ -1729,7 +2099,7 @@ export async function analyzeGameWithStockfish(
       const grandTotal = totalPositions + pass2Queue.length;
       for (let k = 0; k < pass2Queue.length; k++) {
         if (signal?.aborted) {
-          throw new Error("تم إيقاف التحليل.");
+          throw new Error(abortedMsg);
         }
         const { posIdx } = pass2Queue[k];
         const fen =
@@ -1747,11 +2117,7 @@ export async function analyzeGameWithStockfish(
           deepenedSet.add(posIdx);
         }
 
-        onProgress?.(
-          totalPositions + k + 1,
-          grandTotal,
-          `تعميق اللحظات الحرجة (عمق ${pass2Depth})`
-        );
+        onProgress?.(totalPositions + k + 1, grandTotal, deepLabel);
         await new Promise((r) => setTimeout(r, 0));
       }
     }
@@ -1799,7 +2165,7 @@ export async function analyzeGameWithStockfish(
         afterRes,
         isForced,
         inOpeningBook,
-        openingName: opening?.nameAr,
+        openingName: getLocalizedOpeningName(opening, lang) ?? undefined,
         opponentJustBlundered,
         prevMove: prevStep
           ? {
@@ -1808,6 +2174,7 @@ export async function analyzeGameWithStockfish(
             }
           : null,
         deepened: deepenedSet.has(idx) || deepenedSet.has(idx + 1),
+        language: lang,
       });
 
       const {
@@ -1859,8 +2226,13 @@ export async function analyzeGameWithStockfish(
       Number.isFinite(whiteHeaderElo) ? whiteHeaderElo : undefined
     );
 
+    const defaultWhiteName =
+      lang === "ar" ? "اللاعب الأبيض" : lang === "fr" ? "Blancs" : "White";
+    const defaultBlackName =
+      lang === "ar" ? "اللاعب الأسود" : lang === "fr" ? "Noirs" : "Black";
+
     const white: PlayerSummary = {
-      name: parsed.headers.White || "اللاعب الأبيض",
+      name: parsed.headers.White || defaultWhiteName,
       rating: parsed.headers.WhiteElo,
       accuracy: whiteAcc,
       estimatedElo: whitePerfElo,
@@ -1873,7 +2245,7 @@ export async function analyzeGameWithStockfish(
     };
 
     const black: PlayerSummary = {
-      name: parsed.headers.Black || "اللاعب الأسود",
+      name: parsed.headers.Black || defaultBlackName,
       rating: parsed.headers.BlackElo,
       accuracy: blackAcc,
       estimatedElo: blackPerfElo,
@@ -1914,26 +2286,7 @@ export async function analyzeGameWithStockfish(
       .slice(0, 6)
       .sort((a, b) => a.ply - b.ply);
 
-    const firstTurningMove = scoredMoments[0]
-      ? analyzedMoves[scoredMoments[0].ply - 1]
-      : null;
-
-    let coachVerdictAr: string;
-    if (whiteAcc >= 88 && blackAcc >= 88) {
-      coachVerdictAr = `مباراة رفيعة المستوى من الطرفين بدقة ${whiteAcc}% للأبيض و${blackAcc}% للأسود.`;
-    } else if (parsed.result === "1-0") {
-      coachVerdictAr = firstTurningMove
-        ? `حسم الأبيض المواجهة بدقة ${whiteAcc}%، وكانت النقلة ${firstTurningMove.moveNumber}${firstTurningMove.color === "w" ? "." : "..."} ${firstTurningMove.san} أبرز محطة تحوّل.`
-        : `سيطر الأبيض على مجريات اللعب وحقّق الفوز بدقة ${whiteAcc}%.`;
-    } else if (parsed.result === "0-1") {
-      coachVerdictAr = firstTurningMove
-        ? `تفوّق الأسود بدقة ${blackAcc}%، وشكلت النقلة ${firstTurningMove.moveNumber}${firstTurningMove.color === "w" ? "." : "..."} ${firstTurningMove.san} منعطف المباراة.`
-        : `نجح الأسود في استثمار الفرص وحقق الفوز بدقة ${blackAcc}%.`;
-    } else {
-      coachVerdictAr = `مواجهة متوازنة انتهت بالتعادل بدقة ${whiteAcc}% للأبيض مقابل ${blackAcc}% للأسود.`;
-    }
-
-    return {
+    const provisionalReview: GameReviewResult = {
       id: options.id || nanoid(10),
       pgn: parsed.pgn,
       initialFen: parsed.initialFen,
@@ -1952,11 +2305,17 @@ export async function analyzeGameWithStockfish(
       result: parsed.result,
       moves: analyzedMoves,
       criticalPlies: scoredMoments.map((x) => x.ply),
-      coachVerdictAr,
+      coachVerdictAr: "",
       depth: mode === "deep" && pass2QueueLength > 0 ? pass2Depth : pass1Depth,
       analysisMode: mode,
       analyzedAt: new Date().toISOString(),
     };
+    provisionalReview.coachVerdictAr = getLocalizedCoachVerdict(
+      provisionalReview,
+      lang
+    );
+
+    return provisionalReview;
   } finally {
     if (ownsEngine) {
       engine.terminate();
