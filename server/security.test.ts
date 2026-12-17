@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import {
@@ -6,6 +6,13 @@ import {
   extractGeminiApiKeyFromRequest,
   getGeminiModel,
 } from "./_core/index";
+import {
+  buildCoachGenerateContents,
+  classifyGeminiError,
+  generateCoachContentWithFallback,
+  sanitizeErrorDetail,
+  type GenerateContentClientLike,
+} from "./coachChatHelper";
 
 function startEphemeralApp() {
   const app = createApp();
@@ -37,6 +44,7 @@ describe("Server security, rate limits, share validation, and API key handling",
     }
     delete process.env.GEMINI_MODEL;
     delete process.env.GEMINI_API_KEY;
+    vi.restoreAllMocks();
   });
 
   it("defaults getGeminiModel to gemini-2.5-flash and honors GEMINI_MODEL override", () => {
@@ -190,4 +198,170 @@ describe("Server security, rate limits, share validation, and API key handling",
     }
     expect(got429).toBe(true);
   });
+
+  it("deduplicates trailing identical user turns in buildCoachGenerateContents", () => {
+    const contents = buildCoachGenerateContents(
+      [
+        { role: "user", text: "Hello coach" },
+        { role: "assistant", text: "Hi! Ask me anything." },
+        { role: "user", text: "Analyze my Sicilian errors" },
+      ],
+      "Analyze my Sicilian errors"
+    );
+
+    expect(contents).toEqual([
+      { role: "user", parts: [{ text: "Hello coach" }] },
+      { role: "model", parts: [{ text: "Hi! Ask me anything." }] },
+      { role: "user", parts: [{ text: "Analyze my Sicilian errors" }] },
+    ]);
+  });
+
+  it("sanitizes API keys and bearer tokens from error details", () => {
+    const secret = "AIzaSySecretKeyExample987654321";
+    const msg = `Request to https://generativelanguage.googleapis.com?key=${secret} failed with Authorization: Bearer tok_12345 and ${secret}`;
+    const cleaned = sanitizeErrorDetail(msg, secret);
+    expect(cleaned).not.toContain(secret);
+    expect(cleaned).not.toContain("tok_12345");
+    expect(cleaned).toContain("[REDACTED]");
+  });
+
+  it("classifies Gemini errors into structured CoachErrorCode values", () => {
+    expect(
+      classifyGeminiError({ status: 401, message: "API_KEY_INVALID" }).errorCode
+    ).toBe("INVALID_API_KEY");
+    expect(
+      classifyGeminiError({ status: 429, message: "RESOURCE_EXHAUSTED" }).errorCode
+    ).toBe("RATE_LIMIT");
+    const abortErr = new DOMException("The operation was aborted", "AbortError");
+    expect(classifyGeminiError(abortErr).errorCode).toBe("TIMEOUT");
+    expect(
+      classifyGeminiError({ status: 500, message: "Internal backend failure" }).errorCode
+    ).toBe("UPSTREAM_ERROR");
+  });
+
+  it("uses googleSearch grounding first and automatically retries once without tools on tool failure", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    // 1. Happy path with grounding citations
+    const happyClient: GenerateContentClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({
+          text: "Focus on your Sicilian Najdorf move 8 mistakes.",
+          candidates: [
+            {
+              groundingMetadata: {
+                groundingChunks: [
+                  {
+                    web: {
+                      uri: "https://lichess.org/study/example",
+                      title: "Lichess Study",
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        })),
+      },
+    };
+    const happy = await generateCoachContentWithFallback({
+      ai: happyClient,
+      model: "gemini-2.5-flash",
+      contents: "Analyze me",
+      systemInstruction: "Be concise.",
+    });
+    expect(happy.usedGoogleSearch).toBe(true);
+    expect(happy.citations).toEqual([
+      { url: "https://lichess.org/study/example", title: "Lichess Study" },
+    ]);
+
+    // 2. Retry without tools when googleSearch fails with 400/tool error
+    const fallbackCalls: Array<boolean> = [];
+    const fallbackClient: GenerateContentClientLike = {
+      models: {
+        generateContent: vi.fn(async ({ config }) => {
+          const hasSearch = Boolean(config?.tools && config.tools.length > 0);
+          fallbackCalls.push(hasSearch);
+          if (hasSearch) {
+            const err = new Error("Google Search tool is unsupported for this project") as Error & {
+              status?: number;
+            };
+            err.status = 400;
+            throw err;
+          }
+          return { text: "Fallback answer without search." };
+        }),
+      },
+    };
+    const fallbackRes = await generateCoachContentWithFallback({
+      ai: fallbackClient,
+      model: "gemini-2.5-flash",
+      contents: "Analyze me",
+      systemInstruction: "Be concise.",
+    });
+    expect(fallbackCalls).toEqual([true, false]);
+    expect(fallbackRes.usedGoogleSearch).toBe(false);
+    expect(fallbackRes.text).toBe("Fallback answer without search.");
+    expect(fallbackRes.citations).toEqual([]);
+
+    // 3. Do NOT retry on INVALID_API_KEY
+    const authFailClient: GenerateContentClientLike = {
+      models: {
+        generateContent: vi.fn(async () => {
+          const err = new Error("API key not valid. Please pass a valid API key.") as Error & {
+            status?: number;
+          };
+          err.status = 400;
+          throw err;
+        }),
+      },
+    };
+    await expect(
+      generateCoachContentWithFallback({
+        ai: authFailClient,
+        model: "gemini-2.5-flash",
+        contents: "Analyze me",
+        systemInstruction: "Be concise.",
+      })
+    ).rejects.toThrow(/API key not valid/i);
+    expect(authFailClient.models.generateContent).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns structured MISSING_API_KEY (503) and INVALID_API_KEY (401) on /api/coach/chat", async () => {
+    delete process.env.GEMINI_API_KEY;
+    const { baseUrl, close } = await startEphemeralApp();
+    cleanups.push(close);
+
+    const missingRes = await fetch(`${baseUrl}/api/coach/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Review my games", language: "en" }),
+    });
+    expect(missingRes.status).toBe(503);
+    const missingBody = (await missingRes.json()) as {
+      configured?: boolean;
+      errorCode?: string;
+      error?: string;
+    };
+    expect(missingBody.configured).toBe(false);
+    expect(missingBody.errorCode).toBe("MISSING_API_KEY");
+    expect(missingBody.error).toBeTruthy();
+
+    const invalidHeaderRes = await fetch(`${baseUrl}/api/coach/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-gemini-api-key": "bad",
+      },
+      body: JSON.stringify({ message: "Review my games", language: "ar" }),
+    });
+    expect(invalidHeaderRes.status).toBe(401);
+    const invalidBody = (await invalidHeaderRes.json()) as {
+      errorCode?: string;
+      error?: string;
+    };
+    expect(invalidBody.errorCode).toBe("INVALID_API_KEY");
+    expect(invalidBody.error).toBeTruthy();
+  });
 });
+

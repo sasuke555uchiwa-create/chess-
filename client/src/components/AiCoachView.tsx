@@ -26,6 +26,7 @@ interface AiCoachViewProps {
   onChatUpdate: (session: CoachChatSession) => void;
   onAnalyzeSampleGame: (game: CoachSampleGame) => void;
   onOpenLearn: () => void;
+  onOpenSettings?: () => void;
 }
 
 export function AiCoachView({
@@ -38,6 +39,7 @@ export function AiCoachView({
   onChatUpdate,
   onAnalyzeSampleGame,
   onOpenLearn,
+  onOpenSettings,
 }: AiCoachViewProps) {
   const { t } = useLanguage();
   const [reanalyzeOpen, setReanalyzeOpen] = useState(false);
@@ -198,7 +200,10 @@ export function AiCoachView({
   const showSetup = !coachProfile || reanalyzeOpen || isRunning;
 
   return (
-    <div data-testid="ai-coach-view" className="w-full">
+    <div
+      data-testid="ai-coach-view"
+      className="w-full min-h-0 flex-1 flex flex-col pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-3"
+    >
       {showSetup ? (
         <BulkProfilerSetup
           linkedLichessUsername={linkedLichessUsername}
@@ -231,6 +236,7 @@ export function AiCoachView({
           }}
           onAnalyzeSampleGame={onAnalyzeSampleGame}
           onOpenLearn={onOpenLearn}
+          onOpenSettings={onOpenSettings}
         />
       )}
     </div>

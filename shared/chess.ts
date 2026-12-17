@@ -365,6 +365,13 @@ export interface TacticalMotifSummary {
   language?: AppLanguage;
 }
 
+export type CoachErrorCode =
+  | "MISSING_API_KEY"
+  | "INVALID_API_KEY"
+  | "RATE_LIMIT"
+  | "TIMEOUT"
+  | "UPSTREAM_ERROR";
+
 export interface CoachExplainResponse {
   configured: boolean;
   source: "gemini" | "tactical-engine";
@@ -374,6 +381,7 @@ export interface CoachExplainResponse {
   explanationAr: string;
   motifs: TacticalMotifSummary;
   error?: string;
+  errorCode?: CoachErrorCode;
 }
 
 export interface ExplorerMove {

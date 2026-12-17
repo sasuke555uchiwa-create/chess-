@@ -7,6 +7,7 @@ import {
   ChevronUp,
   ExternalLink,
   Filter,
+  KeyRound,
   Loader2,
   RefreshCw,
   RotateCcw,
@@ -21,6 +22,7 @@ import type {
   CoachChatMessage,
   CoachChatSession,
   CoachCourseFilter,
+  CoachErrorCode,
   CoachPlayerProfile,
   CoachSampleGame,
 } from "@shared/chess";
@@ -35,6 +37,7 @@ interface AiCoachChatProps {
   onRequestReanalyze: () => void;
   onAnalyzeSampleGame: (game: CoachSampleGame) => void;
   onOpenLearn: () => void;
+  onOpenSettings?: () => void;
 }
 
 function renderInlineFormatted(text: string): React.ReactNode[] {
@@ -194,6 +197,7 @@ export function AiCoachChat({
   onRequestReanalyze,
   onAnalyzeSampleGame,
   onOpenLearn,
+  onOpenSettings,
 }: AiCoachChatProps) {
   const { language, t } = useLanguage();
   const [summaryExpanded, setSummaryExpanded] = useState(true);
@@ -207,18 +211,21 @@ export function AiCoachChat({
   const [inputText, setInputText] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [chatErrorCode, setChatErrorCode] = useState<CoachErrorCode | null>(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
   const requestEpochRef = useRef(0);
+  const isSendingRef = useRef(false);
 
   useEffect(() => {
     scrollAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [chatSession.messages.length, isSending]);
+  }, [chatSession.messages.length, isSending, chatError]);
 
   useEffect(() => {
     return () => {
       requestEpochRef.current += 1;
+      isSendingRef.current = false;
       chatAbortRef.current?.abort();
     };
   }, []);
@@ -228,16 +235,24 @@ export function AiCoachChat({
     options?: { isRetry?: boolean; overrideFilters?: CoachCourseFilter }
   ) => {
     const trimmed = rawMessage.trim();
-    if (!trimmed || isSending) return;
+    if (!trimmed || isSending || isSendingRef.current) return;
 
+    isSendingRef.current = true;
     setChatError(null);
+    setChatErrorCode(null);
     setLastFailedPrompt(null);
 
     const priorMessages = chatSession.messages;
     const now = new Date().toISOString();
+    const lastExistingMsg = priorMessages[priorMessages.length - 1];
+    const isDuplicatePendingUserMsg = Boolean(
+      lastExistingMsg &&
+        lastExistingMsg.role === "user" &&
+        lastExistingMsg.text.trim() === trimmed
+    );
 
     let nextMessages = priorMessages;
-    if (!options?.isRetry) {
+    if (!options?.isRetry && !isDuplicatePendingUserMsg) {
       const userMsg: CoachChatMessage = {
         id: nanoid(8),
         role: "user",
@@ -252,6 +267,14 @@ export function AiCoachChat({
       });
       setInputText("");
     }
+
+    // Do not include the pending trailing user turn in `history`; server appends `message`.
+    const historyForRequest =
+      nextMessages.length > 0 &&
+      nextMessages[nextMessages.length - 1]?.role === "user" &&
+      nextMessages[nextMessages.length - 1]?.text.trim() === trimmed
+        ? nextMessages.slice(0, -1)
+        : nextMessages;
 
     setIsSending(true);
     chatAbortRef.current?.abort();
@@ -274,7 +297,7 @@ export function AiCoachChat({
         body: JSON.stringify({
           message: trimmed,
           profile,
-          history: nextMessages.slice(-10).map((m) => ({
+          history: historyForRequest.slice(-10).map((m) => ({
             role: m.role,
             text: m.text,
           })),
@@ -287,6 +310,7 @@ export function AiCoachChat({
         reply?: string;
         citations?: CoachChatCitation[];
         error?: string;
+        errorCode?: CoachErrorCode;
       };
 
       if (myEpoch !== requestEpochRef.current || controller.signal.aborted) {
@@ -294,7 +318,13 @@ export function AiCoachChat({
       }
 
       if (!res.ok || !data.reply) {
-        throw new Error(data.error || t("coach2.chat.errorGeneric"));
+        const apiErr = new Error(
+          data.error || t("coach2.chat.errorGeneric")
+        ) as Error & { errorCode?: CoachErrorCode };
+        if (data.errorCode) {
+          apiErr.errorCode = data.errorCode;
+        }
+        throw apiErr;
       }
 
       const assistantMsg: CoachChatMessage = {
@@ -318,15 +348,18 @@ export function AiCoachChat({
       if (err instanceof DOMException && err.name === "AbortError") {
         if (timedOut) {
           setChatError(t("coach2.chat.errorTimeout"));
+          setChatErrorCode("TIMEOUT");
           setLastFailedPrompt(trimmed);
         }
         return;
       }
+      const typedErr = err as Error & { errorCode?: CoachErrorCode };
       const msg =
         err instanceof Error && err.message
           ? err.message
           : t("coach2.chat.errorGeneric");
       setChatError(msg);
+      setChatErrorCode(typedErr?.errorCode ?? "UPSTREAM_ERROR");
       setLastFailedPrompt(trimmed);
     } finally {
       window.clearTimeout(timeoutId);
@@ -334,6 +367,7 @@ export function AiCoachChat({
         chatAbortRef.current = null;
       }
       if (myEpoch === requestEpochRef.current) {
+        isSendingRef.current = false;
         setIsSending(false);
       }
     }
@@ -344,12 +378,24 @@ export function AiCoachChat({
     void sendMessage(inputText);
   };
 
+  const handleRetryLastMessage = () => {
+    if (isSending || isSendingRef.current) return;
+    const existingLastUserText = [...chatSession.messages]
+      .reverse()
+      .find((m) => m.role === "user")?.text;
+    const retryPrompt = (existingLastUserText || lastFailedPrompt || "").trim();
+    if (!retryPrompt) return;
+    void sendMessage(retryPrompt, { isRetry: true });
+  };
+
   const handleClearChat = () => {
     requestEpochRef.current += 1;
+    isSendingRef.current = false;
     chatAbortRef.current?.abort();
     chatAbortRef.current = null;
     setIsSending(false);
     setChatError(null);
+    setChatErrorCode(null);
     setLastFailedPrompt(null);
     onUpdateChat({
       id: "default",
@@ -402,7 +448,7 @@ export function AiCoachChat({
   return (
     <section
       data-testid="ai-coach-chat"
-      className="w-full max-w-[1040px] mx-auto space-y-4"
+      className="w-full max-w-[1040px] mx-auto min-h-0 flex-1 flex flex-col gap-4"
     >
       {/* Coach Header Strip */}
       <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3">
@@ -735,9 +781,9 @@ export function AiCoachChat({
       </div>
 
       {/* Main Interactive Chat Container */}
-      <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] flex flex-col overflow-hidden">
+      <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] min-h-0 flex-1 flex flex-col overflow-hidden">
         {/* Course Filters Drawer / Bar */}
-        <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--surface-2)]/30 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--surface-2)]/30 shrink-0 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setFiltersOpen((prev) => !prev)}
@@ -841,7 +887,7 @@ export function AiCoachChat({
         {/* Message List */}
         <div
           data-testid="coach-chat-messages"
-          className="p-4 sm:p-5 space-y-4 min-h-[260px] max-h-[520px] overflow-y-auto"
+          className="p-4 sm:p-5 space-y-4 flex-1 min-h-[220px] max-h-[520px] overflow-y-auto"
         >
           {chatSession.messages.length === 0 ? (
             <div className="py-6 text-center max-w-lg mx-auto space-y-2">
@@ -922,24 +968,51 @@ export function AiCoachChat({
             <div
               role="alert"
               data-testid="coach-chat-error"
-              className="rounded-xl bg-[#EF4444]/15 border border-[#EF4444]/40 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#FECACA]"
+              data-error-code={chatErrorCode || undefined}
+              className="rounded-xl bg-[#EF4444]/15 border border-[#EF4444]/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-[#FECACA]"
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span className="break-words">{chatError}</span>
+              <div className="flex items-start gap-2 min-w-0 flex-1">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div className="min-w-0 space-y-1">
+                  <span className="break-words block leading-relaxed">{chatError}</span>
+                  {chatErrorCode && (
+                    <span
+                      dir="ltr"
+                      data-testid="coach-chat-error-code"
+                      className="inline-block font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#EF4444]/25 border border-[#EF4444]/35 text-[#FCA5A5]"
+                    >
+                      {chatErrorCode}
+                    </span>
+                  )}
+                </div>
               </div>
-              {lastFailedPrompt && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void sendMessage(lastFailedPrompt, { isRetry: true })
-                  }
-                  className="px-3 py-1 rounded bg-[#EF4444]/25 hover:bg-[#EF4444]/40 text-white font-semibold flex items-center gap-1 shrink-0"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>{t("coach2.chat.retryBtn")}</span>
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-center">
+                {(chatErrorCode === "MISSING_API_KEY" ||
+                  chatErrorCode === "INVALID_API_KEY") &&
+                  onOpenSettings && (
+                    <button
+                      type="button"
+                      onClick={onOpenSettings}
+                      data-testid="coach-chat-open-settings"
+                      className="px-3 py-1 rounded bg-white/10 hover:bg-white/20 text-white font-semibold flex items-center gap-1 shrink-0"
+                    >
+                      <KeyRound className="w-3 h-3" />
+                      <span>{t("nav.settings")}</span>
+                    </button>
+                  )}
+                {lastFailedPrompt && (
+                  <button
+                    type="button"
+                    disabled={isSending}
+                    onClick={handleRetryLastMessage}
+                    data-testid="coach-chat-retry"
+                    className="px-3 py-1 rounded bg-[#EF4444]/25 hover:bg-[#EF4444]/40 disabled:opacity-50 text-white font-semibold flex items-center gap-1 shrink-0"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>{t("coach2.chat.retryBtn")}</span>
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -947,7 +1020,7 @@ export function AiCoachChat({
         </div>
 
         {/* 4 Quick-Action Chips + Composer */}
-        <div className="p-3.5 sm:p-4 border-t border-[var(--border-subtle)] bg-[var(--surface-2)]/25 space-y-3">
+        <div className="p-3.5 sm:p-4 border-t border-[var(--border-subtle)] bg-[var(--surface-2)]/25 space-y-3 shrink-0">
           <div className="flex flex-wrap items-center gap-2">
             {(["weaknesses", "openings", "course", "plan"] as const).map(
               (chip) => (

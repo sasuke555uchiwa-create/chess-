@@ -2873,7 +2873,11 @@ export default function Home() {
       </header>
 
       {/* Main Content Container (padded for Mobile Bottom Nav) */}
-      <div className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-3 pb-16 md:pb-4 space-y-3">
+      <div
+        className={`flex-1 min-h-0 flex flex-col w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-3 ${
+          activeSection === "coach" ? "pb-0 md:pb-4" : "pb-16 md:pb-4"
+        } space-y-3`}
+      >
         {activeSection === "analyze" && (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div
@@ -2981,6 +2985,7 @@ export default function Home() {
             onChatUpdate={handleCoachChatUpdate}
             onAnalyzeSampleGame={handleAnalyzeSampleGame}
             onOpenLearn={() => setActiveSection("learn")}
+            onOpenSettings={() => setActiveModal("settings")}
           />
         ) : (
           <div className="w-full grid grid-cols-1 lg:grid-cols-[minmax(0,auto)_minmax(360px,1fr)] gap-5 items-start">

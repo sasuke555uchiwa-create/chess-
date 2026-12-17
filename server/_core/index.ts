@@ -4,14 +4,13 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
-import { GoogleGenAI, ThinkingLevel } from "@google/genai";
+import { GoogleGenAI } from "@google/genai";
 import helmet from "helmet";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import {
   getClassificationLabel,
   type AppLanguage,
-  type CoachChatCitation,
   type CoachChatMessage,
   type CoachCourseFilter,
   type CoachExplainResponse,
@@ -29,8 +28,10 @@ import {
 import { extractTacticalMotifs } from "../../shared/tacticalMotifs";
 import {
   buildCoachChatSystemInstruction,
-  buildCoachInteractionInput,
-  extractUrlCitationsFromSteps,
+  buildCoachGenerateContents,
+  buildLocalizedCoachErrorMessage,
+  classifyGeminiError,
+  generateCoachContentWithFallback,
 } from "../coachChatHelper";
 import {
   fetchChessComPlayerProfile,
@@ -103,31 +104,8 @@ export function extractGeminiApiKeyFromRequest(req: express.Request): {
   return { apiKey: envKey, fromUserHeader: false, invalidHeader: false };
 }
 
-function isGeminiAuthError(error: unknown): boolean {
-  const rawMessage = error instanceof Error ? error.message : String(error || "");
-  return /PERMISSION_DENIED|API_KEY_INVALID|UNAUTHENTICATED|API key not valid|\b401\b|\b403\b/i.test(
-    rawMessage
-  );
-}
-
 function localizedInvalidKeyMessage(lang: AppLanguage): string {
-  if (lang === "ar") {
-    return "مفتاح Gemini API غير صالح أو غير مصرح به. يرجى التحقق من المفتاح في الإعدادات.";
-  }
-  if (lang === "fr") {
-    return "Clé API Gemini invalide ou non autorisée. Veuillez vérifier votre clé dans les Paramètres.";
-  }
-  return "Gemini API key is invalid or unauthorized. Please check your key in Settings.";
-}
-
-function localizedMissingKeyMessage(lang: AppLanguage): string {
-  if (lang === "ar") {
-    return "مفتاح Gemini API غير مهيأ. أضف مفتاحك الشخصي في الإعدادات أو تواصل مع مدير الخادم.";
-  }
-  if (lang === "fr") {
-    return "Aucune clé API Gemini configurée. Ajoutez votre clé personnelle dans les Paramètres.";
-  }
-  return "Gemini API key is not configured. Add your personal key in Settings or configure the server key.";
+  return buildLocalizedCoachErrorMessage("INVALID_API_KEY", lang);
 }
 
 interface FirebasePublicConfig {
@@ -646,6 +624,7 @@ export function createApp() {
     if (keyInfo.invalidHeader || !keyInfo.fromUserHeader || !keyInfo.apiKey) {
       return res.status(keyInfo.invalidHeader ? 401 : 400).json({
         valid: false,
+        errorCode: keyInfo.invalidHeader ? "INVALID_API_KEY" : "MISSING_API_KEY",
         error: keyInfo.invalidHeader
           ? localizedInvalidKeyMessage(lang)
           : lang === "ar"
@@ -669,32 +648,30 @@ export function createApp() {
       await ai.models.generateContent({
         model,
         contents: "Reply with OK.",
-        config: model.startsWith("gemini-2.5")
-          ? {
-              thinkingConfig: { thinkingBudget: 0 },
-              maxOutputTokens: 8,
-            }
-          : {
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-              maxOutputTokens: 8,
-            },
+        config: {
+          abortSignal: AbortSignal.timeout(15000),
+        },
       });
       return res.json({ valid: true, model });
     } catch (error) {
-      if (isGeminiAuthError(error)) {
-        return res.status(401).json({
-          valid: false,
-          error: localizedInvalidKeyMessage(lang),
-        });
-      }
-      return res.status(502).json({
+      const classified = classifyGeminiError(error, keyInfo.apiKey);
+      console.error("[Coach AI Error]", {
+        route: "/api/coach/test-key",
+        model,
+        fromUserHeader: true,
+        errorCode: classified.errorCode,
+        status: classified.status,
+        code: classified.code,
+        message: classified.detail,
+      });
+      return res.status(classified.httpStatus).json({
         valid: false,
-        error:
-          lang === "ar"
-            ? "تعذّر الاتصال بخدمة Gemini للتحقق من المفتاح حاليًا."
-            : lang === "fr"
-              ? "Impossible de joindre Gemini pour valider la clé actuellement."
-              : "Could not reach Gemini to validate the key right now.",
+        errorCode: classified.errorCode,
+        error: buildLocalizedCoachErrorMessage(
+          classified.errorCode,
+          lang,
+          classified.errorCode === "UPSTREAM_ERROR" ? classified.detail : undefined
+        ),
       });
     }
   });
@@ -755,6 +732,7 @@ export function createApp() {
     if (keyInfo.invalidHeader) {
       return res.status(401).json({
         configured: true,
+        errorCode: "INVALID_API_KEY",
         error: localizedInvalidKeyMessage(lang),
       });
     }
@@ -783,6 +761,7 @@ export function createApp() {
         explanation: summary,
         explanationAr: summary,
         motifs,
+        errorCode: "MISSING_API_KEY",
       };
       return res.json(payload);
     }
@@ -871,24 +850,14 @@ export function createApp() {
             ? "You are an expert chess coach explaining in clear, direct English. Stick strictly to the extracted board facts and Stockfish lines without inventing moves. Answer in 2 to 3 focused, helpful sentences with no filler preamble."
             : "أنت مدرب شطرنج خبير يشرح باللغة العربية الفصحى السلسة والمباشرة. التزم بالحقائق المستخلصة من الرقعة وخطوط Stockfish فقط دون اختراع نقلات. أجب في جملتين إلى ثلاث جمل مركّزة ومفيدة للاعب دون مقدمات إنشائية.";
 
-      const response = await ai.models.generateContent({
+      const { text } = await generateCoachContentWithFallback({
+        ai,
         model,
         contents: prompt,
-        config: model.startsWith("gemini-2.5")
-          ? {
-              thinkingConfig: { thinkingBudget: 0 },
-              systemInstruction,
-            }
-          : {
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-              systemInstruction,
-            },
+        systemInstruction,
+        apiKey,
+        routeLabel: "/api/coach/explain",
       });
-
-      const text = (response.text || "").trim();
-      if (!text) {
-        throw new Error("Empty response from AI coach service.");
-      }
 
       const payload: CoachExplainResponse = {
         configured: true,
@@ -902,10 +871,25 @@ export function createApp() {
       setBoundedCache(coachCache, cacheKey, payload, 250);
       return res.json(payload);
     } catch (error) {
-      if (isGeminiAuthError(error)) {
-        return res.status(401).json({
+      const classified = classifyGeminiError(error, apiKey);
+      console.error("[Coach AI Error]", {
+        route: "/api/coach/explain",
+        model,
+        fromUserHeader: keyInfo.fromUserHeader,
+        errorCode: classified.errorCode,
+        status: classified.status,
+        code: classified.code,
+        message: classified.detail,
+      });
+
+      if (
+        classified.errorCode === "INVALID_API_KEY" ||
+        classified.errorCode === "RATE_LIMIT"
+      ) {
+        return res.status(classified.httpStatus).json({
           configured: true,
-          error: localizedInvalidKeyMessage(lang),
+          errorCode: classified.errorCode,
+          error: buildLocalizedCoachErrorMessage(classified.errorCode, lang),
         });
       }
 
@@ -923,12 +907,12 @@ export function createApp() {
         explanation: fallbackText,
         explanationAr: fallbackText,
         motifs,
-        error:
-          lang === "ar"
-            ? "تعذّر الاتصال بخدمة المدرب الذكي، تم عرض التحليل التكتيكي المحلي."
-            : lang === "fr"
-              ? "Service IA indisponible ; résumé tactique local affiché."
-              : "AI service unavailable; showing local tactical engine summary.",
+        errorCode: classified.errorCode,
+        error: buildLocalizedCoachErrorMessage(
+          classified.errorCode,
+          lang,
+          classified.errorCode === "UPSTREAM_ERROR" ? classified.detail : undefined
+        ),
       };
       return res.json(fallbackPayload);
     }
@@ -963,6 +947,7 @@ export function createApp() {
     if (keyInfo.invalidHeader) {
       return res.status(401).json({
         configured: true,
+        errorCode: "INVALID_API_KEY",
         error: localizedInvalidKeyMessage(lang),
       });
     }
@@ -971,7 +956,8 @@ export function createApp() {
     if (!apiKey) {
       return res.status(503).json({
         configured: false,
-        error: localizedMissingKeyMessage(lang),
+        errorCode: "MISSING_API_KEY",
+        error: buildLocalizedCoachErrorMessage("MISSING_API_KEY", lang),
       });
     }
 
@@ -1008,86 +994,15 @@ export function createApp() {
         courseFilters,
       });
 
-      let reply = "";
-      let citations: CoachChatCitation[] = [];
-
-      const isGemini25 = model.startsWith("gemini-2.5");
-      try {
-        const input = buildCoachInteractionInput(history, message);
-        const interaction = await ai.interactions.create({
-          model,
-          input,
-          system_instruction: systemInstruction,
-          tools: [{ type: "google_search" }],
-          ...(isGemini25
-            ? {}
-            : { generation_config: { thinking_level: "low" } }),
-          store: false,
-        });
-        reply = (interaction.output_text || "").trim();
-        citations = extractUrlCitationsFromSteps(interaction.steps);
-      } catch (interactionErr) {
-        if (isGeminiAuthError(interactionErr)) {
-          throw interactionErr;
-        }
-        // Fallback to generateContent with Google Search grounding for keys/models without Interactions API
-        const contents = [
-          ...history
-            .slice(-10)
-            .filter(
-              (m) =>
-                m &&
-                (m.role === "user" || m.role === "assistant") &&
-                typeof m.text === "string" &&
-                m.text.trim().length > 0
-            )
-            .map((m) => ({
-              role: m.role === "assistant" ? ("model" as const) : ("user" as const),
-              parts: [{ text: m.text.trim().slice(0, 4000) }],
-            })),
-          {
-            role: "user" as const,
-            parts: [{ text: message }],
-          },
-        ];
-
-        const genRes = await ai.models.generateContent({
-          model,
-          contents,
-          config: {
-            systemInstruction,
-            tools: [{ googleSearch: {} }],
-            ...(isGemini25
-              ? { thinkingConfig: { thinkingBudget: 0 } }
-              : { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }),
-          },
-        });
-
-        reply = (genRes.text || "").trim();
-        const rawChunks =
-          genRes.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-        const seen = new Set<string>();
-        citations = rawChunks
-          .map((ch) => ch.web)
-          .filter(
-            (w): w is { uri: string; title?: string } =>
-              Boolean(w?.uri && /^https?:\/\//i.test(w.uri))
-          )
-          .filter((w) => {
-            if (seen.has(w.uri)) return false;
-            seen.add(w.uri);
-            return true;
-          })
-          .slice(0, 8)
-          .map((w) => ({
-            url: w.uri.slice(0, 320),
-            title: w.title ? w.title.slice(0, 140) : undefined,
-          }));
-      }
-
-      if (!reply) {
-        throw new Error("Empty response from Gemini AI Coach.");
-      }
+      const contents = buildCoachGenerateContents(history, message);
+      const { text: reply, citations } = await generateCoachContentWithFallback({
+        ai,
+        model,
+        contents,
+        systemInstruction,
+        apiKey,
+        routeLabel: "/api/coach/chat",
+      });
 
       return res.json({
         configured: true,
@@ -1097,21 +1012,25 @@ export function createApp() {
         citations,
       });
     } catch (error) {
-      if (isGeminiAuthError(error)) {
-        return res.status(401).json({
-          configured: true,
-          error: localizedInvalidKeyMessage(lang),
-        });
-      }
+      const classified = classifyGeminiError(error, apiKey);
+      console.error("[Coach AI Error]", {
+        route: "/api/coach/chat",
+        model,
+        fromUserHeader: keyInfo.fromUserHeader,
+        errorCode: classified.errorCode,
+        status: classified.status,
+        code: classified.code,
+        message: classified.detail,
+      });
 
-      return res.status(502).json({
+      return res.status(classified.httpStatus).json({
         configured: true,
-        error:
-          lang === "ar"
-            ? "تعذّر الاتصال بخدمة المدرب الذكي Gemini حاليًا. أعد المحاولة."
-            : lang === "fr"
-              ? "Impossible de joindre le coach Gemini actuellement. Réessayez."
-              : "Could not reach Gemini AI Coach right now. Please try again.",
+        errorCode: classified.errorCode,
+        error: buildLocalizedCoachErrorMessage(
+          classified.errorCode,
+          lang,
+          classified.errorCode === "UPSTREAM_ERROR" ? classified.detail : undefined
+        ),
       });
     }
   });
