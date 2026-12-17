@@ -48,7 +48,7 @@ export function ImportPanel({
   analysisMode = "standard",
   onAnalysisModeChange,
 }: ImportPanelProps) {
-  const { t, dir } = useLanguage();
+  const { language, t, dir } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pgnTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [urlInput, setUrlInput] = useState("");
@@ -67,7 +67,7 @@ export function ImportPanel({
       const res = await fetch("/api/import/url", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: urlInput.trim() }),
+        body: JSON.stringify({ url: urlInput.trim(), language }),
       });
       const data = (await res.json()) as Partial<ImportedGameResponse> & {
         error?: string;
@@ -99,7 +99,7 @@ export function ImportPanel({
     setUserGames([]);
     try {
       const res = await fetch(
-        `/api/import/chesscom-user/${encodeURIComponent(usernameInput.trim())}`
+        `/api/import/chesscom-user/${encodeURIComponent(usernameInput.trim())}?language=${encodeURIComponent(language)}`
       );
       const data = (await res.json()) as {
         games?: ChessComUserGame[];

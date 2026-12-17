@@ -16,6 +16,7 @@ import {
   type GameReviewResult,
 } from "@shared/chess";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { buildCoachRequestHeaders } from "@/lib/cloudSync";
 import {
   formatEvalDisplay,
   getLocalizedCoachVerdict,
@@ -214,7 +215,7 @@ export const CoachCard = memo(function CoachCard({
     try {
       const res = await fetch("/api/coach/explain", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildCoachRequestHeaders(),
         signal: controller.signal,
         body: JSON.stringify({
           fenBefore: analyzedMove.fenBefore,

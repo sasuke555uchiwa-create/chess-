@@ -80,6 +80,12 @@ export function AiCoachView({
       if (msg === "INVALID_USERNAME") {
         return t("linked.invalidUsername");
       }
+      if (msg === "RATE_LIMITED") {
+        return t("coach2.error.rateLimited");
+      }
+      if (msg === "REQUEST_TIMEOUT") {
+        return t("linked.timeout", { platform: "Lichess / Chess.com" });
+      }
       return t("coach2.error.generic");
     },
     [t]

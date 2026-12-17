@@ -232,7 +232,7 @@ export function sanitizeLinkedUsername(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (!trimmed) return null;
-  if (!/^[a-zA-Z0-9_-]{2,40}$/.test(trimmed)) return null;
+  if (!/^[a-zA-Z0-9_-]{2,32}$/.test(trimmed)) return null;
   return trimmed;
 }
 

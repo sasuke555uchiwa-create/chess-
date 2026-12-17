@@ -218,7 +218,7 @@ export function extractTacticalMotifs(params: {
   const enemyColor: Color = playerColor === "w" ? "b" : "w";
 
   const boardAfter = new Chess(fenBefore);
-  let playedMove: ReturnType<Chess["move"]> | null = null;
+  let playedMove: ReturnType<Chess["move"]> | null;
   try {
     playedMove = boardAfter.move(moveSan);
   } catch {

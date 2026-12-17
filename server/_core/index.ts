@@ -5,11 +5,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
+import helmet from "helmet";
 import { nanoid } from "nanoid";
+import { z } from "zod";
 import {
-  CLASSIFICATION_META,
   getClassificationLabel,
   type AppLanguage,
+  type CoachChatCitation,
   type CoachChatMessage,
   type CoachCourseFilter,
   type CoachExplainResponse,
@@ -38,6 +40,7 @@ import {
   normalizePlayerLookupName,
   sanitizeExternalHttpsUrl,
 } from "../importService";
+import { createRateLimiter } from "../rateLimiter";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,9 +66,202 @@ function normalizeCoachLanguage(raw: unknown): AppLanguage {
   return raw === "fr" || raw === "ar" || raw === "en" ? raw : "en";
 }
 
-function formatScoreForPrompt(score: EvalScore | undefined, lang: AppLanguage): string {
+function resolveRequestLanguage(req: express.Request): AppLanguage {
+  const bodyLang = (req.body as { language?: unknown } | undefined)?.language;
+  if (bodyLang === "fr" || bodyLang === "ar" || bodyLang === "en") {
+    return bodyLang;
+  }
+  const queryLang = req.query?.language;
+  if (queryLang === "fr" || queryLang === "ar" || queryLang === "en") {
+    return queryLang;
+  }
+  const accept = (req.header("accept-language") || "").toLowerCase();
+  if (accept.startsWith("ar")) return "ar";
+  if (accept.startsWith("fr")) return "fr";
+  return "en";
+}
+
+export function getGeminiModel(): string {
+  const envModel = process.env.GEMINI_MODEL?.trim();
+  return envModel && envModel.length > 0 ? envModel : "gemini-2.5-flash";
+}
+
+export function extractGeminiApiKeyFromRequest(req: express.Request): {
+  apiKey: string | null;
+  fromUserHeader: boolean;
+  invalidHeader: boolean;
+} {
+  const rawHeader = req.header("x-gemini-api-key");
+  if (typeof rawHeader === "string" && rawHeader.trim().length > 0) {
+    const trimmed = rawHeader.trim();
+    if (trimmed.length < 10 || trimmed.length > 256 || /\s/.test(trimmed)) {
+      return { apiKey: null, fromUserHeader: true, invalidHeader: true };
+    }
+    return { apiKey: trimmed, fromUserHeader: true, invalidHeader: false };
+  }
+  const envKey = process.env.GEMINI_API_KEY?.trim() || null;
+  return { apiKey: envKey, fromUserHeader: false, invalidHeader: false };
+}
+
+function isGeminiAuthError(error: unknown): boolean {
+  const rawMessage = error instanceof Error ? error.message : String(error || "");
+  return /PERMISSION_DENIED|API_KEY_INVALID|UNAUTHENTICATED|API key not valid|\b401\b|\b403\b/i.test(
+    rawMessage
+  );
+}
+
+function localizedInvalidKeyMessage(lang: AppLanguage): string {
+  if (lang === "ar") {
+    return "مفتاح Gemini API غير صالح أو غير مصرح به. يرجى التحقق من المفتاح في الإعدادات.";
+  }
+  if (lang === "fr") {
+    return "Clé API Gemini invalide ou non autorisée. Veuillez vérifier votre clé dans les Paramètres.";
+  }
+  return "Gemini API key is invalid or unauthorized. Please check your key in Settings.";
+}
+
+function localizedMissingKeyMessage(lang: AppLanguage): string {
+  if (lang === "ar") {
+    return "مفتاح Gemini API غير مهيأ. أضف مفتاحك الشخصي في الإعدادات أو تواصل مع مدير الخادم.";
+  }
+  if (lang === "fr") {
+    return "Aucune clé API Gemini configurée. Ajoutez votre clé personnelle dans les Paramètres.";
+  }
+  return "Gemini API key is not configured. Add your personal key in Settings or configure the server key.";
+}
+
+interface FirebasePublicConfig {
+  projectId?: string;
+  firestoreDatabaseId?: string;
+}
+
+function readFirebasePublicConfig(): FirebasePublicConfig | null {
+  try {
+    const cfgPath = path.resolve(projectRoot, "firebase-applet-config.json");
+    if (!fs.existsSync(cfgPath)) return null;
+    const raw = fs.readFileSync(cfgPath, "utf8");
+    return JSON.parse(raw) as FirebasePublicConfig;
+  } catch {
+    return null;
+  }
+}
+
+function decodeFirestoreRestValue(val: unknown): unknown {
+  if (!val || typeof val !== "object") return undefined;
+  const v = val as Record<string, unknown>;
+  if ("nullValue" in v) return null;
+  if ("booleanValue" in v) return Boolean(v.booleanValue);
+  if ("integerValue" in v) return Number(v.integerValue);
+  if ("doubleValue" in v) return Number(v.doubleValue);
+  if ("stringValue" in v) return String(v.stringValue);
+  if ("timestampValue" in v) return String(v.timestampValue);
+  if ("arrayValue" in v) {
+    const arr = (v.arrayValue as { values?: unknown[] } | undefined)?.values;
+    return Array.isArray(arr) ? arr.map(decodeFirestoreRestValue) : [];
+  }
+  if ("mapValue" in v) {
+    const fields = (
+      v.mapValue as { fields?: Record<string, unknown> } | undefined
+    )?.fields;
+    if (!fields || typeof fields !== "object") return {};
+    const out: Record<string, unknown> = {};
+    for (const [k, fv] of Object.entries(fields)) {
+      out[k] = decodeFirestoreRestValue(fv);
+    }
+    return out;
+  }
+  return undefined;
+}
+
+async function fetchSharedReviewFromFirestoreRest(
+  shareId: string
+): Promise<GameReviewResult | null> {
+  if (!/^[a-zA-Z0-9_-]{8,32}$/.test(shareId)) return null;
+  const cfg = readFirebasePublicConfig();
+  if (!cfg?.projectId) return null;
+  const databaseId = cfg.firestoreDatabaseId || "(default)";
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    cfg.projectId
+  )}/databases/${encodeURIComponent(
+    databaseId
+  )}/documents/sharedReviews/${encodeURIComponent(shareId)}`;
+  try {
+    const res = await fetch(url, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      fields?: Record<string, unknown>;
+    };
+    const decoded = decodeFirestoreRestValue(json?.fields?.review);
+    if (
+      decoded &&
+      typeof decoded === "object" &&
+      typeof (decoded as GameReviewResult).pgn === "string" &&
+      Array.isArray((decoded as GameReviewResult).moves)
+    ) {
+      return decoded as GameReviewResult;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+const ShareReviewSchema = z.object({
+  review: z
+    .object({
+      id: z.string().max(128).optional(),
+      pgn: z.string().trim().min(1).max(65536),
+      initialFen: z.string().min(1).max(120).optional(),
+      headers: z.record(z.string(), z.string().max(1000)).optional(),
+      opening: z
+        .object({
+          eco: z.string().max(24),
+          nameAr: z.string().max(200),
+        })
+        .nullable()
+        .optional(),
+      white: z.object({
+        name: z.string().max(160),
+        accuracy: z.number().min(0).max(100),
+        estimatedElo: z.number().optional(),
+        avatarUrl: z.string().nullable().optional(),
+        title: z.string().nullable().optional(),
+        counts: z.record(z.string(), z.number()),
+      }),
+      black: z.object({
+        name: z.string().max(160),
+        accuracy: z.number().min(0).max(100),
+        estimatedElo: z.number().optional(),
+        avatarUrl: z.string().nullable().optional(),
+        title: z.string().nullable().optional(),
+        counts: z.record(z.string(), z.number()),
+      }),
+      estimatedElo: z
+        .object({ white: z.number(), black: z.number() })
+        .optional(),
+      acpl: z.object({ white: z.number(), black: z.number() }).optional(),
+      result: z.string().max(24),
+      moves: z.array(z.record(z.string(), z.unknown())).max(500),
+      criticalPlies: z.array(z.number()).max(500).optional(),
+      coachVerdictAr: z.string().max(4000).optional(),
+      depth: z.number().min(1).max(30),
+      analysisMode: z.enum(["standard", "deep"]).optional(),
+      isFavorite: z.boolean().optional(),
+      analyzedAt: z.string().max(64),
+    })
+    .passthrough(),
+  language: z.enum(["en", "fr", "ar"]).optional(),
+});
+
+function formatScoreForPrompt(
+  score: EvalScore | undefined,
+  lang: AppLanguage
+): string {
   if (!score) {
-    return lang === "ar" ? "غير متاح" : lang === "fr" ? "N/A" : "N/A";
+    return lang === "ar" ? "غير متاح" : "N/A";
   }
   if (score.mate !== null) {
     return score.mate > 0 ? `+M${score.mate}` : `-M${Math.abs(score.mate)}`;
@@ -132,7 +328,34 @@ function countBoardPieces(board: Chess): number {
 
 export function createApp() {
   const app = express();
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginEmbedderPolicy: false,
+      crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
+    })
+  );
+
   app.use(express.json({ limit: "2mb" }));
+
+  const coachLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 30,
+    keyPrefix: "coach",
+  });
+  const importUrlLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 20,
+    keyPrefix: "import",
+  });
+  const shareLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 20,
+    keyPrefix: "share",
+  });
+
+  app.use("/api/coach", coachLimiter);
 
   // Serve Stockfish 18 WASM & JS directly from node_modules on same-origin
   const stockfishBinDir = path.resolve(
@@ -164,36 +387,52 @@ export function createApp() {
     res.json({
       ok: true,
       engine: "stockfish-18",
-      aiCoachConfigured: Boolean(process.env.GEMINI_API_KEY),
+      model: getGeminiModel(),
+      aiCoachConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
     });
   });
 
-  app.post("/api/import/url", async (req, res) => {
+  app.post("/api/import/url", importUrlLimiter, async (req, res) => {
+    const lang = resolveRequestLanguage(req);
     try {
       const url = typeof req.body?.url === "string" ? req.body.url : "";
-      const result = await importGameFromUrl(url);
+      const result = await importGameFromUrl(url, lang);
       res.json(result);
     } catch (error) {
       if (error instanceof ImportError) {
         return res.status(error.status).json({ error: error.message });
       }
-      return res
-        .status(500)
-        .json({ error: "حدث خطأ غير متوقع أثناء استيراد المباراة." });
+      return res.status(500).json({
+        error:
+          lang === "ar"
+            ? "حدث خطأ غير متوقع أثناء استيراد المباراة."
+            : lang === "fr"
+              ? "Erreur inattendue lors de l'importation de la partie."
+              : "Unexpected error while importing the game.",
+      });
     }
   });
 
   app.get("/api/import/chesscom-user/:username", async (req, res) => {
+    const lang = resolveRequestLanguage(req);
     try {
-      const data = await fetchChessComUserGames(req.params.username || "");
+      const data = await fetchChessComUserGames(
+        req.params.username || "",
+        lang
+      );
       res.json(data);
     } catch (error) {
       if (error instanceof ImportError) {
         return res.status(error.status).json({ error: error.message });
       }
-      return res
-        .status(500)
-        .json({ error: "تعذّر جلب مباريات الحساب من Chess.com." });
+      return res.status(500).json({
+        error:
+          lang === "ar"
+            ? "تعذّر جلب مباريات الحساب من Chess.com."
+            : lang === "fr"
+              ? "Impossible de récupérer les parties depuis Chess.com."
+              : "Could not fetch games from Chess.com.",
+      });
     }
   });
 
@@ -297,7 +536,6 @@ export function createApp() {
         return res.json(payload);
       }
 
-      // Wikipedia historical / famous player portrait lookup
       let avatarUrl: string | null = null;
       const slug = normalizedName.replace(/\s+/g, "_");
       const wikiRes = await fetch(
@@ -341,28 +579,127 @@ export function createApp() {
     }
   });
 
-  app.post("/api/reviews/share", (req, res) => {
-    const review = req.body?.review as GameReviewResult | undefined;
-    if (!review || !review.pgn || !Array.isArray(review.moves)) {
-      return res.status(400).json({ error: "بيانات المراجعة غير مكتملة." });
+  app.post("/api/reviews/share", shareLimiter, (req, res) => {
+    const lang = resolveRequestLanguage(req);
+    const parsed = ShareReviewSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error:
+          lang === "ar"
+            ? "بيانات المراجعة غير مكتملة أو غير صالحة."
+            : lang === "fr"
+              ? "Données d'analyse incomplètes ou invalides."
+              : "Incomplete or invalid game review payload.",
+      });
     }
-    const shareId = review.id || nanoid(10);
-    const saved: GameReviewResult = { ...review, id: shareId };
-    setBoundedCache(sharedReviews, shareId, saved, 100);
-    res.json({ shareId });
+
+    // Always mint a fresh unpredictable shareId; ignore caller-supplied review.id
+    const shareId = nanoid(12);
+    const saved: GameReviewResult = {
+      ...(parsed.data.review as unknown as GameReviewResult),
+      id: shareId,
+    };
+    setBoundedCache(sharedReviews, shareId, saved, 200);
+    return res.json({ shareId });
   });
 
-  app.get("/api/reviews/share/:id", (req, res) => {
-    const item = sharedReviews.get(req.params.id);
+  app.get("/api/reviews/share/:id", async (req, res) => {
+    const lang = resolveRequestLanguage(req);
+    const shareId = req.params.id || "";
+    if (!/^[a-zA-Z0-9_-]{4,32}$/.test(shareId)) {
+      return res.status(400).json({
+        error:
+          lang === "ar"
+            ? "معرّف المشاركة غير صالح."
+            : lang === "fr"
+              ? "Identifiant de partage invalide."
+              : "Invalid share ID.",
+      });
+    }
+
+    let item: GameReviewResult | null | undefined = sharedReviews.get(shareId);
     if (!item) {
-      return res
-        .status(404)
-        .json({ error: "رابط المراجعة غير موجود أو انتهت الجلسة." });
+      item = await fetchSharedReviewFromFirestoreRest(shareId);
+      if (item) {
+        setBoundedCache(sharedReviews, shareId, item, 200);
+      }
     }
-    res.json({ review: item });
+
+    if (!item) {
+      return res.status(404).json({
+        error:
+          lang === "ar"
+            ? "رابط المراجعة غير موجود أو انتهت صلاحيته."
+            : lang === "fr"
+              ? "Lien de partage introuvable ou expiré."
+              : "Shared review link not found or expired.",
+      });
+    }
+    return res.json({ review: item });
   });
 
-  // Hybrid Multi-Language AI Coach Endpoint (Deterministic Chess.js Motifs + Gemini 4 Hydrogen)
+  // Validate a user-provided Gemini API key without logging or echoing it back
+  app.post("/api/coach/test-key", async (req, res) => {
+    const lang = normalizeCoachLanguage(req.body?.language);
+    const keyInfo = extractGeminiApiKeyFromRequest(req);
+
+    if (keyInfo.invalidHeader || !keyInfo.fromUserHeader || !keyInfo.apiKey) {
+      return res.status(keyInfo.invalidHeader ? 401 : 400).json({
+        valid: false,
+        error: keyInfo.invalidHeader
+          ? localizedInvalidKeyMessage(lang)
+          : lang === "ar"
+            ? "أدخل مفتاح Gemini API أولًا للاختبار."
+            : lang === "fr"
+              ? "Veuillez d'abord saisir une clé API Gemini."
+              : "Please enter a Gemini API key to test.",
+      });
+    }
+
+    const model = getGeminiModel();
+    try {
+      const ai = new GoogleGenAI({
+        apiKey: keyInfo.apiKey,
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build",
+          },
+        },
+      });
+      await ai.models.generateContent({
+        model,
+        contents: "Reply with OK.",
+        config: model.startsWith("gemini-2.5")
+          ? {
+              thinkingConfig: { thinkingBudget: 0 },
+              maxOutputTokens: 8,
+            }
+          : {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              maxOutputTokens: 8,
+            },
+      });
+      return res.json({ valid: true, model });
+    } catch (error) {
+      if (isGeminiAuthError(error)) {
+        return res.status(401).json({
+          valid: false,
+          error: localizedInvalidKeyMessage(lang),
+        });
+      }
+      return res.status(502).json({
+        valid: false,
+        error:
+          lang === "ar"
+            ? "تعذّر الاتصال بخدمة Gemini للتحقق من المفتاح حاليًا."
+            : lang === "fr"
+              ? "Impossible de joindre Gemini pour valider la clé actuellement."
+              : "Could not reach Gemini to validate the key right now.",
+      });
+    }
+  });
+
+  // Hybrid Multi-Language AI Coach Endpoint (Deterministic Chess.js Motifs + Gemini)
   app.post("/api/coach/explain", async (req, res) => {
     const {
       fenBefore,
@@ -375,7 +712,7 @@ export function createApp() {
       evalAfter,
       cpLoss,
       language: rawLanguage,
-    } = req.body as {
+    } = (req.body || {}) as {
       fenBefore?: string;
       moveSan?: string;
       bestMoveUci?: string | null;
@@ -414,10 +751,12 @@ export function createApp() {
       });
     }
 
-    const cacheKey = `${fenBefore}_${moveSan}_${lang}`;
-    const cachedHit = coachCache.get(cacheKey);
-    if (cachedHit) {
-      return res.json({ ...cachedHit, cached: true });
+    const keyInfo = extractGeminiApiKeyFromRequest(req);
+    if (keyInfo.invalidHeader) {
+      return res.status(401).json({
+        configured: true,
+        error: localizedInvalidKeyMessage(lang),
+      });
     }
 
     const motifs = extractTacticalMotifs({
@@ -428,7 +767,7 @@ export function createApp() {
       language: lang,
     });
 
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    const apiKey = keyInfo.apiKey;
     if (!apiKey) {
       const summary = buildDeterministicCoachSummary({
         moveSan,
@@ -446,6 +785,15 @@ export function createApp() {
         motifs,
       };
       return res.json(payload);
+    }
+
+    const model = getGeminiModel();
+    const cacheKey = `${fenBefore}_${moveSan}_${lang}_${model}`;
+    if (!keyInfo.fromUserHeader) {
+      const cachedHit = coachCache.get(cacheKey);
+      if (cachedHit) {
+        return res.json({ ...cachedHit, cached: true });
+      }
     }
 
     try {
@@ -524,12 +872,17 @@ export function createApp() {
             : "أنت مدرب شطرنج خبير يشرح باللغة العربية الفصحى السلسة والمباشرة. التزم بالحقائق المستخلصة من الرقعة وخطوط Stockfish فقط دون اختراع نقلات. أجب في جملتين إلى ثلاث جمل مركّزة ومفيدة للاعب دون مقدمات إنشائية.";
 
       const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+        model,
         contents: prompt,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          systemInstruction,
-        },
+        config: model.startsWith("gemini-2.5")
+          ? {
+              thinkingConfig: { thinkingBudget: 0 },
+              systemInstruction,
+            }
+          : {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              systemInstruction,
+            },
       });
 
       const text = (response.text || "").trim();
@@ -549,14 +902,13 @@ export function createApp() {
       setBoundedCache(coachCache, cacheKey, payload, 250);
       return res.json(payload);
     } catch (error) {
-      const msg =
-        error instanceof Error
-          ? error.message
-          : lang === "ar"
-            ? "تعذّر الحصول على شرح المدرب الذكي حاليًا."
-            : lang === "fr"
-              ? "Impossible d'obtenir l'explication du coach IA."
-              : "Could not fetch AI coach explanation.";
+      if (isGeminiAuthError(error)) {
+        return res.status(401).json({
+          configured: true,
+          error: localizedInvalidKeyMessage(lang),
+        });
+      }
+
       const fallbackText = buildDeterministicCoachSummary({
         moveSan,
         bestMoveSan,
@@ -571,13 +923,18 @@ export function createApp() {
         explanation: fallbackText,
         explanationAr: fallbackText,
         motifs,
-        error: msg,
+        error:
+          lang === "ar"
+            ? "تعذّر الاتصال بخدمة المدرب الذكي، تم عرض التحليل التكتيكي المحلي."
+            : lang === "fr"
+              ? "Service IA indisponible ; résumé tactique local affiché."
+              : "AI service unavailable; showing local tactical engine summary.",
       };
       return res.json(fallbackPayload);
     }
   });
 
-  // Phase 2: Interactive Gemini AI Chess Coach Chat with Profile Context & Google Search Grounding
+  // Interactive Gemini AI Chess Coach Chat with Profile Context & Google Search Grounding
   app.post("/api/coach/chat", async (req, res) => {
     const body = (req.body || {}) as {
       message?: unknown;
@@ -602,16 +959,19 @@ export function createApp() {
       });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    const keyInfo = extractGeminiApiKeyFromRequest(req);
+    if (keyInfo.invalidHeader) {
+      return res.status(401).json({
+        configured: true,
+        error: localizedInvalidKeyMessage(lang),
+      });
+    }
+
+    const apiKey = keyInfo.apiKey;
     if (!apiKey) {
       return res.status(503).json({
         configured: false,
-        error:
-          lang === "ar"
-            ? "مفتاح Gemini API غير مهيأ على الخادم (Settings > Secrets)."
-            : lang === "fr"
-              ? "La clé API Gemini n'est pas configurée sur le serveur (Settings > Secrets)."
-              : "Gemini API key is not configured on the server (Settings > Secrets).",
+        error: localizedMissingKeyMessage(lang),
       });
     }
 
@@ -631,6 +991,7 @@ export function createApp() {
         ? (body.courseFilters as CoachCourseFilter)
         : undefined;
 
+    const model = getGeminiModel();
     try {
       const ai = new GoogleGenAI({
         apiKey,
@@ -647,25 +1008,86 @@ export function createApp() {
         courseFilters,
       });
 
-      const input = buildCoachInteractionInput(history, message);
+      let reply = "";
+      let citations: CoachChatCitation[] = [];
 
-      const interaction = await ai.interactions.create({
-        model: "gemini-4-hydrogen",
-        input,
-        system_instruction: systemInstruction,
-        tools: [{ type: "google_search" }],
-        generation_config: {
-          thinking_level: "low",
-        },
-        store: false,
-      });
+      const isGemini25 = model.startsWith("gemini-2.5");
+      try {
+        const input = buildCoachInteractionInput(history, message);
+        const interaction = await ai.interactions.create({
+          model,
+          input,
+          system_instruction: systemInstruction,
+          tools: [{ type: "google_search" }],
+          ...(isGemini25
+            ? {}
+            : { generation_config: { thinking_level: "low" } }),
+          store: false,
+        });
+        reply = (interaction.output_text || "").trim();
+        citations = extractUrlCitationsFromSteps(interaction.steps);
+      } catch (interactionErr) {
+        if (isGeminiAuthError(interactionErr)) {
+          throw interactionErr;
+        }
+        // Fallback to generateContent with Google Search grounding for keys/models without Interactions API
+        const contents = [
+          ...history
+            .slice(-10)
+            .filter(
+              (m) =>
+                m &&
+                (m.role === "user" || m.role === "assistant") &&
+                typeof m.text === "string" &&
+                m.text.trim().length > 0
+            )
+            .map((m) => ({
+              role: m.role === "assistant" ? ("model" as const) : ("user" as const),
+              parts: [{ text: m.text.trim().slice(0, 4000) }],
+            })),
+          {
+            role: "user" as const,
+            parts: [{ text: message }],
+          },
+        ];
 
-      const reply = (interaction.output_text || "").trim();
+        const genRes = await ai.models.generateContent({
+          model,
+          contents,
+          config: {
+            systemInstruction,
+            tools: [{ googleSearch: {} }],
+            ...(isGemini25
+              ? { thinkingConfig: { thinkingBudget: 0 } }
+              : { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }),
+          },
+        });
+
+        reply = (genRes.text || "").trim();
+        const rawChunks =
+          genRes.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+        const seen = new Set<string>();
+        citations = rawChunks
+          .map((ch) => ch.web)
+          .filter(
+            (w): w is { uri: string; title?: string } =>
+              Boolean(w?.uri && /^https?:\/\//i.test(w.uri))
+          )
+          .filter((w) => {
+            if (seen.has(w.uri)) return false;
+            seen.add(w.uri);
+            return true;
+          })
+          .slice(0, 8)
+          .map((w) => ({
+            url: w.uri.slice(0, 320),
+            title: w.title ? w.title.slice(0, 140) : undefined,
+          }));
+      }
+
       if (!reply) {
         throw new Error("Empty response from Gemini AI Coach.");
       }
-
-      const citations = extractUrlCitationsFromSteps(interaction.steps);
 
       return res.json({
         configured: true,
@@ -675,18 +1097,17 @@ export function createApp() {
         citations,
       });
     } catch (error) {
-      const rawMessage = error instanceof Error ? error.message : String(error);
-      const isAuthErr =
-        /PERMISSION_DENIED|API_KEY_INVALID|403|401/i.test(rawMessage);
-      return res.status(isAuthErr ? 403 : 502).json({
+      if (isGeminiAuthError(error)) {
+        return res.status(401).json({
+          configured: true,
+          error: localizedInvalidKeyMessage(lang),
+        });
+      }
+
+      return res.status(502).json({
         configured: true,
-        error: isAuthErr
-          ? lang === "ar"
-            ? "تعذّر التحقق من مفتاح Gemini API في Settings > Secrets."
-            : lang === "fr"
-              ? "Échec de validation de la clé API Gemini (Settings > Secrets)."
-              : "Gemini API key validation failed. Check Settings > Secrets."
-          : lang === "ar"
+        error:
+          lang === "ar"
             ? "تعذّر الاتصال بخدمة المدرب الذكي Gemini حاليًا. أعد المحاولة."
             : lang === "fr"
               ? "Impossible de joindre le coach Gemini actuellement. Réessayez."
@@ -697,14 +1118,29 @@ export function createApp() {
 
   // Lichess Masters & Opening Explorer Proxy
   app.get("/api/explorer", async (req, res) => {
+    const lang = resolveRequestLanguage(req);
     const fen = typeof req.query.fen === "string" ? req.query.fen.trim() : "";
     if (!fen) {
-      return res.status(400).json({ error: "معامل fen مطلوب." });
+      return res.status(400).json({
+        error:
+          lang === "ar"
+            ? "معامل fen مطلوب."
+            : lang === "fr"
+              ? "Le paramètre fen est requis."
+              : "The fen parameter is required.",
+      });
     }
     try {
       new Chess(fen);
     } catch {
-      return res.status(400).json({ error: "صيغة FEN غير صالحة." });
+      return res.status(400).json({
+        error:
+          lang === "ar"
+            ? "صيغة FEN غير صالحة."
+            : lang === "fr"
+              ? "Format FEN invalide."
+              : "Invalid FEN string.",
+      });
     }
 
     const cached = explorerCache.get(fen);
@@ -806,17 +1242,32 @@ export function createApp() {
 
   // Lichess Syzygy 7-Piece Endgame Tablebase Proxy
   app.get("/api/tablebase", async (req, res) => {
+    const lang = resolveRequestLanguage(req);
     const fen = typeof req.query.fen === "string" ? req.query.fen.trim() : "";
     if (!fen) {
-      return res.status(400).json({ error: "معامل fen مطلوب." });
+      return res.status(400).json({
+        error:
+          lang === "ar"
+            ? "معامل fen مطلوب."
+            : lang === "fr"
+              ? "Le paramètre fen est requis."
+              : "The fen parameter is required.",
+      });
     }
 
-    let pieceCount = 32;
+    let pieceCount: number;
     try {
       const board = new Chess(fen);
       pieceCount = countBoardPieces(board);
     } catch {
-      return res.status(400).json({ error: "صيغة FEN غير صالحة." });
+      return res.status(400).json({
+        error:
+          lang === "ar"
+            ? "صيغة FEN غير صالحة."
+            : lang === "fr"
+              ? "Format FEN invalide."
+              : "Invalid FEN string.",
+      });
     }
 
     if (pieceCount > 7) {
@@ -923,7 +1374,12 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error("Failed to start server:", err);
-  process.exit(1);
-});
+const isTestEnv =
+  Boolean(process.env.VITEST) || process.env.NODE_ENV === "test";
+
+if (!isTestEnv) {
+  startServer().catch((err) => {
+    console.error("Failed to start server:", err);
+    process.exit(1);
+  });
+}

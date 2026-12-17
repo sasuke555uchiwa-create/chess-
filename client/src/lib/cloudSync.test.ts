@@ -5,16 +5,23 @@ import {
   buildCloudPreferencesPayload,
   filterAndSearchHistoryGames,
   hydrateCloudGameToReview,
+  maskApiKeyPreview,
   mergeLocalAndCloudGames,
   normalizeGameDocId,
   parseCloudPreferences,
+  sanitizeGeminiApiKey,
   serializeGameReviewForCloud,
 } from "./cloudSync";
+import {
+  fetchChessComLinkedGames,
+  sanitizeExternalUsername,
+} from "./externalChessApi";
 import { TRANSLATIONS } from "./i18n";
 import {
   DEFAULT_PREFERENCES,
   MAX_BOARD_SIZE_PX,
   MIN_BOARD_SIZE_PX,
+  sanitizeLinkedUsername,
   sanitizeUserPreferences,
   type UserPreferences,
 } from "./preferences";
@@ -228,7 +235,7 @@ describe("cloudSync serialization and puzzleExtractor", () => {
 
   it("computes spaced repetition intervals (+1 -> +3 -> +7 -> +14 days) and due status", () => {
     const baseTime = new Date("2026-12-15T12:00:00.000Z");
-    let puzzle = {
+    const puzzle = {
       id: "pz_sr_1",
       fenBefore: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
       bestMoveUci: "e2e4",
@@ -605,4 +612,51 @@ describe("cloudSync serialization and puzzleExtractor", () => {
     expect(arMotifs.language).toBe("ar");
     expect(arMotifs.facts.some((f) => f.includes("التبييت"))).toBe(true);
   });
+
+  it("masks Gemini API keys cleanly without exposing full key and enforces {2,32} usernames", () => {
+    expect(sanitizeGeminiApiKey("   ")).toBeNull();
+    expect(sanitizeGeminiApiKey("short")).toBeNull();
+    expect(sanitizeGeminiApiKey("has space 12345")).toBeNull();
+    expect(sanitizeGeminiApiKey("  AIzaSyDemoKey123456a1B2  ")).toBe(
+      "AIzaSyDemoKey123456a1B2"
+    );
+    expect(maskApiKeyPreview("AIzaSyDemoKey123456a1B2")).toBe("•••••••a1B2");
+    expect(maskApiKeyPreview("abcd")).toBe("••••");
+    expect(maskApiKeyPreview(null)).toBe("");
+
+    // Unified {2,32} bounds between preferences.ts and externalChessApi.ts
+    const valid32 = "a".repeat(32);
+    const invalid33 = "a".repeat(33);
+    expect(sanitizeLinkedUsername("a")).toBeNull();
+    expect(sanitizeExternalUsername("a")).toBeNull();
+    expect(sanitizeLinkedUsername(valid32)).toBe(valid32);
+    expect(sanitizeExternalUsername(valid32)).toBe(valid32);
+    expect(sanitizeLinkedUsername(invalid33)).toBeNull();
+    expect(sanitizeExternalUsername(invalid33)).toBeNull();
+  });
+
+  it("surfaces RATE_LIMITED when Chess.com monthly archives return HTTP 429", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/games/archives")) {
+        return new Response(
+          JSON.stringify({
+            archives: ["https://api.chess.com/pub/player/hikaru/games/2026/12"],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("Too Many Requests", { status: 429 });
+    }) as typeof fetch;
+
+    try {
+      await expect(fetchChessComLinkedGames("hikaru", 25)).rejects.toThrow(
+        "RATE_LIMITED"
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });
+

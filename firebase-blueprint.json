@@ -61,11 +61,11 @@
         },
         "linkedLichessUsername": {
           "type": "string",
-          "maxLength": 40
+          "maxLength": 32
         },
         "linkedChessComUsername": {
           "type": "string",
-          "maxLength": 40
+          "maxLength": 32
         },
         "updatedAt": {
           "type": "string",
@@ -293,11 +293,11 @@
         },
         "lichessUsername": {
           "type": "string",
-          "maxLength": 40
+          "maxLength": 32
         },
         "chessComUsername": {
           "type": "string",
-          "maxLength": 40
+          "maxLength": 32
         },
         "targetGamesCount": {
           "type": "number"
@@ -371,12 +371,57 @@
         }
       },
       "required": ["id", "messages", "updatedAt"]
+    },
+    "UserApiSecret": {
+      "title": "UserApiSecret",
+      "description": "Owner-only synced user API keys (e.g., personal Gemini API key).",
+      "type": "object",
+      "properties": {
+        "geminiApiKey": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        }
+      }
+    },
+    "SharedGameReview": {
+      "title": "SharedGameReview",
+      "description": "Immutable public snapshot of a shared game review keyed by unguessable nanoid.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 32
+        },
+        "pgn": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        },
+        "review": {
+          "type": "object"
+        }
+      },
+      "required": ["id", "pgn", "createdAt", "review"]
     }
   },
   "firestore": {
     "/users/{userId}/preferences/{prefId}": {
       "schema": { "$ref": "#/entities/UserPreferences" },
       "description": "Per-user synced studio preferences document (prefId = 'settings')."
+    },
+    "/users/{userId}/secrets/{secretId}": {
+      "schema": { "$ref": "#/entities/UserApiSecret" },
+      "description": "Per-user strictly owner-only API secrets document (secretId = 'apiKeys')."
     },
     "/users/{userId}/games/{gameId}": {
       "schema": { "$ref": "#/entities/SavedGameReview" },
@@ -397,6 +442,10 @@
     "/users/{userId}/coachChats/{chatId}": {
       "schema": { "$ref": "#/entities/CoachChatSession" },
       "description": "Per-user persistent Gemini AI Coach conversation thread (chatId = 'default')."
+    },
+    "/sharedReviews/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedGameReview" },
+      "description": "Immutable shared game review snapshots readable by exact shareId."
     }
   }
 }

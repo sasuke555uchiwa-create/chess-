@@ -1,5 +1,6 @@
 import axios from "axios";
 import type {
+  AppLanguage,
   ChessComUserGame,
   ChessComUserGamesResponse,
   ImportedGameResponse,
@@ -9,6 +10,158 @@ const HTTP_TIMEOUT_MS = 12000;
 const PROFILE_TIMEOUT_MS = 3500;
 const USER_AGENT = "MirqabChessAnalyzer/1.0 (+https://chess-analyzer.local)";
 
+export type ImportErrorCode =
+  | "EMPTY_URL"
+  | "INVALID_URL"
+  | "LICHESS_ID_INVALID"
+  | "CHESSCOM_URL_UNSUPPORTED"
+  | "HOST_UNSUPPORTED"
+  | "LICHESS_INVALID_PGN"
+  | "LICHESS_NOT_FOUND"
+  | "LICHESS_TIMEOUT"
+  | "LICHESS_FETCH_FAILED"
+  | "CHESSCOM_NO_PGN"
+  | "CHESSCOM_NOT_FOUND"
+  | "CHESSCOM_FORBIDDEN"
+  | "CHESSCOM_TIMEOUT"
+  | "CHESSCOM_FETCH_FAILED"
+  | "CHESSCOM_INVALID_USERNAME"
+  | "CHESSCOM_NO_ARCHIVES"
+  | "CHESSCOM_NO_PGN_GAMES"
+  | "CHESSCOM_USER_NOT_FOUND"
+  | "CHESSCOM_RATE_LIMITED"
+  | "LICHESS_RATE_LIMITED";
+
+function getImportMessage(
+  code: ImportErrorCode,
+  lang: AppLanguage,
+  username?: string
+): string {
+  const safeUser = username || "";
+  switch (code) {
+    case "EMPTY_URL":
+      return lang === "ar"
+        ? "الرجاء إدخال رابط مباراة صالح من Lichess أو Chess.com."
+        : lang === "fr"
+          ? "Veuillez saisir un lien de partie Lichess ou Chess.com valide."
+          : "Please enter a valid Lichess or Chess.com game URL.";
+    case "INVALID_URL":
+      return lang === "ar"
+        ? "صيغة الرابط غير صالحة. تأكد من نسخ الرابط كاملًا."
+        : lang === "fr"
+          ? "Format d'URL invalide. Vérifiez d'avoir copié le lien complet."
+          : "Invalid URL format. Please make sure you copied the full link.";
+    case "LICHESS_ID_INVALID":
+      return lang === "ar"
+        ? "تعذّر استخراج معرّف المباراة من رابط Lichess. مثال صالح: https://lichess.org/abcdef12"
+        : lang === "fr"
+          ? "Impossible d'extraire l'identifiant Lichess. Exemple valide : https://lichess.org/abcdef12"
+          : "Could not extract the Lichess game ID. Valid example: https://lichess.org/abcdef12";
+    case "CHESSCOM_URL_UNSUPPORTED":
+      return lang === "ar"
+        ? "رابط Chess.com غير مدعوم. تأكد أنه رابط مباراة عامة مثل chess.com/game/live/123456"
+        : lang === "fr"
+          ? "Lien Chess.com non pris en charge. Utilisez un lien de partie publique comme chess.com/game/live/123456"
+          : "Unsupported Chess.com URL. Use a public game link such as chess.com/game/live/123456";
+    case "HOST_UNSUPPORTED":
+      return lang === "ar"
+        ? "الرابط يجب أن يكون من موقع lichess.org أو chess.com فقط."
+        : lang === "fr"
+          ? "Le lien doit provenir de lichess.org ou chess.com uniquement."
+          : "The URL must be from lichess.org or chess.com only.";
+    case "LICHESS_INVALID_PGN":
+      return lang === "ar"
+        ? "لم تُرجع Lichess بيانات PGN صالحة لهذه المباراة."
+        : lang === "fr"
+          ? "Lichess n'a pas renvoyé de données PGN valides pour cette partie."
+          : "Lichess did not return valid PGN data for this game.";
+    case "LICHESS_NOT_FOUND":
+      return lang === "ar"
+        ? "المباراة غير موجودة على Lichess أو أنها خاصة."
+        : lang === "fr"
+          ? "La partie est introuvable sur Lichess ou privée."
+          : "Game not found on Lichess or it is private.";
+    case "LICHESS_TIMEOUT":
+      return lang === "ar"
+        ? "انتهت مهلة الاتصال بخادم Lichess. حاول مرة أخرى."
+        : lang === "fr"
+          ? "Délai d'attente dépassé lors de la connexion à Lichess."
+          : "Connection to Lichess timed out. Please try again.";
+    case "LICHESS_RATE_LIMITED":
+      return lang === "ar"
+        ? "حدّ طلبات Lichess ممتلئ حاليًا. حاول بعد قليل."
+        : lang === "fr"
+          ? "Limite de requêtes Lichess atteinte. Réessayez bientôt."
+          : "Lichess rate limit reached. Please wait a moment and retry.";
+    case "LICHESS_FETCH_FAILED":
+      return lang === "ar"
+        ? "تعذّر استيراد المباراة من Lichess في الوقت الحالي."
+        : lang === "fr"
+          ? "Impossible d'importer la partie depuis Lichess pour le moment."
+          : "Could not import the game from Lichess right now.";
+    case "CHESSCOM_NO_PGN":
+      return lang === "ar"
+        ? "تعذّر استخراج PGN من رابط Chess.com. تأكد أن المباراة عامة أو استوردها عبر اسم المستخدم."
+        : lang === "fr"
+          ? "Impossible d'extraire le PGN de ce lien Chess.com. Vérifiez que la partie est publique ou importez via le nom d'utilisateur."
+          : "Could not extract PGN from this Chess.com URL. Ensure the game is public or import by username.";
+    case "CHESSCOM_NOT_FOUND":
+      return lang === "ar"
+        ? "المباراة غير موجودة على Chess.com."
+        : lang === "fr"
+          ? "Partie introuvable sur Chess.com."
+          : "Game not found on Chess.com.";
+    case "CHESSCOM_FORBIDDEN":
+      return lang === "ar"
+        ? "حجب Chess.com الوصول المباشر لصفحة المباراة. يمكنك جلبها عبر البحث باسم المستخدم."
+        : lang === "fr"
+          ? "Chess.com a bloqué l'accès direct à cette page. Essayez d'importer via votre nom d'utilisateur."
+          : "Chess.com blocked direct access to the game page. Try importing by username instead.";
+    case "CHESSCOM_TIMEOUT":
+      return lang === "ar"
+        ? "انتهت مهلة الاتصال بخادم Chess.com. حاول مجددًا."
+        : lang === "fr"
+          ? "Délai d'attente dépassé lors de la connexion à Chess.com."
+          : "Connection to Chess.com timed out. Please try again.";
+    case "CHESSCOM_RATE_LIMITED":
+      return lang === "ar"
+        ? "تجاوز حدّ طلبات Chess.com مؤقتًا. حاول بعد بضع ثوانٍ."
+        : lang === "fr"
+          ? "Limite de requêtes Chess.com atteinte temporairement. Réessayez dans quelques secondes."
+          : "Chess.com rate limit reached temporarily. Please retry in a few seconds.";
+    case "CHESSCOM_FETCH_FAILED":
+      return lang === "ar"
+        ? "تعذّر استيراد المباراة من Chess.com حاليًا."
+        : lang === "fr"
+          ? "Impossible d'importer la partie depuis Chess.com actuellement."
+          : "Could not import the game from Chess.com right now.";
+    case "CHESSCOM_INVALID_USERNAME":
+      return lang === "ar"
+        ? "اسم مستخدم Chess.com غير صالح. استخدم حروفًا وأرقامًا فقط."
+        : lang === "fr"
+          ? "Nom d'utilisateur Chess.com invalide. Utilisez uniquement lettres, chiffres, _ ou -."
+          : "Invalid Chess.com username. Use 2–32 letters, numbers, underscores, or hyphens.";
+    case "CHESSCOM_NO_ARCHIVES":
+      return lang === "ar"
+        ? `لا توجد مباريات عامة متاحة للحساب "${safeUser}".`
+        : lang === "fr"
+          ? `Aucune partie publique disponible pour "${safeUser}".`
+          : `No public games found for account "${safeUser}".`;
+    case "CHESSCOM_NO_PGN_GAMES":
+      return lang === "ar"
+        ? `لم يتم العثور على مباريات بصيغة PGN للحساب "${safeUser}".`
+        : lang === "fr"
+          ? `Aucune partie PGN trouvée pour "${safeUser}".`
+          : `No PGN games found for account "${safeUser}".`;
+    case "CHESSCOM_USER_NOT_FOUND":
+      return lang === "ar"
+        ? `لم يتم العثور على حساب Chess.com باسم "${safeUser}".`
+        : lang === "fr"
+          ? `Compte Chess.com "${safeUser}" introuvable.`
+          : `Chess.com account "${safeUser}" was not found.`;
+  }
+}
+
 export interface ChessComPlayerProfile {
   avatar: string | null;
   title: string | null;
@@ -16,7 +169,12 @@ export interface ChessComPlayerProfile {
 
 const chessComProfileCache = new Map<string, ChessComPlayerProfile>();
 
-function setBoundedProfileCache<K, V>(map: Map<K, V>, key: K, val: V, limit = 300) {
+function setBoundedProfileCache<K, V>(
+  map: Map<K, V>,
+  key: K,
+  val: V,
+  limit = 300
+) {
   if (map.has(key)) map.delete(key);
   map.set(key, val);
   if (map.size > limit) {
@@ -155,9 +313,11 @@ async function enrichChessComResponseWithProfiles(
 
 export class ImportError extends Error {
   status: number;
-  constructor(message: string, status = 400) {
+  code?: ImportErrorCode;
+  constructor(message: string, status = 400, code?: ImportErrorCode) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -170,24 +330,34 @@ export type ParsedGameSource =
       canonicalUrl: string;
     };
 
-export function parseGameUrl(rawUrl: string): ParsedGameSource {
+export function parseGameUrl(
+  rawUrl: string,
+  language: AppLanguage = "en"
+): ParsedGameSource {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
-    throw new ImportError("الرجاء إدخال رابط مباراة صالح من Lichess أو Chess.com.");
+    throw new ImportError(
+      getImportMessage("EMPTY_URL", language),
+      400,
+      "EMPTY_URL"
+    );
   }
 
   let parsed: URL;
   try {
     parsed = new URL(trimmed.startsWith("http") ? trimmed : `https://${trimmed}`);
   } catch {
-    throw new ImportError("صيغة الرابط غير صالحة. تأكد من نسخ الرابط كاملًا.");
+    throw new ImportError(
+      getImportMessage("INVALID_URL", language),
+      400,
+      "INVALID_URL"
+    );
   }
 
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
 
   if (host === "lichess.org" || host.endsWith(".lichess.org")) {
     const segments = parsed.pathname.split("/").filter(Boolean);
-    // Support /gameId, /gameId/black, /game/export/gameId
     let gameId = "";
     if (segments[0] === "game" && segments[1] === "export" && segments[2]) {
       gameId = segments[2];
@@ -197,7 +367,9 @@ export function parseGameUrl(rawUrl: string): ParsedGameSource {
 
     if (!gameId || !/^[a-zA-Z0-9]{8}$/.test(gameId)) {
       throw new ImportError(
-        "تعذّر استخراج معرّف المباراة من رابط Lichess. مثال صالح: https://lichess.org/abcdef12"
+        getImportMessage("LICHESS_ID_INVALID", language),
+        400,
+        "LICHESS_ID_INVALID"
       );
     }
 
@@ -209,14 +381,16 @@ export function parseGameUrl(rawUrl: string): ParsedGameSource {
   }
 
   if (host === "chess.com" || host.endsWith(".chess.com")) {
-    const path = parsed.pathname;
+    const p = parsed.pathname;
     const match =
-      path.match(/\/(?:analysis\/)?game\/(live|daily)\/([a-zA-Z0-9_-]+)/i) ||
-      path.match(/\/(live|daily)\/game\/([a-zA-Z0-9_-]+)/i);
+      p.match(/\/(?:analysis\/)?game\/(live|daily)\/([a-zA-Z0-9_-]+)/i) ||
+      p.match(/\/(live|daily)\/game\/([a-zA-Z0-9_-]+)/i);
 
     if (!match) {
       throw new ImportError(
-        "رابط Chess.com غير مدعوم. تأكد أنه رابط مباراة عامة مثل chess.com/game/live/123456"
+        getImportMessage("CHESSCOM_URL_UNSUPPORTED", language),
+        400,
+        "CHESSCOM_URL_UNSUPPORTED"
       );
     }
 
@@ -232,14 +406,17 @@ export function parseGameUrl(rawUrl: string): ParsedGameSource {
   }
 
   throw new ImportError(
-    "الرابط يجب أن يكون من موقع lichess.org أو chess.com فقط."
+    getImportMessage("HOST_UNSUPPORTED", language),
+    400,
+    "HOST_UNSUPPORTED"
   );
 }
 
 export async function importGameFromUrl(
-  rawUrl: string
+  rawUrl: string,
+  language: AppLanguage = "en"
 ): Promise<ImportedGameResponse> {
-  const sourceInfo = parseGameUrl(rawUrl);
+  const sourceInfo = parseGameUrl(rawUrl, language);
 
   if (sourceInfo.source === "lichess") {
     try {
@@ -256,8 +433,9 @@ export async function importGameFromUrl(
       const pgn = typeof response.data === "string" ? response.data.trim() : "";
       if (!pgn || !pgn.includes("[")) {
         throw new ImportError(
-          "لم تُرجع Lichess بيانات PGN صالحة لهذه المباراة.",
-          502
+          getImportMessage("LICHESS_INVALID_PGN", language),
+          502,
+          "LICHESS_INVALID_PGN"
         );
       }
 
@@ -273,20 +451,30 @@ export async function importGameFromUrl(
       if (axios.isAxiosError(error)) {
         if (error.response?.status === 404) {
           throw new ImportError(
-            "المباراة غير موجودة على Lichess أو أنها خاصة.",
-            404
+            getImportMessage("LICHESS_NOT_FOUND", language),
+            404,
+            "LICHESS_NOT_FOUND"
+          );
+        }
+        if (error.response?.status === 429) {
+          throw new ImportError(
+            getImportMessage("LICHESS_RATE_LIMITED", language),
+            429,
+            "LICHESS_RATE_LIMITED"
           );
         }
         if (error.code === "ECONNABORTED") {
           throw new ImportError(
-            "انتهت مهلة الاتصال بخادم Lichess. حاول مرة أخرى.",
-            504
+            getImportMessage("LICHESS_TIMEOUT", language),
+            504,
+            "LICHESS_TIMEOUT"
           );
         }
       }
       throw new ImportError(
-        "تعذّر استيراد المباراة من Lichess في الوقت الحالي.",
-        502
+        getImportMessage("LICHESS_FETCH_FAILED", language),
+        502,
+        "LICHESS_FETCH_FAILED"
       );
     }
   }
@@ -338,31 +526,46 @@ export async function importGameFromUrl(
     }
 
     throw new ImportError(
-      "تعذّر استخراج PGN من رابط Chess.com. تأكد أن المباراة عامة أو استوردها عبر اسم المستخدم.",
-      404
+      getImportMessage("CHESSCOM_NO_PGN", language),
+      404,
+      "CHESSCOM_NO_PGN"
     );
   } catch (error: unknown) {
     if (error instanceof ImportError) throw error;
     if (axios.isAxiosError(error)) {
       if (error.response?.status === 404) {
-        throw new ImportError("المباراة غير موجودة على Chess.com.", 404);
+        throw new ImportError(
+          getImportMessage("CHESSCOM_NOT_FOUND", language),
+          404,
+          "CHESSCOM_NOT_FOUND"
+        );
       }
       if (error.response?.status === 403) {
         throw new ImportError(
-          "حجب Chess.com الوصول المباشر لصفحة المباراة. يمكنك جلبها عبر البحث باسم المستخدم.",
-          403
+          getImportMessage("CHESSCOM_FORBIDDEN", language),
+          403,
+          "CHESSCOM_FORBIDDEN"
+        );
+      }
+      if (error.response?.status === 429) {
+        throw new ImportError(
+          getImportMessage("CHESSCOM_RATE_LIMITED", language),
+          429,
+          "CHESSCOM_RATE_LIMITED"
         );
       }
       if (error.code === "ECONNABORTED") {
         throw new ImportError(
-          "انتهت مهلة الاتصال بخادم Chess.com. حاول مجددًا.",
-          504
+          getImportMessage("CHESSCOM_TIMEOUT", language),
+          504,
+          "CHESSCOM_TIMEOUT"
         );
       }
     }
     throw new ImportError(
-      "تعذّر استيراد المباراة من Chess.com حاليًا.",
-      502
+      getImportMessage("CHESSCOM_FETCH_FAILED", language),
+      502,
+      "CHESSCOM_FETCH_FAILED"
     );
   }
 }
@@ -378,12 +581,15 @@ interface ChessComArchiveGame {
 }
 
 export async function fetchChessComUserGames(
-  rawUsername: string
+  rawUsername: string,
+  language: AppLanguage = "en"
 ): Promise<ChessComUserGamesResponse> {
   const username = rawUsername.trim().toLowerCase();
   if (!username || !/^[a-z0-9_-]{2,32}$/i.test(username)) {
     throw new ImportError(
-      "اسم مستخدم Chess.com غير صالح. استخدم حروفًا وأرقامًا فقط."
+      getImportMessage("CHESSCOM_INVALID_USERNAME", language),
+      400,
+      "CHESSCOM_INVALID_USERNAME"
     );
   }
 
@@ -402,14 +608,18 @@ export async function fetchChessComUserGames(
     const archives = archivesRes.data?.archives ?? [];
     if (archives.length === 0) {
       throw new ImportError(
-        `لا توجد مباريات عامة متاحة للحساب "${username}".`,
-        404
+        getImportMessage("CHESSCOM_NO_ARCHIVES", language, username),
+        404,
+        "CHESSCOM_NO_ARCHIVES"
       );
     }
 
     const collected: ChessComUserGame[] = [];
-    // Read up to last 2 monthly archives to gather at most 20 recent standard games with PGN
-    for (let i = archives.length - 1; i >= Math.max(0, archives.length - 2); i--) {
+    for (
+      let i = archives.length - 1;
+      i >= Math.max(0, archives.length - 2);
+      i--
+    ) {
       if (collected.length >= 20) break;
       const monthRes = await axios.get<{ games?: ChessComArchiveGame[] }>(
         archives[i],
@@ -447,12 +657,12 @@ export async function fetchChessComUserGames(
 
     if (collected.length === 0) {
       throw new ImportError(
-        `لم يتم العثور على مباريات بصيغة PGN للحساب "${username}".`,
-        404
+        getImportMessage("CHESSCOM_NO_PGN_GAMES", language, username),
+        404,
+        "CHESSCOM_NO_PGN_GAMES"
       );
     }
 
-    // Fetch unique player avatars & titles in parallel
     const uniquePlayers = Array.from(
       new Set(
         collected
@@ -496,20 +706,30 @@ export async function fetchChessComUserGames(
     if (axios.isAxiosError(error)) {
       if (error.response?.status === 404) {
         throw new ImportError(
-          `لم يتم العثور على حساب Chess.com باسم "${username}".`,
-          404
+          getImportMessage("CHESSCOM_USER_NOT_FOUND", language, username),
+          404,
+          "CHESSCOM_USER_NOT_FOUND"
+        );
+      }
+      if (error.response?.status === 429) {
+        throw new ImportError(
+          getImportMessage("CHESSCOM_RATE_LIMITED", language),
+          429,
+          "CHESSCOM_RATE_LIMITED"
         );
       }
       if (error.code === "ECONNABORTED") {
         throw new ImportError(
-          "انتهت مهلة الاتصال بواجهة Chess.com العامة.",
-          504
+          getImportMessage("CHESSCOM_TIMEOUT", language),
+          504,
+          "CHESSCOM_TIMEOUT"
         );
       }
     }
     throw new ImportError(
-      "تعذّر جلب مباريات الحساب من Chess.com حاليًا.",
-      502
+      getImportMessage("CHESSCOM_FETCH_FAILED", language),
+      502,
+      "CHESSCOM_FETCH_FAILED"
     );
   }
 }

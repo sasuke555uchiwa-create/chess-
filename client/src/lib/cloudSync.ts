@@ -960,3 +960,148 @@ export async function saveCloudCoachChat(
   }
 }
 
+const LOCAL_GEMINI_KEY_STORAGE = "mirqab_gemini_api_key_v1";
+
+export function sanitizeGeminiApiKey(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length < 10 || trimmed.length > 256) return null;
+  if (/\s/.test(trimmed)) return null;
+  return trimmed;
+}
+
+export function maskApiKeyPreview(key: string | null | undefined): string {
+  if (!key) return "";
+  const clean = key.trim();
+  if (!clean) return "";
+  if (clean.length <= 4) return "••••";
+  return `•••••••${clean.slice(-4)}`;
+}
+
+export function loadLocalGeminiApiKey(): string | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    return sanitizeGeminiApiKey(localStorage.getItem(LOCAL_GEMINI_KEY_STORAGE));
+  } catch {
+    return null;
+  }
+}
+
+export function saveLocalGeminiApiKey(rawKey: string | null): string | null {
+  const clean = sanitizeGeminiApiKey(rawKey);
+  if (typeof localStorage !== "undefined") {
+    try {
+      if (clean) {
+        localStorage.setItem(LOCAL_GEMINI_KEY_STORAGE, clean);
+      } else {
+        localStorage.removeItem(LOCAL_GEMINI_KEY_STORAGE);
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  return clean;
+}
+
+export function buildCoachRequestHeaders(
+  extra?: Record<string, string>,
+  overrideKey?: string | null
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(extra || {}),
+  };
+  const key =
+    overrideKey !== undefined
+      ? sanitizeGeminiApiKey(overrideKey)
+      : loadLocalGeminiApiKey();
+  if (key) {
+    headers["x-gemini-api-key"] = key;
+  }
+  return headers;
+}
+
+export async function fetchCloudGeminiApiKey(
+  uid: string
+): Promise<string | null> {
+  const path = `users/${uid}/secrets/apiKeys`;
+  try {
+    const snap = await getDoc(doc(db, "users", uid, "secrets", "apiKeys"));
+    if (!snap.exists()) return null;
+    const raw = snap.data() as { geminiApiKey?: unknown } | undefined;
+    return sanitizeGeminiApiKey(raw?.geminiApiKey);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveCloudGeminiApiKey(
+  uid: string,
+  rawKey: string
+): Promise<string | null> {
+  const clean = sanitizeGeminiApiKey(rawKey);
+  if (!clean) {
+    throw new Error("INVALID_API_KEY_FORMAT");
+  }
+  const path = `users/${uid}/secrets/apiKeys`;
+  try {
+    await setDoc(doc(db, "users", uid, "secrets", "apiKeys"), {
+      geminiApiKey: clean,
+      updatedAt: new Date().toISOString().slice(0, 64),
+    });
+    saveLocalGeminiApiKey(clean);
+    return clean;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function clearCloudGeminiApiKey(uid: string): Promise<void> {
+  const path = `users/${uid}/secrets/apiKeys`;
+  try {
+    await deleteDoc(doc(db, "users", uid, "secrets", "apiKeys"));
+    saveLocalGeminiApiKey(null);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function saveCloudSharedReview(
+  shareId: string,
+  review: GameReviewResult
+): Promise<void> {
+  if (!/^[a-zA-Z0-9_-]{8,32}$/.test(shareId)) return;
+  const path = `sharedReviews/${shareId}`;
+  const safeReview = stripUndefined({
+    ...review,
+    id: shareId,
+    pgn: (review.pgn || "*").slice(0, 65536),
+    moves: (review.moves || []).slice(0, 500),
+  });
+  try {
+    await setDoc(doc(db, "sharedReviews", shareId), {
+      id: shareId,
+      pgn: safeReview.pgn,
+      createdAt: new Date().toISOString().slice(0, 64),
+      review: safeReview,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function fetchCloudSharedReview(
+  shareId: string
+): Promise<GameReviewResult | null> {
+  if (!/^[a-zA-Z0-9_-]{8,32}$/.test(shareId)) return null;
+  const path = `sharedReviews/${shareId}`;
+  try {
+    const snap = await getDoc(doc(db, "sharedReviews", shareId));
+    if (!snap.exists()) return null;
+    const raw = snap.data() as { review?: GameReviewResult } | undefined;
+    return raw?.review ?? null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+

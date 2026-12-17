@@ -1,8 +1,6 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider, type Auth } from "firebase/auth";
 import {
-  doc,
-  getDocFromServer,
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
@@ -25,15 +23,8 @@ export interface FirestoreErrorInfo {
   operationType: OperationType;
   path: string | null;
   authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
+    isSignedIn: boolean;
+    isAnonymous: boolean | null;
   };
 }
 
@@ -69,6 +60,11 @@ googleProvider.setCustomParameters({
   prompt: "select_account",
 });
 
+function redactFirestorePath(path: string | null): string | null {
+  if (!path) return null;
+  return path.replace(/(^|\/)users\/[^/]+/, "$1users/[redacted]");
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
@@ -78,36 +74,14 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     operationType,
-    path,
+    path: redactFirestorePath(path),
     authInfo: {
-      userId: currentUser?.uid,
-      email: currentUser?.email,
-      emailVerified: currentUser?.emailVerified,
-      isAnonymous: currentUser?.isAnonymous,
-      tenantId: currentUser?.tenantId,
-      providerInfo:
-        currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
+      isSignedIn: Boolean(currentUser),
+      isAnonymous: currentUser?.isAnonymous ?? null,
     },
   };
-  console.error("Firestore Error: ", JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  console.error("Firestore Error:", errInfo);
+  throw new Error(
+    `Firestore ${operationType} failed${errInfo.path ? ` (${errInfo.path})` : ""}: ${errInfo.error}`
+  );
 }
-
-async function testConnection(): Promise<void> {
-  if (typeof window === "undefined") return;
-  try {
-    await getDocFromServer(doc(db, "test", "connection"));
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message.includes("the client is offline")
-    ) {
-      console.error("Please check your Firebase configuration.");
-    }
-  }
-}
-
-void testConnection();

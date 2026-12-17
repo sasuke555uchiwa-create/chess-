@@ -6,9 +6,7 @@ service cloud.firestore {
     }
 
     function isOwner(userId) {
-      return isSignedIn()
-        && request.auth.uid == userId
-        && request.auth.token.email_verified == true;
+      return isSignedIn() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
@@ -133,8 +131,8 @@ service cloud.firestore {
           || data.linkedLichessUsername == null
           || (
             data.linkedLichessUsername is string
-            && data.linkedLichessUsername.size() <= 40
-            && data.linkedLichessUsername.matches('^[a-zA-Z0-9_\\-]{0,40}$')
+            && data.linkedLichessUsername.size() <= 32
+            && data.linkedLichessUsername.matches('^$|^[a-zA-Z0-9_\\-]{2,32}$')
           )
         )
         && (
@@ -142,8 +140,8 @@ service cloud.firestore {
           || data.linkedChessComUsername == null
           || (
             data.linkedChessComUsername is string
-            && data.linkedChessComUsername.size() <= 40
-            && data.linkedChessComUsername.matches('^[a-zA-Z0-9_\\-]{0,40}$')
+            && data.linkedChessComUsername.size() <= 32
+            && data.linkedChessComUsername.matches('^$|^[a-zA-Z0-9_\\-]{2,32}$')
           )
         )
         && (
@@ -429,8 +427,8 @@ service cloud.firestore {
           || data.lichessUsername == null
           || (
             data.lichessUsername is string
-            && data.lichessUsername.size() <= 40
-            && data.lichessUsername.matches('^[a-zA-Z0-9_\\-]{0,40}$')
+            && data.lichessUsername.size() <= 32
+            && data.lichessUsername.matches('^$|^[a-zA-Z0-9_\\-]{2,32}$')
           )
         )
         && (
@@ -438,8 +436,8 @@ service cloud.firestore {
           || data.chessComUsername == null
           || (
             data.chessComUsername is string
-            && data.chessComUsername.size() <= 40
-            && data.chessComUsername.matches('^[a-zA-Z0-9_\\-]{0,40}$')
+            && data.chessComUsername.size() <= 32
+            && data.chessComUsername.matches('^$|^[a-zA-Z0-9_\\-]{2,32}$')
           )
         )
         && data.targetGamesCount is number
@@ -501,6 +499,50 @@ service cloud.firestore {
         && data.updatedAt.size() <= 64;
     }
 
+    function isValidApiSecret(data, secretId) {
+      return secretId == 'apiKeys'
+        && data.keys().hasOnly(['geminiApiKey', 'updatedAt'])
+        && (
+          !('geminiApiKey' in data)
+          || data.geminiApiKey == null
+          || (
+            data.geminiApiKey is string
+            && data.geminiApiKey.size() >= 10
+            && data.geminiApiKey.size() <= 256
+            && !data.geminiApiKey.matches('.*\\s.*')
+          )
+        )
+        && (
+          !('updatedAt' in data)
+          || (data.updatedAt is string && data.updatedAt.size() <= 64)
+          || data.updatedAt is timestamp
+        );
+    }
+
+    function isValidSharedReview(data, shareId) {
+      return isValidId(shareId)
+        && shareId.size() >= 8
+        && shareId.size() <= 32
+        && data.keys().hasAll(['id', 'pgn', 'createdAt', 'review'])
+        && data.keys().hasOnly(['id', 'pgn', 'createdAt', 'review'])
+        && data.id is string
+        && data.id == shareId
+        && data.pgn is string
+        && data.pgn.size() >= 1
+        && data.pgn.size() <= 65536
+        && data.createdAt is string
+        && data.createdAt.size() <= 64
+        && data.review is map
+        && data.review.keys().hasAll(['id', 'pgn', 'white', 'black', 'result', 'moves', 'depth', 'analyzedAt'])
+        && data.review.id is string
+        && data.review.id == shareId
+        && data.review.pgn is string
+        && data.review.pgn.size() >= 1
+        && data.review.pgn.size() <= 65536
+        && data.review.moves is list
+        && data.review.moves.size() <= 500;
+    }
+
     match /users/{userId}/preferences/{prefId} {
       allow get: if isValidId(userId) && prefId == 'settings' && isOwner(userId);
       allow list: if isValidId(userId) && isOwner(userId);
@@ -509,6 +551,16 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidPreferences(incoming());
       allow delete: if isValidId(userId) && prefId == 'settings' && isOwner(userId);
+    }
+
+    match /users/{userId}/secrets/{secretId} {
+      allow get: if isValidId(userId) && secretId == 'apiKeys' && isOwner(userId);
+      allow list: if false;
+      allow create, update: if isValidId(userId)
+        && secretId == 'apiKeys'
+        && isOwner(userId)
+        && isValidApiSecret(incoming(), secretId);
+      allow delete: if isValidId(userId) && secretId == 'apiKeys' && isOwner(userId);
     }
 
     match /users/{userId}/games/{gameId} {
@@ -636,6 +688,13 @@ service cloud.firestore {
           'updatedAt'
         ]);
       allow delete: if isValidId(userId) && chatId == 'default' && isOwner(userId);
+    }
+
+    match /sharedReviews/{shareId} {
+      allow get: if isValidId(shareId) && shareId.size() >= 8 && shareId.size() <= 32;
+      allow list: if false;
+      allow create: if isSignedIn() && isValidSharedReview(incoming(), shareId);
+      allow update, delete: if false;
     }
 
     match /{document=**} {

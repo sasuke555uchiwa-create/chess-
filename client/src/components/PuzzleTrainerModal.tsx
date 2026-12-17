@@ -27,6 +27,7 @@ import {
   type TacticalPuzzle,
 } from "@shared/chess";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { buildCoachRequestHeaders } from "@/lib/cloudSync";
 import {
   playChessSound,
   type BoardThemeKey,
@@ -455,7 +456,7 @@ export function PuzzleTrainerModal({
     try {
       const res = await fetch("/api/coach/explain", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildCoachRequestHeaders(),
         signal: controller.signal,
         body: JSON.stringify({
           fenBefore: activePuzzle.fenBefore,

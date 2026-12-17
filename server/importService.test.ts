@@ -47,9 +47,18 @@ describe("parseGameUrl", () => {
     });
   });
 
-  it("throws Arabic ImportError for unsupported hosts", () => {
+  it("throws localized ImportError for unsupported hosts", () => {
     expect(() => parseGameUrl("https://example.com/game/123")).toThrowError(
       ImportError
+    );
+    expect(() => parseGameUrl("https://example.com/game/123", "en")).toThrow(
+      /lichess\.org or chess\.com/i
+    );
+    expect(() => parseGameUrl("https://example.com/game/123", "fr")).toThrow(
+      /lichess\.org ou chess\.com/i
+    );
+    expect(() => parseGameUrl("https://example.com/game/123", "ar")).toThrow(
+      /lichess\.org أو chess\.com/
     );
   });
 

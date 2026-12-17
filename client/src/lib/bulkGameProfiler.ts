@@ -222,7 +222,7 @@ export async function scanBulkGamesStatistically(
     else if (g.userOutcome === "loss") losses++;
     else draws++;
 
-    let parsedMoves: ParsedMoveStep[] = [];
+    let parsedMoves: ParsedMoveStep[];
     try {
       const parsed = parsePgnGame(g.pgn, "en");
       parsedMoves = parsed.moves;

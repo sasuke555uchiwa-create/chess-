@@ -139,8 +139,8 @@ export function parseLichessNdjsonGames(
       whiteName.toLowerCase() !== targetLower;
     const userColor: "w" | "b" = isBlack ? "b" : "w";
 
-    let resultLabel: "1-0" | "0-1" | "1/2-1/2" | "*" = "*";
-    let userOutcome: "win" | "loss" | "draw" = "draw";
+    let resultLabel: "1-0" | "0-1" | "1/2-1/2" | "*";
+    let userOutcome: "win" | "loss" | "draw";
     if (raw.winner === "white") {
       resultLabel = "1-0";
       userOutcome = userColor === "w" ? "win" : "loss";
@@ -281,6 +281,43 @@ export function normalizeChessComArchiveGames(
   return out;
 }
 
+const EXTERNAL_FETCH_TIMEOUT_MS = 15000;
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = EXTERNAL_FETCH_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const externalSignal = init.signal;
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+
+  let timedOut = false;
+  const timer = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (timedOut) {
+      throw new Error("REQUEST_TIMEOUT", { cause: err });
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", onExternalAbort);
+  }
+}
+
 export async function fetchLichessUserGames(
   rawUsername: string,
   maxGames = 50,
@@ -296,7 +333,7 @@ export async function fetchLichessUserGames(
     username
   )}?max=${clampedMax}&pgnInJson=true&opening=true&clocks=true`;
 
-  const res = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     headers: {
       Accept: "application/x-ndjson",
     },
@@ -305,6 +342,9 @@ export async function fetchLichessUserGames(
 
   if (res.status === 404) {
     throw new Error("USER_NOT_FOUND");
+  }
+  if (res.status === 429) {
+    throw new Error("RATE_LIMITED");
   }
   if (!res.ok) {
     throw new Error(`HTTP_${res.status}`);
@@ -328,7 +368,7 @@ export async function fetchChessComLinkedGames(
 
   const clampedMax = Math.max(1, Math.min(500, Math.round(maxGames)));
   const normalized = username.toLowerCase();
-  const archivesRes = await fetch(
+  const archivesRes = await fetchWithTimeout(
     `https://api.chess.com/pub/player/${encodeURIComponent(normalized)}/games/archives`,
     {
       headers: { Accept: "application/json" },
@@ -338,6 +378,9 @@ export async function fetchChessComLinkedGames(
 
   if (archivesRes.status === 404) {
     throw new Error("USER_NOT_FOUND");
+  }
+  if (archivesRes.status === 429) {
+    throw new Error("RATE_LIMITED");
   }
   if (!archivesRes.ok) {
     throw new Error(`HTTP_${archivesRes.status}`);
@@ -360,11 +403,17 @@ export async function fetchChessComLinkedGames(
       throw new DOMException("Aborted", "AbortError");
     }
     if (collected.length >= clampedMax) break;
-    const monthRes = await fetch(archives[i], {
+    const monthRes = await fetchWithTimeout(archives[i], {
       headers: { Accept: "application/json" },
       signal: options?.signal,
     });
-    if (!monthRes.ok) continue;
+    if (monthRes.status === 429) {
+      throw new Error("RATE_LIMITED");
+    }
+    if (!monthRes.ok) {
+      if (monthRes.status === 404) continue;
+      throw new Error(`HTTP_${monthRes.status}`);
+    }
     const monthData = (await monthRes.json()) as {
       games?: RawChessComArchiveGame[];
     };

@@ -189,7 +189,7 @@ export function LotusLearnView({
   const initializeDrillSession = useCallback(
     (session: ActiveDrillSession) => {
       clearTimers();
-      let startFen = new Chess().fen();
+      let startFen: string;
       let initLastMove: { from: string; to: string } | null = null;
       try {
         const chess = new Chess();

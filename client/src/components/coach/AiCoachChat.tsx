@@ -25,6 +25,7 @@ import type {
   CoachSampleGame,
 } from "@shared/chess";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { buildCoachRequestHeaders } from "@/lib/cloudSync";
 import type { TranslationKey } from "@/lib/i18n";
 
 interface AiCoachChatProps {
@@ -208,10 +209,19 @@ export function AiCoachChat({
   const [chatError, setChatError] = useState<string | null>(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
+  const requestEpochRef = useRef(0);
 
   useEffect(() => {
     scrollAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [chatSession.messages.length, isSending]);
+
+  useEffect(() => {
+    return () => {
+      requestEpochRef.current += 1;
+      chatAbortRef.current?.abort();
+    };
+  }, []);
 
   const sendMessage = async (
     rawMessage: string,
@@ -244,11 +254,23 @@ export function AiCoachChat({
     }
 
     setIsSending(true);
+    chatAbortRef.current?.abort();
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+    const myEpoch = ++requestEpochRef.current;
+
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 30000);
+
     try {
       const activeFilters = options?.overrideFilters ?? courseFilters;
       const res = await fetch("/api/coach/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildCoachRequestHeaders(),
+        signal: controller.signal,
         body: JSON.stringify({
           message: trimmed,
           profile,
@@ -266,6 +288,10 @@ export function AiCoachChat({
         citations?: CoachChatCitation[];
         error?: string;
       };
+
+      if (myEpoch !== requestEpochRef.current || controller.signal.aborted) {
+        return;
+      }
 
       if (!res.ok || !data.reply) {
         throw new Error(data.error || t("coach2.chat.errorGeneric"));
@@ -288,6 +314,14 @@ export function AiCoachChat({
         updatedAt: new Date().toISOString(),
       });
     } catch (err) {
+      if (myEpoch !== requestEpochRef.current) return;
+      if (err instanceof DOMException && err.name === "AbortError") {
+        if (timedOut) {
+          setChatError(t("coach2.chat.errorTimeout"));
+          setLastFailedPrompt(trimmed);
+        }
+        return;
+      }
       const msg =
         err instanceof Error && err.message
           ? err.message
@@ -295,7 +329,13 @@ export function AiCoachChat({
       setChatError(msg);
       setLastFailedPrompt(trimmed);
     } finally {
-      setIsSending(false);
+      window.clearTimeout(timeoutId);
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+      }
+      if (myEpoch === requestEpochRef.current) {
+        setIsSending(false);
+      }
     }
   };
 
@@ -305,6 +345,10 @@ export function AiCoachChat({
   };
 
   const handleClearChat = () => {
+    requestEpochRef.current += 1;
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+    setIsSending(false);
     setChatError(null);
     setLastFailedPrompt(null);
     onUpdateChat({

@@ -10,7 +10,6 @@ import {
   ChevronRight,
   Cloud,
   FlipVertical2,
-  Globe,
   History,
   Import,
   LayoutGrid,
@@ -22,12 +21,9 @@ import {
   Play,
   Puzzle,
   RotateCcw,
-  Search,
   Settings,
   SmilePlus,
   Sparkles,
-  Star,
-  Trash2,
   User as UserIcon,
   Volume2,
   VolumeX,
@@ -69,24 +65,32 @@ import {
   saveLocalCoachProfile,
 } from "@/lib/bulkGameProfiler";
 import {
+  clearCloudGeminiApiKey,
   deleteCloudGame,
   deleteCloudPuzzle,
   fetchCloudCoachChat,
   fetchCloudCoachProfile,
   fetchCloudGames,
+  fetchCloudGeminiApiKey,
   fetchCloudLearningProgress,
   fetchCloudPreferences,
   fetchCloudPuzzles,
+  fetchCloudSharedReview,
   filterAndSearchHistoryGames,
+  loadLocalGeminiApiKey,
+  maskApiKeyPreview,
   mergeLearningProgressMaps,
   mergeLocalAndCloudGames,
   normalizeGameDocId,
   saveCloudCoachChat,
   saveCloudCoachProfile,
   saveCloudGame,
+  saveCloudGeminiApiKey,
   saveCloudLearningProgress,
   saveCloudPreferences,
   saveCloudPuzzles,
+  saveCloudSharedReview,
+  saveLocalGeminiApiKey,
   updateCloudGameFavorite,
   updateCloudPuzzleProgress,
   type HistoryFilterTab,
@@ -104,14 +108,8 @@ import {
   saveAllLearningProgress,
 } from "@/lib/openingCourses";
 import { nanoid } from "nanoid";
-import {
-  getPieceStyleLabel,
-  getSoundPackLabel,
-  getThemeLabel,
-  LANGUAGE_LABELS,
-  SUPPORTED_LANGUAGES,
-} from "@/lib/i18n";
-import { detectOpening, getLocalizedOpeningName } from "@/lib/openingBook";
+import { LANGUAGE_LABELS, SUPPORTED_LANGUAGES } from "@/lib/i18n";
+import { detectOpening } from "@/lib/openingBook";
 import {
   exportAnnotatedPgn,
   parsePgnGame,
@@ -119,23 +117,15 @@ import {
   type ParsedGame,
 } from "@/lib/pgnUtils";
 import {
-  BOARD_THEMES,
   clampBoardSizePx,
   deleteReviewFromHistory,
   loadPreferences,
   loadSavedReviews,
-  MAX_BOARD_SIZE_PX,
-  MIN_BOARD_SIZE_PX,
-  PIECE_STYLES,
   playChessSound,
   sanitizeUserPreferences,
   savePreferences,
   saveReviewToHistory,
-  SOUND_PACKS,
   toggleReviewFavoriteInHistory,
-  type BoardThemeKey,
-  type PieceStyleKey,
-  type SoundPackKey,
   type StudioPreferences,
 } from "@/lib/preferences";
 import {
@@ -158,6 +148,8 @@ import { EvalBar } from "@/components/EvalBar";
 import { ImportPanel, type LoadedGameMeta } from "@/components/ImportPanel";
 import { LinkedGamesView } from "@/components/LinkedGamesView";
 import { LotusLearnView } from "@/components/learn/LotusLearnView";
+import { HistoryModal } from "@/components/modals/HistoryModal";
+import { SettingsModal } from "@/components/modals/SettingsModal";
 import { MirqabLogo } from "@/components/MirqabLogo";
 import { PlayerCrest, PlayerTitleBadge } from "@/components/PlayerCrest";
 import { PuzzleTrainerModal } from "@/components/PuzzleTrainerModal";
@@ -216,6 +208,12 @@ export default function Home() {
     chesscom: string | null;
   }>({ lichess: null, chesscom: null });
   const [cloudLoading, setCloudLoading] = useState(false);
+  const [savedGeminiKeyPreview, setSavedGeminiKeyPreview] = useState<string | null>(
+    () => {
+      const k = loadLocalGeminiApiKey();
+      return k ? maskApiKeyPreview(k) : null;
+    }
+  );
   const [historyFilter, setHistoryFilter] = useState<HistoryFilterTab>("all");
   const [historySearch, setHistorySearch] = useState("");
 
@@ -296,6 +294,7 @@ export default function Home() {
   puzzlesRef.current = puzzles;
   const prefsSyncTimerRef = useRef<number | null>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
+  const wasSignedInUidRef = useRef<string | null>(null);
 
   useEffect(() => {
     const shared = getSharedStockfishEngine();
@@ -407,9 +406,18 @@ export default function Home() {
       setLearningProgress(loadAllLearningProgress());
       setCoachProfile(loadLocalCoachProfile());
       setCoachChat(loadLocalCoachChat());
+      if (wasSignedInUidRef.current) {
+        wasSignedInUidRef.current = null;
+        saveLocalGeminiApiKey(null);
+        setSavedGeminiKeyPreview(null);
+      } else {
+        const guestKey = loadLocalGeminiApiKey();
+        setSavedGeminiKeyPreview(guestKey ? maskApiKeyPreview(guestKey) : null);
+      }
       return;
     }
 
+    wasSignedInUidRef.current = uid;
     let cancelled = false;
     setCloudLoading(true);
 
@@ -420,6 +428,7 @@ export default function Home() {
       fetchCloudLearningProgress(uid),
       fetchCloudCoachProfile(uid),
       fetchCloudCoachChat(uid),
+      fetchCloudGeminiApiKey(uid),
     ])
       .then(
         ([
@@ -429,6 +438,7 @@ export default function Home() {
           learningRes,
           coachProfileRes,
           coachChatRes,
+          geminiKeyRes,
         ]) => {
           if (cancelled) return;
 
@@ -536,6 +546,20 @@ export default function Home() {
               void saveCloudCoachChat(uid, localChat).catch(() => {});
             }
           }
+
+          if (geminiKeyRes.status === "fulfilled") {
+            const cloudKey = geminiKeyRes.value;
+            const localKey = loadLocalGeminiApiKey();
+            if (cloudKey) {
+              saveLocalGeminiApiKey(cloudKey);
+              setSavedGeminiKeyPreview(maskApiKeyPreview(cloudKey));
+            } else if (localKey) {
+              setSavedGeminiKeyPreview(maskApiKeyPreview(localKey));
+              void saveCloudGeminiApiKey(uid, localKey).catch(() => {});
+            } else {
+              setSavedGeminiKeyPreview(null);
+            }
+          }
         }
       )
       .finally(() => {
@@ -552,32 +576,47 @@ export default function Home() {
     const shareId = params.get("share");
     if (!shareId) return;
 
-    fetch(`/api/reviews/share/${encodeURIComponent(shareId)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { review?: GameReviewResult } | null) => {
-        if (!data?.review) return;
-        const shared = data.review;
-        setParsedGame(parsePgnGame(shared.pgn, languageRef.current));
-        setReview(shared);
-        setPlayerProfiles({
-          w: {
-            avatarUrl: shared.white.avatarUrl ?? null,
-            title: shared.white.title ?? null,
-          },
-          b: {
-            avatarUrl: shared.black.avatarUrl ?? null,
-            title: shared.black.title ?? null,
-          },
-        });
-        setPgnInput(shared.pgn);
-        setCurrentPly(0);
-        setFollowUpStack([]);
-        setVariations([]);
-        setActiveVariationId(null);
-        setActiveVariationStepIdx(-1);
-        toast.success(tRef.current("toast.sharedLoaded"));
-      })
-      .catch(() => {});
+    let cancelled = false;
+    void (async () => {
+      let shared: GameReviewResult | null = null;
+      try {
+        const res = await fetch(`/api/reviews/share/${encodeURIComponent(shareId)}`);
+        if (res.ok) {
+          const data = (await res.json()) as { review?: GameReviewResult };
+          shared = data?.review ?? null;
+        }
+      } catch {
+        // fallback to Firestore below
+      }
+      if (!shared) {
+        shared = await fetchCloudSharedReview(shareId).catch(() => null);
+      }
+      if (cancelled || !shared) return;
+
+      setParsedGame(parsePgnGame(shared.pgn, languageRef.current));
+      setReview(shared);
+      setPlayerProfiles({
+        w: {
+          avatarUrl: shared.white.avatarUrl ?? null,
+          title: shared.white.title ?? null,
+        },
+        b: {
+          avatarUrl: shared.black.avatarUrl ?? null,
+          title: shared.black.title ?? null,
+        },
+      });
+      setPgnInput(shared.pgn);
+      setCurrentPly(0);
+      setFollowUpStack([]);
+      setVariations([]);
+      setActiveVariationId(null);
+      setActiveVariationStepIdx(-1);
+      toast.success(tRef.current("toast.sharedLoaded"));
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -1318,9 +1357,17 @@ export default function Home() {
                     })
                   : code === "INVALID_USERNAME"
                     ? tRef.current("linked.invalidUsername")
-                    : tRef.current("linked.fetchError", {
-                        platform: "Lichess",
-                      });
+                    : code === "RATE_LIMITED"
+                      ? tRef.current("linked.rateLimited", {
+                          platform: "Lichess",
+                        })
+                      : code === "REQUEST_TIMEOUT"
+                        ? tRef.current("linked.timeout", {
+                            platform: "Lichess",
+                          })
+                        : tRef.current("linked.fetchError", {
+                            platform: "Lichess",
+                          });
               setLinkedErrors((prev) => ({ ...prev, lichess: msg }));
             })
             .finally(() => {
@@ -1349,9 +1396,17 @@ export default function Home() {
                     })
                   : code === "INVALID_USERNAME"
                     ? tRef.current("linked.invalidUsername")
-                    : tRef.current("linked.fetchError", {
-                        platform: "Chess.com",
-                      });
+                    : code === "RATE_LIMITED"
+                      ? tRef.current("linked.rateLimited", {
+                          platform: "Chess.com",
+                        })
+                      : code === "REQUEST_TIMEOUT"
+                        ? tRef.current("linked.timeout", {
+                            platform: "Chess.com",
+                          })
+                        : tRef.current("linked.fetchError", {
+                            platform: "Chess.com",
+                          });
               setLinkedErrors((prev) => ({ ...prev, chesscom: msg }));
             })
             .finally(() => {
@@ -2186,15 +2241,56 @@ export default function Home() {
     toast.success(t("toast.pgnDownloaded"));
   }, [review, isAnalyzing, t]);
 
+  const handleSaveGeminiKey = useCallback(
+    async (rawKey: string): Promise<{ ok: boolean; error?: string }> => {
+      const uid = userRef.current?.uid;
+      if (uid) {
+        try {
+          const saved = await saveCloudGeminiApiKey(uid, rawKey);
+          setSavedGeminiKeyPreview(saved ? maskApiKeyPreview(saved) : null);
+          return { ok: true };
+        } catch {
+          return { ok: false, error: tRef.current("toast.cloudSyncError") };
+        }
+      }
+      const saved = saveLocalGeminiApiKey(rawKey);
+      if (!saved) {
+        return { ok: false, error: tRef.current("settings.aiKeyInvalidFormat") };
+      }
+      setSavedGeminiKeyPreview(maskApiKeyPreview(saved));
+      return { ok: true };
+    },
+    []
+  );
+
+  const handleClearGeminiKey = useCallback(async () => {
+    const uid = userRef.current?.uid;
+    if (uid) {
+      await clearCloudGeminiApiKey(uid).catch(() => {});
+    }
+    saveLocalGeminiApiKey(null);
+    setSavedGeminiKeyPreview(null);
+  }, []);
+
   const handleShareReview = useCallback(async () => {
     if (!review) return;
     try {
       const res = await fetch("/api/reviews/share", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ review }),
+        body: JSON.stringify({ review, language: languageRef.current }),
       });
+      if (!res.ok) {
+        toast.error(t("toast.shareFailed"));
+        return;
+      }
       const data = (await res.json()) as { shareId?: string };
+      if (data.shareId && userRef.current) {
+        void saveCloudSharedReview(data.shareId, {
+          ...review,
+          id: data.shareId,
+        }).catch(() => {});
+      }
       const shareUrl = data.shareId
         ? `${window.location.origin}/?share=${data.shareId}`
         : window.location.href;
@@ -3434,618 +3530,83 @@ export default function Home() {
             )}
 
             {activeModal === "history" && (
-              <div className="space-y-3" data-testid="history-modal-body">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-[var(--text-muted)]">
-                    {user ? t("history.cloudSynced") : t("history.localOnly")}
-                  </p>
-                  <div className="flex items-center gap-3">
-                    {puzzles.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveModal("puzzles")}
-                        data-testid="open-puzzle-bank-button"
-                        className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline inline-flex items-center gap-1"
-                      >
-                        <Puzzle className="w-3 h-3" />
-                        <span>
-                          {t("nav.puzzles")} ({puzzles.length})
-                        </span>
-                      </button>
-                    )}
-                    {user ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-[#81B64C]">
-                        <Cloud className="w-3 h-3" />
-                        <span>
-                          {cloudLoading ? t("nav.syncing") : t("nav.synced")}
-                        </span>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => void signInWithGoogle()}
-                        className="text-[11px] font-semibold text-[#81B64C] hover:underline"
-                      >
-                        {t("nav.signInToSync")}
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* History Filter Tabs & Search Input */}
-                <div className="space-y-2">
-                  <div
-                    role="tablist"
-                    aria-label={t("history.filterAria")}
-                    className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[var(--background)] border border-[var(--border-subtle)]"
-                  >
-                    {(
-                      [
-                        {
-                          key: "all",
-                          label: `${t("history.tab.all")} (${historyCounts.all})`,
-                        },
-                        {
-                          key: "favorites",
-                          label: `${t("history.tab.favorites")} ★ (${historyCounts.favorites})`,
-                        },
-                        {
-                          key: "deep",
-                          label: `${t("history.tab.deep")} (${historyCounts.deep})`,
-                        },
-                      ] as const
-                    ).map((tab) => {
-                      const active = historyFilter === tab.key;
-                      return (
-                        <button
-                          key={tab.key}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          data-testid={`history-filter-${tab.key}`}
-                          onClick={() => setHistoryFilter(tab.key)}
-                          className={`px-2 py-1.5 rounded-md text-[11px] font-semibold whitespace-nowrap transition-colors ${
-                            active
-                              ? "bg-[var(--accent-primary)] text-white font-bold shadow-xs"
-                              : "text-[var(--text-muted)] hover:text-white"
-                          }`}
-                        >
-                          {tab.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="search"
-                      value={historySearch}
-                      onChange={(e) => setHistorySearch(e.target.value)}
-                      placeholder={t("history.searchPlaceholder")}
-                      aria-label={t("history.searchPlaceholder")}
-                      data-testid="history-search-input"
-                      className="w-full rounded-lg bg-[var(--surface-2)]/75 border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none ps-9 pe-8 py-2 text-xs text-white placeholder:text-[var(--text-muted)]"
-                    />
-                    {historySearch && (
-                      <button
-                        type="button"
-                        onClick={() => setHistorySearch("")}
-                        aria-label={t("history.clearSearch")}
-                        className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-white"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {history.length === 0 ? (
-                  <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-muted)]">
-                    {t("history.emptyAll")}
-                  </div>
-                ) : filteredHistory.length === 0 ? (
-                  <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-6 text-center text-xs text-[var(--text-muted)] space-y-2">
-                    <p>{t("history.emptyFiltered")}</p>
-                    {(historyFilter !== "all" || historySearch) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHistoryFilter("all");
-                          setHistorySearch("");
-                        }}
-                        className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline"
-                      >
-                        {t("history.showAllGames")}
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <div className="space-y-2 max-h-[360px] overflow-y-auto">
-                    {filteredHistory.map((item) => {
-                      const isDeep =
-                        item.analysisMode === "deep" || item.depth >= 16;
-                      const openingText = getLocalizedOpeningName(
-                        item.opening,
-                        language
-                      );
-                      return (
-                        <div
-                          key={item.id}
-                          data-testid="history-game-card"
-                          className="rounded-lg bg-[var(--surface-2)]/75 border border-[var(--border-subtle)] p-2.5 flex items-center justify-between gap-2"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              try {
-                                const loadedGame = parsePgnGame(
-                                  item.pgn,
-                                  languageRef.current
-                                );
-                                setGameSourceHint("pgn");
-                                setPlayerProfiles({
-                                  w: {
-                                    avatarUrl: item.white.avatarUrl ?? null,
-                                    title: item.white.title ?? null,
-                                  },
-                                  b: {
-                                    avatarUrl: item.black.avatarUrl ?? null,
-                                    title: item.black.title ?? null,
-                                  },
-                                });
-                                abortAllBranchEvaluations();
-                                setParsedGame(loadedGame);
-                                setReview(item);
-                                setPgnInput(item.pgn);
-                                setCurrentPly(0);
-                                setFollowUpStack([]);
-                                setVariations([]);
-                                setActiveVariationId(null);
-                                setActiveVariationStepIdx(-1);
-                                setRetryState(null);
-                                setActiveModal(null);
-                              } catch (err) {
-                                toast.error(
-                                  err instanceof Error
-                                    ? err.message
-                                    : t("history.openError")
-                                );
-                              }
-                            }}
-                            className="text-start flex-1 min-w-0"
-                          >
-                            <div className="text-xs font-semibold text-white truncate">
-                              {item.white.name} × {item.black.name}
-                            </div>
-                            <div className="text-[11px] font-mono tabular-nums text-[var(--accent-primary)] mt-0.5 flex flex-wrap items-center gap-1.5">
-                              <span>
-                                {item.white.accuracy}% — {item.black.accuracy}% ·{" "}
-                                {item.result}
-                              </span>
-                              <span
-                                aria-hidden="true"
-                                className="text-[var(--text-muted)]"
-                              >
-                                ·
-                              </span>
-                              <span
-                                className={
-                                  isDeep
-                                    ? "text-[#A7E16C]"
-                                    : "text-[var(--text-muted)]"
-                                }
-                              >
-                                {isDeep
-                                  ? t("history.deepLabel", { depth: item.depth })
-                                  : t("history.depthBadge", {
-                                      depth: item.depth,
-                                    })}
-                              </span>
-                            </div>
-                            {openingText && (
-                              <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
-                                {openingText}
-                              </div>
-                            )}
-                          </button>
-
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleGameFavorite(item)}
-                              aria-pressed={Boolean(item.isFavorite)}
-                              aria-label={`${
-                                item.isFavorite
-                                  ? t("review.favoriteRemove")
-                                  : t("review.favoriteAdd")
-                              }: ${item.white.name} vs ${item.black.name}`}
-                              title={
-                                item.isFavorite
-                                  ? t("review.favoriteRemove")
-                                  : t("review.favoriteAdd")
-                              }
-                              data-testid="history-favorite-button"
-                              className={`p-1.5 rounded transition-colors ${
-                                item.isFavorite
-                                  ? "text-[#F7C631] bg-[#F7C631]/15"
-                                  : "text-[var(--text-muted)] hover:text-[#F7C631] hover:bg-white/[0.06]"
-                              }`}
-                            >
-                              <Star
-                                className={`w-3.5 h-3.5 ${
-                                  item.isFavorite ? "fill-[#F7C631]" : ""
-                                }`}
-                              />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setHistory(deleteReviewFromHistory(item.id));
-                                if (user) {
-                                  void deleteCloudGame(user.uid, {
-                                    id: item.id,
-                                    pgn: item.pgn,
-                                  }).catch(() => {});
-                                }
-                              }}
-                              title={t("history.delete")}
-                              aria-label={`${t("history.delete")}: ${item.white.name} vs ${item.black.name}`}
-                              className="p-1.5 rounded hover:bg-[#EF4444]/20 text-[var(--text-muted)] hover:text-[#EF4444]"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+              <HistoryModal
+                language={language}
+                isSignedIn={Boolean(user)}
+                cloudLoading={cloudLoading}
+                puzzlesCount={puzzles.length}
+                history={history}
+                filteredHistory={filteredHistory}
+                historyFilter={historyFilter}
+                historySearch={historySearch}
+                historyCounts={historyCounts}
+                onFilterChange={setHistoryFilter}
+                onSearchChange={setHistorySearch}
+                onOpenPuzzles={() => setActiveModal("puzzles")}
+                onSignIn={() => void signInWithGoogle()}
+                onOpenGame={(item) => {
+                  try {
+                    const loadedGame = parsePgnGame(
+                      item.pgn,
+                      languageRef.current
+                    );
+                    setGameSourceHint("pgn");
+                    setPlayerProfiles({
+                      w: {
+                        avatarUrl: item.white.avatarUrl ?? null,
+                        title: item.white.title ?? null,
+                      },
+                      b: {
+                        avatarUrl: item.black.avatarUrl ?? null,
+                        title: item.black.title ?? null,
+                      },
+                    });
+                    abortAllBranchEvaluations();
+                    setParsedGame(loadedGame);
+                    setReview(item);
+                    setPgnInput(item.pgn);
+                    setCurrentPly(0);
+                    setFollowUpStack([]);
+                    setVariations([]);
+                    setActiveVariationId(null);
+                    setActiveVariationStepIdx(-1);
+                    setRetryState(null);
+                    setActiveModal(null);
+                  } catch (err) {
+                    toast.error(
+                      err instanceof Error
+                        ? err.message
+                        : t("history.openError")
+                    );
+                  }
+                }}
+                onToggleFavorite={handleToggleGameFavorite}
+                onDeleteGame={(item) => {
+                  setHistory(deleteReviewFromHistory(item.id));
+                  if (user) {
+                    void deleteCloudGame(user.uid, {
+                      id: item.id,
+                      pgn: item.pgn,
+                    }).catch(() => {});
+                  }
+                }}
+              />
             )}
 
             {/* Personal Puzzle Bank uses dedicated PuzzleTrainerModal */}
 
             {activeModal === "settings" && (
-              <div className="space-y-4" data-testid="settings-modal-body">
-                {/* Cloud Sync Status Banner */}
-                <div className="rounded-lg bg-[var(--surface-2)]/65 border border-[var(--border-subtle)] px-3 py-2 flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
-                  <Cloud
-                    className={`w-3.5 h-3.5 shrink-0 ${
-                      user ? "text-[#81B64C]" : "text-[var(--text-muted)]"
-                    }`}
-                  />
-                  <span>
-                    {user ? t("settings.syncCloud") : t("settings.syncLocal")}
-                  </span>
-                </div>
-
-                {/* Language Selector */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
-                    <Globe className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                    <span>{t("settings.language")}</span>
-                  </label>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {SUPPORTED_LANGUAGES.map((code) => {
-                      const active = language === code;
-                      const meta = LANGUAGE_LABELS[code];
-                      return (
-                        <button
-                          key={code}
-                          type="button"
-                          onClick={() => updatePrefs({ language: code })}
-                          aria-pressed={active}
-                          data-testid={`settings-lang-${code}`}
-                          className={`py-2 px-2.5 rounded-lg text-xs border flex items-center justify-center gap-1.5 transition-colors ${
-                            active
-                              ? "bg-[#81B64C]/20 border-[var(--accent-primary)] text-white font-bold"
-                              : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                          }`}
-                        >
-                          <span className="font-mono text-[10px] text-[var(--accent-primary)]">
-                            {meta.code}
-                          </span>
-                          <span>{meta.native}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Board Themes with 2x2 Mini Swatch */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)] block">
-                    {t("settings.boardTheme")}
-                  </label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(Object.keys(BOARD_THEMES) as BoardThemeKey[]).map(
-                      (key) => {
-                        const theme = BOARD_THEMES[key];
-                        const isSelected = prefs.boardTheme === key;
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => updatePrefs({ boardTheme: key })}
-                            aria-pressed={isSelected}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 border transition-colors ${
-                              isSelected
-                                ? "bg-[#81B64C]/20 border-[var(--accent-primary)] text-white font-semibold"
-                                : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                            }`}
-                          >
-                            <span
-                              className="w-7 h-7 rounded overflow-hidden grid grid-cols-2 grid-rows-2 shrink-0 border-2 shadow-sm"
-                              style={{ borderColor: theme.frame }}
-                              aria-hidden="true"
-                            >
-                              <span style={{ backgroundColor: theme.light }} />
-                              <span style={{ backgroundColor: theme.dark }} />
-                              <span style={{ backgroundColor: theme.dark }} />
-                              <span style={{ backgroundColor: theme.light }} />
-                            </span>
-                            <span className="truncate">
-                              {getThemeLabel(key, language)}
-                            </span>
-                          </button>
-                        );
-                      }
-                    )}
-                  </div>
-                </div>
-
-                {/* Piece Styles with White King + Black Knight Live Preview */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)] block">
-                    {t("settings.pieceStyle")}
-                  </label>
-                  <div className="flex flex-wrap justify-center gap-1.5">
-                    {(Object.keys(PIECE_STYLES) as PieceStyleKey[]).map(
-                      (key) => {
-                        const isSelected = prefs.pieceStyle === key;
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => updatePrefs({ pieceStyle: key })}
-                            aria-pressed={isSelected}
-                            className={`w-[calc(50%-3px)] sm:w-[calc(25%-5px)] py-1.5 px-2 rounded-lg text-[11px] border flex flex-col items-center justify-center gap-1 transition-colors ${
-                              isSelected
-                                ? "bg-[#81B64C]/20 border-[var(--accent-primary)] text-white font-bold"
-                                : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                            }`}
-                          >
-                            <div
-                              className="flex items-center justify-center gap-1 rounded px-1.5 py-0.5"
-                              style={{
-                                backgroundColor:
-                                  BOARD_THEMES[prefs.boardTheme].dark,
-                              }}
-                              aria-hidden="true"
-                            >
-                              <div className="w-6 h-6">
-                                <ChessPieceSvg
-                                  type="k"
-                                  color="w"
-                                  styleKey={key}
-                                />
-                              </div>
-                              <div className="w-6 h-6">
-                                <ChessPieceSvg
-                                  type="n"
-                                  color="b"
-                                  styleKey={key}
-                                />
-                              </div>
-                            </div>
-                            <span className="truncate max-w-full whitespace-nowrap">
-                              {getPieceStyleLabel(key, language)}
-                            </span>
-                          </button>
-                        );
-                      }
-                    )}
-                  </div>
-                </div>
-
-                {/* Sound Packs + Preview Button */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                      {t("settings.soundPack")}
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playChessSound("move", prefs.soundPack);
-                        window.setTimeout(() => {
-                          playChessSound("capture", prefs.soundPack);
-                        }, 180);
-                      }}
-                      className="px-2.5 py-1 rounded-md bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--accent-primary)] flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                      <span>{t("settings.testSound")}</span>
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(Object.keys(SOUND_PACKS) as SoundPackKey[]).map((key) => {
-                      const isSelected = prefs.soundPack === key;
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => updatePrefs({ soundPack: key })}
-                          aria-pressed={isSelected}
-                          className={`py-2 px-3 rounded-lg text-xs border text-start flex items-center justify-between gap-2 transition-colors ${
-                            isSelected
-                              ? "bg-[#81B64C]/20 border-[var(--accent-primary)] text-white font-semibold"
-                              : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                          }`}
-                        >
-                          <span className="truncate">
-                            {getSoundPackLabel(key, language)}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Analysis Mode */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)] block">
-                    {t("settings.defaultMode")}
-                  </label>
-                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[var(--background)] border border-[var(--border-subtle)]">
-                    <button
-                      type="button"
-                      onClick={() => handleAnalysisModeChange("standard")}
-                      aria-pressed={prefs.analysisMode === "standard"}
-                      data-testid="settings-mode-standard"
-                      className={`py-1.5 px-2.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
-                        prefs.analysisMode === "standard"
-                          ? "bg-[var(--accent-primary)] text-white font-bold"
-                          : "text-[var(--text-muted)] hover:text-white"
-                      }`}
-                    >
-                      {t("analysis.standardMode")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAnalysisModeChange("deep")}
-                      aria-pressed={prefs.analysisMode === "deep"}
-                      data-testid="settings-mode-deep"
-                      className={`py-1.5 px-2.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
-                        prefs.analysisMode === "deep"
-                          ? "bg-[var(--accent-primary)] text-white font-bold"
-                          : "text-[var(--text-muted)] hover:text-white"
-                      }`}
-                    >
-                      {t("analysis.deepMode")}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Engine Depth */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)] block">
-                    {t("settings.analysisDepth")}
-                  </label>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {[10, 11, 12, 14].map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        onClick={() => updatePrefs({ analysisDepth: d })}
-                        className={`py-1.5 px-2 rounded-lg font-mono tabular-nums text-xs border ${
-                          prefs.analysisDepth === d
-                            ? "bg-[var(--accent-primary)] text-white border-[var(--accent-primary)] font-bold"
-                            : "bg-[var(--surface-2)]/60 border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                        }`}
-                      >
-                        {t("analysis.depthLabel", { depth: d })}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Board Size */}
-                <div className="space-y-1.5 pt-1 border-t border-[var(--border-subtle)]">
-                  <div className="flex items-center justify-between gap-2 pt-2">
-                    <label
-                      htmlFor="settings-board-size-slider"
-                      className="text-xs font-semibold text-[var(--text-secondary)]"
-                    >
-                      {t("settings.boardSize")}
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono tabular-nums text-[11px] text-[var(--accent-primary)]">
-                        {prefs.boardSizePx
-                          ? t("settings.boardSizeCustom", {
-                              size: prefs.boardSizePx,
-                            })
-                          : t("settings.boardSizeAuto", { size: 560 })}
-                      </span>
-                      {prefs.boardSizePx !== null && (
-                        <button
-                          type="button"
-                          onClick={handleBoardResetSize}
-                          data-testid="settings-reset-board-size"
-                          className="text-[11px] text-[var(--text-muted)] hover:text-white underline"
-                        >
-                          {t("settings.resetBoardSize")}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <input
-                    id="settings-board-size-slider"
-                    type="range"
-                    min={MIN_BOARD_SIZE_PX}
-                    max={MAX_BOARD_SIZE_PX}
-                    step={10}
-                    value={prefs.boardSizePx ?? 560}
-                    onChange={(e) =>
-                      updatePrefs({
-                        boardSizePx: clampBoardSizePx(Number(e.target.value)),
-                      })
-                    }
-                    className="w-full accent-[#81B64C] cursor-pointer"
-                  />
-                </div>
-
-                {/* Behavior Toggles */}
-                <div className="space-y-2 pt-1 border-t border-[var(--border-subtle)]">
-                  <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer pt-2">
-                    <span>{t("settings.soundToggle")}</span>
-                    <input
-                      type="checkbox"
-                      checked={prefs.soundEnabled}
-                      onChange={(e) =>
-                        updatePrefs({ soundEnabled: e.target.checked })
-                      }
-                      className="accent-[#81B64C] w-4 h-4"
-                    />
-                  </label>
-                  <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer">
-                    <span>{t("settings.coordsToggle")}</span>
-                    <input
-                      type="checkbox"
-                      checked={prefs.showCoordinates}
-                      onChange={(e) =>
-                        updatePrefs({ showCoordinates: e.target.checked })
-                      }
-                      data-testid="settings-coords-toggle"
-                      className="accent-[#81B64C] w-4 h-4"
-                    />
-                  </label>
-                  <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer">
-                    <span>{t("settings.bestArrowToggle")}</span>
-                    <input
-                      type="checkbox"
-                      checked={prefs.showBestMoveArrow}
-                      onChange={(e) =>
-                        updatePrefs({ showBestMoveArrow: e.target.checked })
-                      }
-                      className="accent-[#81B64C] w-4 h-4"
-                    />
-                  </label>
-                  <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer">
-                    <span>{t("settings.animationsToggle")}</span>
-                    <input
-                      type="checkbox"
-                      checked={prefs.animationsEnabled}
-                      onChange={(e) =>
-                        updatePrefs({ animationsEnabled: e.target.checked })
-                      }
-                      className="accent-[#81B64C] w-4 h-4"
-                    />
-                  </label>
-                </div>
-              </div>
+              <SettingsModal
+                prefs={prefs}
+                language={language}
+                isSignedIn={Boolean(user)}
+                savedGeminiKeyPreview={savedGeminiKeyPreview}
+                onUpdatePrefs={updatePrefs}
+                onAnalysisModeChange={handleAnalysisModeChange}
+                onBoardResetSize={handleBoardResetSize}
+                onSaveGeminiKey={handleSaveGeminiKey}
+                onClearGeminiKey={handleClearGeminiKey}
+              />
             )}
           </div>
         </div>
