@@ -2553,7 +2553,13 @@ export default function Home() {
   ]);
 
   return (
-    <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)] flex flex-col">
+    <div
+      className={`${
+        activeSection === "coach"
+          ? "h-[100dvh] overflow-hidden"
+          : "min-h-screen"
+      } bg-[var(--background)] text-[var(--foreground)] flex flex-col`}
+    >
       {/* Slim Top Navbar */}
       <header className="h-12 sm:h-14 border-b border-[var(--border-subtle)] bg-[var(--surface-1)] sticky top-0 z-30 shrink-0">
         <div className="max-w-[1360px] mx-auto w-full h-full px-2.5 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-2">
@@ -2874,9 +2880,11 @@ export default function Home() {
 
       {/* Main Content Container (padded for Mobile Bottom Nav) */}
       <div
-        className={`flex-1 min-h-0 flex flex-col w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-3 ${
-          activeSection === "coach" ? "pb-0 md:pb-4" : "pb-16 md:pb-4"
-        } space-y-3`}
+        className={`flex-1 min-h-0 flex flex-col w-full max-w-[1440px] mx-auto px-3 sm:px-6 ${
+          activeSection === "coach"
+            ? "pt-2 md:pt-3 pb-[calc(var(--bottom-nav-height)+0.5rem)] md:pb-3 overflow-hidden"
+            : "pt-3 pb-16 md:pb-4 space-y-3"
+        }`}
       >
         {activeSection === "analyze" && (
           <div className="flex flex-wrap items-center justify-between gap-2">

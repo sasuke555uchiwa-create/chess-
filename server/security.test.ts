@@ -4,13 +4,19 @@ import type { AddressInfo } from "node:net";
 import {
   createApp,
   extractGeminiApiKeyFromRequest,
+  extractGeminiModelFromRequest,
   getGeminiModel,
 } from "./_core/index";
 import {
   buildCoachGenerateContents,
+  buildGeminiModelCandidates,
+  buildLocalizedCoachErrorMessage,
   classifyGeminiError,
+  DEFAULT_GEMINI_MODEL,
+  extractUpstreamErrorMeta,
   generateCoachContentWithFallback,
   sanitizeErrorDetail,
+  testGeminiKeyWithFallback,
   type GenerateContentClientLike,
 } from "./coachChatHelper";
 
@@ -47,12 +53,38 @@ describe("Server security, rate limits, share validation, and API key handling",
     vi.restoreAllMocks();
   });
 
-  it("defaults getGeminiModel to gemini-2.5-flash and honors GEMINI_MODEL override", () => {
+  it("defaults getGeminiModel to gemini-3.5-flash-lite and honors GEMINI_MODEL / x-gemini-model overrides", () => {
     delete process.env.GEMINI_MODEL;
-    expect(getGeminiModel()).toBe("gemini-2.5-flash");
+    expect(DEFAULT_GEMINI_MODEL).toBe("gemini-3.5-flash-lite");
+    expect(getGeminiModel()).toBe("gemini-3.5-flash-lite");
 
-    process.env.GEMINI_MODEL = "gemini-2.5-pro";
-    expect(getGeminiModel()).toBe("gemini-2.5-pro");
+    process.env.GEMINI_MODEL = "gemini-3.5-flash";
+    expect(getGeminiModel()).toBe("gemini-3.5-flash");
+
+    const mkModelReq = (headerVal?: string) =>
+      ({
+        header: (name: string) =>
+          name.toLowerCase() === "x-gemini-model" ? headerVal : undefined,
+      }) as unknown as Parameters<typeof extractGeminiModelFromRequest>[0];
+
+    expect(extractGeminiModelFromRequest(mkModelReq(undefined))).toBe(
+      "gemini-3.5-flash"
+    );
+    expect(extractGeminiModelFromRequest(mkModelReq("gemini-4-hydrogen"))).toBe(
+      "gemini-4-hydrogen"
+    );
+    expect(extractGeminiModelFromRequest(mkModelReq("bad model!@#"))).toBe(
+      "gemini-3.5-flash"
+    );
+    expect(buildGeminiModelCandidates("gemini-4-hydrogen")).toEqual([
+      "gemini-4-hydrogen",
+      "gemini-3.5-flash-lite",
+      "gemini-3.5-flash",
+    ]);
+    expect(buildGeminiModelCandidates("gemini-3.5-flash-lite")).toEqual([
+      "gemini-3.5-flash-lite",
+      "gemini-3.5-flash",
+    ]);
   });
 
   it("prefers x-gemini-api-key header over GEMINI_API_KEY and rejects malformed headers", () => {
@@ -225,7 +257,7 @@ describe("Server security, rate limits, share validation, and API key handling",
     expect(cleaned).toContain("[REDACTED]");
   });
 
-  it("classifies Gemini errors into structured CoachErrorCode values", () => {
+  it("classifies Gemini errors, unwraps raw JSON payloads, and returns clean localized messages", () => {
     expect(
       classifyGeminiError({ status: 401, message: "API_KEY_INVALID" }).errorCode
     ).toBe("INVALID_API_KEY");
@@ -234,12 +266,26 @@ describe("Server security, rate limits, share validation, and API key handling",
     ).toBe("RATE_LIMIT");
     const abortErr = new DOMException("The operation was aborted", "AbortError");
     expect(classifyGeminiError(abortErr).errorCode).toBe("TIMEOUT");
-    expect(
-      classifyGeminiError({ status: 500, message: "Internal backend failure" }).errorCode
-    ).toBe("UPSTREAM_ERROR");
+
+    const rawJsonErr = new Error(
+      '{"error":{"code":404,"message":"models/gemini-2.5-flash is not found for API version v1beta","status":"NOT_FOUND"}}'
+    );
+    const meta = extractUpstreamErrorMeta(rawJsonErr);
+    expect(meta.status).toBe(404);
+    expect(meta.code).toBe("NOT_FOUND");
+    expect(meta.detail).not.toContain('{"error"');
+
+    const classified404 = classifyGeminiError(rawJsonErr);
+    const localizedAr = buildLocalizedCoachErrorMessage(
+      classified404.errorCode,
+      "ar",
+      classified404.detail
+    );
+    expect(localizedAr).not.toContain("{");
+    expect(localizedAr).toContain("نموذج");
   });
 
-  it("uses googleSearch grounding first and automatically retries once without tools on tool failure", async () => {
+  it("uses googleSearch grounding first, retries once without tools on tool failure, and falls back on 404 model errors", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
 
     // 1. Happy path with grounding citations
@@ -266,11 +312,12 @@ describe("Server security, rate limits, share validation, and API key handling",
     };
     const happy = await generateCoachContentWithFallback({
       ai: happyClient,
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       contents: "Analyze me",
       systemInstruction: "Be concise.",
     });
     expect(happy.usedGoogleSearch).toBe(true);
+    expect(happy.modelUsed).toBe("gemini-3.5-flash-lite");
     expect(happy.citations).toEqual([
       { url: "https://lichess.org/study/example", title: "Lichess Study" },
     ]);
@@ -295,7 +342,7 @@ describe("Server security, rate limits, share validation, and API key handling",
     };
     const fallbackRes = await generateCoachContentWithFallback({
       ai: fallbackClient,
-      model: "gemini-2.5-flash",
+      model: "gemini-3.5-flash-lite",
       contents: "Analyze me",
       systemInstruction: "Be concise.",
     });
@@ -304,7 +351,56 @@ describe("Server security, rate limits, share validation, and API key handling",
     expect(fallbackRes.text).toBe("Fallback answer without search.");
     expect(fallbackRes.citations).toEqual([]);
 
-    // 3. Do NOT retry on INVALID_API_KEY
+    // 3. Fallback cleanly from gemini-3.5-flash-lite -> gemini-3.5-flash on 404 model error
+    const triedModels: string[] = [];
+    const model404Client: GenerateContentClientLike = {
+      models: {
+        generateContent: vi.fn(async ({ model }) => {
+          triedModels.push(model);
+          if (model === "gemini-3.5-flash-lite") {
+            const err = new Error(
+              '{"error":{"code":404,"message":"models/gemini-3.5-flash-lite is not found","status":"NOT_FOUND"}}'
+            ) as Error & { status?: number };
+            err.status = 404;
+            throw err;
+          }
+          return { text: "Reply from fallback flash model." };
+        }),
+      },
+    };
+    const modelFallbackRes = await generateCoachContentWithFallback({
+      ai: model404Client,
+      model: "gemini-3.5-flash-lite",
+      contents: "Analyze me",
+      systemInstruction: "Be concise.",
+    });
+    expect(triedModels).toEqual(["gemini-3.5-flash-lite", "gemini-3.5-flash"]);
+    expect(modelFallbackRes.modelUsed).toBe("gemini-3.5-flash");
+    expect(modelFallbackRes.text).toBe("Reply from fallback flash model.");
+
+    // testGeminiKeyWithFallback also advances on 404
+    const keyTestedModels: string[] = [];
+    const key404Client: GenerateContentClientLike = {
+      models: {
+        generateContent: vi.fn(async ({ model }) => {
+          keyTestedModels.push(model);
+          if (model === "gemini-3.5-flash-lite") {
+            const err = new Error("Model not found") as Error & { status?: number };
+            err.status = 404;
+            throw err;
+          }
+          return { text: "OK" };
+        }),
+      },
+    };
+    const keyTestRes = await testGeminiKeyWithFallback({
+      ai: key404Client,
+      model: "gemini-3.5-flash-lite",
+    });
+    expect(keyTestedModels).toEqual(["gemini-3.5-flash-lite", "gemini-3.5-flash"]);
+    expect(keyTestRes.modelUsed).toBe("gemini-3.5-flash");
+
+    // 4. Do NOT retry on INVALID_API_KEY
     const authFailClient: GenerateContentClientLike = {
       models: {
         generateContent: vi.fn(async () => {
@@ -319,7 +415,7 @@ describe("Server security, rate limits, share validation, and API key handling",
     await expect(
       generateCoachContentWithFallback({
         ai: authFailClient,
-        model: "gemini-2.5-flash",
+        model: "gemini-3.5-flash-lite",
         contents: "Analyze me",
         systemInstruction: "Be concise.",
       })

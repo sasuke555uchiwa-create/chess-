@@ -31,7 +31,10 @@ import {
   buildCoachGenerateContents,
   buildLocalizedCoachErrorMessage,
   classifyGeminiError,
+  DEFAULT_GEMINI_MODEL,
   generateCoachContentWithFallback,
+  sanitizeGeminiModelName,
+  testGeminiKeyWithFallback,
 } from "../coachChatHelper";
 import {
   fetchChessComPlayerProfile,
@@ -83,8 +86,13 @@ function resolveRequestLanguage(req: express.Request): AppLanguage {
 }
 
 export function getGeminiModel(): string {
-  const envModel = process.env.GEMINI_MODEL?.trim();
-  return envModel && envModel.length > 0 ? envModel : "gemini-2.5-flash";
+  const envModel = sanitizeGeminiModelName(process.env.GEMINI_MODEL);
+  return envModel ?? DEFAULT_GEMINI_MODEL;
+}
+
+export function extractGeminiModelFromRequest(req: express.Request): string {
+  const headerModel = sanitizeGeminiModelName(req.header("x-gemini-model"));
+  return headerModel ?? getGeminiModel();
 }
 
 export function extractGeminiApiKeyFromRequest(req: express.Request): {
@@ -635,7 +643,7 @@ export function createApp() {
       });
     }
 
-    const model = getGeminiModel();
+    const requestedModel = extractGeminiModelFromRequest(req);
     try {
       const ai = new GoogleGenAI({
         apiKey: keyInfo.apiKey,
@@ -645,19 +653,17 @@ export function createApp() {
           },
         },
       });
-      await ai.models.generateContent({
-        model,
-        contents: "Reply with OK.",
-        config: {
-          abortSignal: AbortSignal.timeout(15000),
-        },
+      const { modelUsed } = await testGeminiKeyWithFallback({
+        ai,
+        model: requestedModel,
+        apiKey: keyInfo.apiKey,
       });
-      return res.json({ valid: true, model });
+      return res.json({ valid: true, model: modelUsed });
     } catch (error) {
       const classified = classifyGeminiError(error, keyInfo.apiKey);
       console.error("[Coach AI Error]", {
         route: "/api/coach/test-key",
-        model,
+        model: requestedModel,
         fromUserHeader: true,
         errorCode: classified.errorCode,
         status: classified.status,
@@ -766,7 +772,7 @@ export function createApp() {
       return res.json(payload);
     }
 
-    const model = getGeminiModel();
+    const model = extractGeminiModelFromRequest(req);
     const cacheKey = `${fenBefore}_${moveSan}_${lang}_${model}`;
     if (!keyInfo.fromUserHeader) {
       const cachedHit = coachCache.get(cacheKey);
@@ -850,7 +856,7 @@ export function createApp() {
             ? "You are an expert chess coach explaining in clear, direct English. Stick strictly to the extracted board facts and Stockfish lines without inventing moves. Answer in 2 to 3 focused, helpful sentences with no filler preamble."
             : "أنت مدرب شطرنج خبير يشرح باللغة العربية الفصحى السلسة والمباشرة. التزم بالحقائق المستخلصة من الرقعة وخطوط Stockfish فقط دون اختراع نقلات. أجب في جملتين إلى ثلاث جمل مركّزة ومفيدة للاعب دون مقدمات إنشائية.";
 
-      const { text } = await generateCoachContentWithFallback({
+      const { text, modelUsed } = await generateCoachContentWithFallback({
         ai,
         model,
         contents: prompt,
@@ -862,6 +868,7 @@ export function createApp() {
       const payload: CoachExplainResponse = {
         configured: true,
         source: "gemini",
+        model: modelUsed,
         cached: false,
         language: lang,
         explanation: text,
@@ -977,7 +984,7 @@ export function createApp() {
         ? (body.courseFilters as CoachCourseFilter)
         : undefined;
 
-    const model = getGeminiModel();
+    const model = extractGeminiModelFromRequest(req);
     try {
       const ai = new GoogleGenAI({
         apiKey,
@@ -995,18 +1002,20 @@ export function createApp() {
       });
 
       const contents = buildCoachGenerateContents(history, message);
-      const { text: reply, citations } = await generateCoachContentWithFallback({
-        ai,
-        model,
-        contents,
-        systemInstruction,
-        apiKey,
-        routeLabel: "/api/coach/chat",
-      });
+      const { text: reply, citations, modelUsed } =
+        await generateCoachContentWithFallback({
+          ai,
+          model,
+          contents,
+          systemInstruction,
+          apiKey,
+          routeLabel: "/api/coach/chat",
+        });
 
       return res.json({
         configured: true,
         source: "gemini",
+        model: modelUsed,
         language: lang,
         reply,
         citations,

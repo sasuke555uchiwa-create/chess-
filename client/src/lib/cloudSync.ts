@@ -31,7 +31,9 @@ import {
   clampBoardSizePx,
   DEFAULT_PREFERENCES,
   isValidAppLanguage,
+  loadPreferences,
   PIECE_STYLES,
+  sanitizeGeminiModel,
   sanitizeLinkedUsername,
   SOUND_PACKS,
   type BoardThemeKey,
@@ -342,6 +344,9 @@ export function parseCloudPreferences(
   if (raw.boardSizePx === null || typeof raw.boardSizePx === "number") {
     out.boardSizePx = clampBoardSizePx(raw.boardSizePx);
   }
+  if (typeof raw.geminiModel === "string") {
+    out.geminiModel = sanitizeGeminiModel(raw.geminiModel);
+  }
   if (raw.linkedLichessUsername === null || typeof raw.linkedLichessUsername === "string") {
     out.linkedLichessUsername = sanitizeLinkedUsername(raw.linkedLichessUsername);
   }
@@ -378,6 +383,7 @@ export function buildCloudPreferencesPayload(prefs: UserPreferences) {
         : DEFAULT_PREFERENCES.analysisMode,
     analysisDepth: clampAnalysisDepth(prefs.analysisDepth),
     boardSizePx: clampBoardSizePx(prefs.boardSizePx),
+    geminiModel: sanitizeGeminiModel(prefs.geminiModel),
     linkedLichessUsername: sanitizeLinkedUsername(prefs.linkedLichessUsername),
     linkedChessComUsername: sanitizeLinkedUsername(prefs.linkedChessComUsername),
     updatedAt: new Date().toISOString().slice(0, 64),
@@ -892,38 +898,70 @@ export async function saveCloudCoachProfile(
   }
 }
 
+export function dedupeConsecutiveUserMessages<
+  T extends Pick<CoachChatMessage, "role" | "text">,
+>(messages: T[]): T[] {
+  const result: T[] = [];
+  for (const msg of messages) {
+    if (!msg || typeof msg.text !== "string") continue;
+    const trimmed = msg.text.trim();
+    if (!trimmed) continue;
+    const prev = result[result.length - 1];
+    if (
+      msg.role === "user" &&
+      prev &&
+      prev.role === "user" &&
+      prev.text.trim() === trimmed
+    ) {
+      continue;
+    }
+    result.push(msg);
+  }
+  return result;
+}
+
 export function sanitizeCoachChatForCloud(
   session: CoachChatSession
 ): CoachChatSession {
-  const safeMessages: CoachChatMessage[] = (session.messages || [])
-    .slice(-80)
-    .filter(
-      (m) =>
-        m &&
-        (m.role === "user" || m.role === "assistant") &&
-        typeof m.text === "string" &&
-        m.text.trim().length > 0
-    )
-    .map((m) =>
-      stripUndefined({
-        id: String(m.id || "").slice(0, 64),
-        role: m.role,
-        text: m.text.slice(0, 8000),
-        createdAt: String(m.createdAt || new Date().toISOString()).slice(0, 64),
-        citations:
-          Array.isArray(m.citations) && m.citations.length > 0
-            ? m.citations
-                .filter((c) => c && typeof c.url === "string" && /^https?:\/\//i.test(c.url))
-                .slice(0, 8)
-                .map((c) =>
-                  stripUndefined({
-                    title: typeof c.title === "string" ? c.title.slice(0, 140) : undefined,
-                    url: c.url.slice(0, 320),
-                  })
-                )
-            : undefined,
-      })
-    );
+  const safeMessages: CoachChatMessage[] = dedupeConsecutiveUserMessages(
+    (session.messages || [])
+      .slice(-80)
+      .filter(
+        (m) =>
+          m &&
+          (m.role === "user" || m.role === "assistant") &&
+          typeof m.text === "string" &&
+          m.text.trim().length > 0
+      )
+      .map((m) =>
+        stripUndefined({
+          id: String(m.id || "").slice(0, 64),
+          role: m.role,
+          text: m.text.slice(0, 8000),
+          createdAt: String(m.createdAt || new Date().toISOString()).slice(0, 64),
+          citations:
+            Array.isArray(m.citations) && m.citations.length > 0
+              ? m.citations
+                  .filter(
+                    (c) =>
+                      c &&
+                      typeof c.url === "string" &&
+                      /^https?:\/\//i.test(c.url)
+                  )
+                  .slice(0, 8)
+                  .map((c) =>
+                    stripUndefined({
+                      title:
+                        typeof c.title === "string"
+                          ? c.title.slice(0, 140)
+                          : undefined,
+                      url: c.url.slice(0, 320),
+                    })
+                  )
+              : undefined,
+        })
+      )
+  );
 
   return {
     id: "default",
@@ -1005,7 +1043,8 @@ export function saveLocalGeminiApiKey(rawKey: string | null): string | null {
 
 export function buildCoachRequestHeaders(
   extra?: Record<string, string>,
-  overrideKey?: string | null
+  overrideKey?: string | null,
+  overrideModel?: string | null
 ): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -1017,6 +1056,13 @@ export function buildCoachRequestHeaders(
       : loadLocalGeminiApiKey();
   if (key) {
     headers["x-gemini-api-key"] = key;
+  }
+  const model =
+    overrideModel !== undefined && overrideModel !== null
+      ? sanitizeGeminiModel(overrideModel)
+      : loadPreferences().geminiModel;
+  if (model) {
+    headers["x-gemini-model"] = model;
   }
   return headers;
 }

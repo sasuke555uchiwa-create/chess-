@@ -20,6 +20,7 @@ import {
   sanitizeExternalUsername,
 } from "./externalChessApi";
 import { parsePgnGame, type ParsedMoveStep } from "./pgnUtils";
+import { dedupeConsecutiveUserMessages } from "./cloudSync";
 
 const COACH_PROFILE_STORAGE_KEY = "mirqab_coach_profile_v1";
 const COACH_CHAT_STORAGE_KEY = "mirqab_coach_chat_v1";
@@ -982,7 +983,7 @@ export function loadLocalCoachChat(): CoachChatSession {
     }
     return {
       id: "default",
-      messages: parsed.messages.slice(-80),
+      messages: dedupeConsecutiveUserMessages(parsed.messages).slice(-80),
       updatedAt: parsed.updatedAt || new Date().toISOString(),
     };
   } catch {
@@ -997,7 +998,7 @@ export function saveLocalCoachChat(session: CoachChatSession): void {
       COACH_CHAT_STORAGE_KEY,
       JSON.stringify({
         ...session,
-        messages: session.messages.slice(-80),
+        messages: dedupeConsecutiveUserMessages(session.messages).slice(-80),
       })
     );
   } catch {

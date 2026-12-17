@@ -27,7 +27,10 @@ import type {
   CoachSampleGame,
 } from "@shared/chess";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { buildCoachRequestHeaders } from "@/lib/cloudSync";
+import {
+  buildCoachRequestHeaders,
+  dedupeConsecutiveUserMessages,
+} from "@/lib/cloudSync";
 import type { TranslationKey } from "@/lib/i18n";
 
 interface AiCoachChatProps {
@@ -200,7 +203,9 @@ export function AiCoachChat({
   onOpenSettings,
 }: AiCoachChatProps) {
   const { language, t } = useLanguage();
-  const [summaryExpanded, setSummaryExpanded] = useState(true);
+  const [summaryExpanded, setSummaryExpanded] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 768 : true
+  );
   const [worstGamesExpanded, setWorstGamesExpanded] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [courseFilters, setCourseFilters] = useState<CoachCourseFilter>({
@@ -218,9 +223,24 @@ export function AiCoachChat({
   const requestEpochRef = useRef(0);
   const isSendingRef = useRef(false);
 
+  const dedupedMessages = React.useMemo(
+    () => dedupeConsecutiveUserMessages(chatSession.messages),
+    [chatSession.messages]
+  );
+
+  useEffect(() => {
+    if (dedupedMessages.length !== chatSession.messages.length) {
+      onUpdateChat({
+        id: "default",
+        messages: dedupedMessages,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  }, [dedupedMessages, chatSession.messages.length, onUpdateChat]);
+
   useEffect(() => {
     scrollAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [chatSession.messages.length, isSending, chatError]);
+  }, [dedupedMessages.length, isSending, chatError]);
 
   useEffect(() => {
     return () => {
@@ -242,7 +262,7 @@ export function AiCoachChat({
     setChatErrorCode(null);
     setLastFailedPrompt(null);
 
-    const priorMessages = chatSession.messages;
+    const priorMessages = dedupedMessages;
     const now = new Date().toISOString();
     const lastExistingMsg = priorMessages[priorMessages.length - 1];
     const isDuplicatePendingUserMsg = Boolean(
@@ -380,7 +400,7 @@ export function AiCoachChat({
 
   const handleRetryLastMessage = () => {
     if (isSending || isSendingRef.current) return;
-    const existingLastUserText = [...chatSession.messages]
+    const existingLastUserText = [...dedupedMessages]
       .reverse()
       .find((m) => m.role === "user")?.text;
     const retryPrompt = (existingLastUserText || lastFailedPrompt || "").trim();
@@ -448,10 +468,10 @@ export function AiCoachChat({
   return (
     <section
       data-testid="ai-coach-chat"
-      className="w-full max-w-[1040px] mx-auto min-h-0 flex-1 flex flex-col gap-4"
+      className="w-full max-w-[1040px] mx-auto flex-1 h-full flex flex-col min-h-0 overflow-hidden gap-2.5 sm:gap-4"
     >
       {/* Coach Header Strip */}
-      <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="shrink-0 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-3.5 py-2.5 sm:px-5 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-3 min-w-0">
           <span className="w-9 h-9 rounded-lg bg-[#81B64C]/20 border border-[#81B64C]/40 flex items-center justify-center text-[#A7E16C] shrink-0">
             <Bot className="w-5 h-5" />
@@ -497,7 +517,7 @@ export function AiCoachChat({
             <span>{t("coach2.chat.reanalyzeBtn")}</span>
           </button>
 
-          {chatSession.messages.length > 0 && (
+          {dedupedMessages.length > 0 && (
             <button
               type="button"
               onClick={handleClearChat}
@@ -517,7 +537,7 @@ export function AiCoachChat({
       {/* Collapsible Pinned Weakness Summary Card */}
       <div
         data-testid="coach-summary-card"
-        className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] overflow-hidden"
+        className="shrink-0 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] overflow-hidden"
       >
         <button
           type="button"
@@ -553,7 +573,7 @@ export function AiCoachChat({
         </button>
 
         {summaryExpanded && (
-          <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-2 border-t border-[var(--border-subtle)] space-y-4">
+          <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-2 border-t border-[var(--border-subtle)] space-y-4 max-h-[28dvh] sm:max-h-[34dvh] overflow-y-auto">
             {/* Compact key metrics strip */}
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs tabular-nums text-[var(--text-secondary)]">
               <span>
@@ -887,9 +907,9 @@ export function AiCoachChat({
         {/* Message List */}
         <div
           data-testid="coach-chat-messages"
-          className="p-4 sm:p-5 space-y-4 flex-1 min-h-[220px] max-h-[520px] overflow-y-auto"
+          className="p-3.5 sm:p-5 space-y-4 flex-1 min-h-0 overflow-y-auto"
         >
-          {chatSession.messages.length === 0 ? (
+          {dedupedMessages.length === 0 ? (
             <div className="py-6 text-center max-w-lg mx-auto space-y-2">
               <div className="w-10 h-10 rounded-xl bg-[#81B64C]/15 border border-[#81B64C]/30 flex items-center justify-center text-[#A7E16C] mx-auto">
                 <Sparkles className="w-5 h-5" />
@@ -902,7 +922,7 @@ export function AiCoachChat({
               </p>
             </div>
           ) : (
-            chatSession.messages.map((msg) => {
+            dedupedMessages.map((msg) => {
               const isUser = msg.role === "user";
               return (
                 <div
@@ -1020,8 +1040,8 @@ export function AiCoachChat({
         </div>
 
         {/* 4 Quick-Action Chips + Composer */}
-        <div className="p-3.5 sm:p-4 border-t border-[var(--border-subtle)] bg-[var(--surface-2)]/25 space-y-3 shrink-0">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="p-3 sm:p-4 border-t border-[var(--border-subtle)] bg-[var(--surface-2)]/25 space-y-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {(["weaknesses", "openings", "course", "plan"] as const).map(
               (chip) => (
                 <button
@@ -1030,7 +1050,7 @@ export function AiCoachChat({
                   disabled={isSending}
                   onClick={() => handleChipClick(chip)}
                   data-testid={`coach-chip-${chip}`}
-                  className="px-3 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] disabled:opacity-50 transition-colors"
+                  className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[11px] sm:text-xs font-medium text-[var(--text-primary)] disabled:opacity-50 transition-colors"
                 >
                   {t(`coach2.chip.${chip}` as TranslationKey)}
                 </button>
@@ -1052,7 +1072,7 @@ export function AiCoachChat({
               disabled={isSending}
               placeholder={t("coach2.chat.inputPlaceholder")}
               data-testid="coach-chat-input"
-              className="flex-1 resize-none rounded-xl bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder:text-[var(--text-muted)] disabled:opacity-60"
+              className="flex-1 resize-none rounded-xl bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none px-3.5 py-2 text-xs sm:text-sm text-white placeholder:text-[var(--text-muted)] disabled:opacity-60"
             />
 
             <button

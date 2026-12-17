@@ -314,6 +314,11 @@ const EN = {
   "settings.aiKeyTestSuccess": "Key verified successfully ({model}).",
   "settings.aiKeySavedToast": "Gemini API key saved securely.",
   "settings.aiKeyClearedToast": "Personal Gemini API key removed.",
+  "settings.aiModelLabel": "Gemini Model (Optional)",
+  "settings.aiModelHint": "Default: gemini-3.5-flash-lite. Automatically falls back if a model is unavailable.",
+  "settings.aiModelLite": "gemini-3.5-flash-lite (Fast · Default)",
+  "settings.aiModelFlash": "gemini-3.5-flash (Balanced)",
+  "settings.aiModelHydrogen": "gemini-4-hydrogen (Next-gen Flash)",
 
   // Themes, Pieces & Sound Packs
   "theme.wood": "Warm Wood",
@@ -961,6 +966,11 @@ const FR: Record<TranslationKey, string> = {
   "settings.aiKeyTestSuccess": "Clé vérifiée avec succès ({model}).",
   "settings.aiKeySavedToast": "Clé API Gemini enregistrée en toute sécurité.",
   "settings.aiKeyClearedToast": "Clé API Gemini personnelle supprimée.",
+  "settings.aiModelLabel": "Modèle Gemini (optionnel)",
+  "settings.aiModelHint": "Par défaut : gemini-3.5-flash-lite. Bascule automatiquement si un modèle est indisponible.",
+  "settings.aiModelLite": "gemini-3.5-flash-lite (Rapide · Défaut)",
+  "settings.aiModelFlash": "gemini-3.5-flash (Équilibré)",
+  "settings.aiModelHydrogen": "gemini-4-hydrogen (Nouvelle génération)",
 
   // Themes, Pieces & Sound Packs
   "theme.wood": "Bois chaleureux",
@@ -1606,6 +1616,11 @@ const AR: Record<TranslationKey, string> = {
   "settings.aiKeyTestSuccess": "تم التحقق من صلاحية المفتاح بنجاح ({model}).",
   "settings.aiKeySavedToast": "تم حفظ مفتاح Gemini API بأمان.",
   "settings.aiKeyClearedToast": "تمت إزالة مفتاح Gemini API الشخصي.",
+  "settings.aiModelLabel": "نموذج Gemini (اختياري)",
+  "settings.aiModelHint": "الافتراضي: gemini-3.5-flash-lite. يتم التحويل تلقائيًا لنموذج بديل إذا تعذّر توفر النموذج.",
+  "settings.aiModelLite": "gemini-3.5-flash-lite (سريع · افتراضي)",
+  "settings.aiModelFlash": "gemini-3.5-flash (متوازن)",
+  "settings.aiModelHydrogen": "gemini-4-hydrogen (الجيل الأحدث)",
 
   // Themes, Pieces & Sound Packs
   "theme.wood": "خشب دافئ",

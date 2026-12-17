@@ -228,6 +228,38 @@ export function extractGroundingCitationsFromResponse(
   return citations;
 }
 
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+export const GEMINI_FALLBACK_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+] as const;
+
+export function sanitizeGeminiModelName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length < 3 || trimmed.length > 64) return null;
+  if (!/^[a-zA-Z0-9._-]+$/.test(trimmed)) return null;
+  return trimmed;
+}
+
+export function buildGeminiModelCandidates(
+  primaryModel?: string | null
+): string[] {
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  const add = (m?: string | null) => {
+    const clean = sanitizeGeminiModelName(m);
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    candidates.push(clean);
+  };
+  add(primaryModel);
+  for (const fallback of GEMINI_FALLBACK_MODELS) {
+    add(fallback);
+  }
+  return candidates;
+}
+
 export function sanitizeErrorDetail(
   rawMessage: string,
   apiKey?: string | null
@@ -255,6 +287,54 @@ export interface UpstreamErrorMeta {
   detail: string;
 }
 
+function tryUnwrapJsonErrorPayload(raw: string): {
+  status: number | null;
+  code: string | null;
+  message: string | null;
+} | null {
+  const trimmed = raw.trim();
+  const jsonStart = trimmed.indexOf("{");
+  if (jsonStart === -1) return null;
+  const candidate = trimmed.slice(jsonStart);
+  try {
+    const parsed = JSON.parse(candidate) as {
+      error?: { code?: unknown; status?: unknown; message?: unknown };
+      code?: unknown;
+      status?: unknown;
+      message?: unknown;
+    };
+    const inner = parsed?.error && typeof parsed.error === "object" ? parsed.error : parsed;
+    if (!inner || typeof inner !== "object") return null;
+
+    const rawCode = inner.code ?? parsed.code ?? null;
+    const rawStatus = inner.status ?? parsed.status ?? null;
+    const numericStatus =
+      typeof rawCode === "number" && Number.isFinite(rawCode)
+        ? rawCode
+        : typeof rawStatus === "number" && Number.isFinite(rawStatus)
+          ? rawStatus
+          : null;
+    const textCode =
+      typeof rawStatus === "string" && rawStatus.trim()
+        ? rawStatus.trim()
+        : typeof rawCode === "string" && rawCode.trim()
+          ? rawCode.trim()
+          : null;
+    const innerMsg =
+      typeof inner.message === "string" && inner.message.trim()
+        ? inner.message.trim()
+        : null;
+
+    return {
+      status: numericStatus,
+      code: textCode,
+      message: innerMsg,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function extractUpstreamErrorMeta(
   error: unknown,
   apiKey?: string | null
@@ -270,24 +350,30 @@ export function extractUpstreamErrorMeta(
         })
       : null;
 
-  const rawStatus =
-    errObj?.status ?? errObj?.statusCode ?? errObj?.error?.status ?? null;
-  const parsedStatus =
-    typeof rawStatus === "number" && Number.isFinite(rawStatus)
-      ? rawStatus
-      : typeof rawStatus === "string" && /^\d{3}$/.test(rawStatus)
-        ? Number(rawStatus)
-        : null;
+  let parsedStatus: number | null = (() => {
+    const rawStatus =
+      errObj?.status ?? errObj?.statusCode ?? errObj?.error?.status ?? null;
+    if (typeof rawStatus === "number" && Number.isFinite(rawStatus)) {
+      return rawStatus;
+    }
+    if (typeof rawStatus === "string" && /^\d{3}$/.test(rawStatus)) {
+      return Number(rawStatus);
+    }
+    return null;
+  })();
 
-  const rawCode = errObj?.code ?? errObj?.error?.code ?? null;
-  const code =
-    typeof rawCode === "string" && rawCode.trim()
-      ? rawCode.trim().slice(0, 64)
-      : typeof rawCode === "number"
-        ? String(rawCode)
-        : null;
+  let code: string | null = (() => {
+    const rawCode = errObj?.code ?? errObj?.error?.code ?? null;
+    if (typeof rawCode === "string" && rawCode.trim()) {
+      return rawCode.trim().slice(0, 64);
+    }
+    if (typeof rawCode === "number") {
+      return String(rawCode);
+    }
+    return null;
+  })();
 
-  const rawMsg =
+  let rawMsg =
     error instanceof Error
       ? error.message
       : typeof errObj?.error?.message === "string"
@@ -296,8 +382,57 @@ export function extractUpstreamErrorMeta(
           ? errObj.message
           : String(error || "");
 
+  // Unwrap embedded JSON error payloads from @google/genai HTTP errors so raw JSON is never shown to users
+  const unwrapped = tryUnwrapJsonErrorPayload(rawMsg);
+  if (unwrapped) {
+    if (unwrapped.status !== null && parsedStatus === null) {
+      parsedStatus = unwrapped.status;
+    }
+    if (unwrapped.code && (!code || /^\d+$/.test(code))) {
+      code = unwrapped.code.slice(0, 64);
+    }
+    if (unwrapped.message) {
+      rawMsg = unwrapped.message;
+    } else {
+      rawMsg = rawMsg.slice(0, Math.max(0, rawMsg.indexOf("{"))).trim();
+    }
+  } else if (/^\s*\{.*"error"\s*:/.test(rawMsg)) {
+    const extracted = rawMsg.match(/"message"\s*:\s*"([^"]+)"/)?.[1];
+    rawMsg = extracted || "Gemini upstream service error.";
+  }
+
   const detail = sanitizeErrorDetail(rawMsg, apiKey);
   return { status: parsedStatus, code, detail };
+}
+
+export function isModelNotFoundError(
+  error: unknown,
+  apiKey?: string | null
+): boolean {
+  const meta = extractUpstreamErrorMeta(error, apiKey);
+  const combined = `${meta.code || ""} ${meta.detail}`;
+
+  if (
+    meta.status === 401 ||
+    /API_KEY_INVALID|API key not valid|UNAUTHENTICATED/i.test(combined)
+  ) {
+    return false;
+  }
+  if (
+    ((error instanceof DOMException || error instanceof Error) &&
+      (error.name === "AbortError" || error.name === "TimeoutError")) ||
+    /ETIMEDOUT|DEADLINE_EXCEEDED|timed?\s*out/i.test(combined)
+  ) {
+    return false;
+  }
+
+  return (
+    meta.status === 404 ||
+    meta.code === "NOT_FOUND" ||
+    /models\/[^\s]+\s+is\s+not\s+found|no\s+longer\s+available|not\s+supported\s+for\s+generateContent|\bNOT_FOUND\b/i.test(
+      combined
+    )
+  );
 }
 
 export function classifyGeminiError(
@@ -369,13 +504,20 @@ export function shouldRetryWithoutGoogleSearch(
     return false;
   }
 
+  // Let model-not-found (404) advance immediately to fallback model candidate
+  if (
+    isModelNotFoundError(error, apiKey) &&
+    !/google_?search|grounding/i.test(combined)
+  ) {
+    return false;
+  }
+
   // Retry without googleSearch if the tool/grounding itself failed due to support, quota, or permissions
   return (
     meta.status === 400 ||
     meta.status === 403 ||
-    meta.status === 404 ||
     meta.status === 429 ||
-    /google_?search|grounding|search|tool|unsupported|INVALID_ARGUMENT|FAILED_PRECONDITION|PERMISSION_DENIED|RESOURCE_EXHAUSTED|NOT_FOUND/i.test(
+    /google_?search|grounding|search|tool|unsupported|INVALID_ARGUMENT|FAILED_PRECONDITION|PERMISSION_DENIED|RESOURCE_EXHAUSTED/i.test(
       combined
     )
   );
@@ -422,14 +564,30 @@ export function buildLocalizedCoachErrorMessage(
     case "UPSTREAM_ERROR":
     default: {
       const cleanDetail = detail?.trim();
-      const suffix = cleanDetail ? ` (${cleanDetail})` : "";
+      const isModelUnavailable = Boolean(
+        cleanDetail &&
+          /not found|no longer available|not supported for generateContent/i.test(
+            cleanDetail
+          )
+      );
+      if (isModelUnavailable) {
+        if (lang === "ar") {
+          return "نموذج Gemini المحدد غير متاح حاليًا. جرّب اختيار نموذج آخر من الإعدادات ثم أعد المحاولة.";
+        }
+        if (lang === "fr") {
+          return "Le modèle Gemini sélectionné est indisponible. Essayez un autre modèle dans les Paramètres.";
+        }
+        return "The selected Gemini model is currently unavailable. Try switching models in Settings and retry.";
+      }
+      const readableDetail =
+        cleanDetail && !cleanDetail.startsWith("{") ? ` (${cleanDetail})` : "";
       if (lang === "ar") {
-        return `تعذّر الاتصال بخدمة Gemini حاليًا${suffix}.`;
+        return `تعذّر الاتصال بخدمة Gemini حاليًا${readableDetail}.`;
       }
       if (lang === "fr") {
-        return `Impossible de joindre le service Gemini actuellement${suffix}.`;
+        return `Impossible de joindre le service Gemini actuellement${readableDetail}.`;
       }
-      return `Could not reach Gemini service right now${suffix}.`;
+      return `Could not reach Gemini service right now${readableDetail}.`;
     }
   }
 }
@@ -469,6 +627,7 @@ export async function generateCoachContentWithFallback(params: {
   text: string;
   citations: CoachChatCitation[];
   usedGoogleSearch: boolean;
+  modelUsed: string;
 }> {
   const {
     ai,
@@ -480,12 +639,12 @@ export async function generateCoachContentWithFallback(params: {
     routeLabel = "/api/coach",
   } = params;
 
-  const callOnce = async (withSearch: boolean) => {
+  const callOnce = async (candidateModel: string, withSearch: boolean) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const genRes = await ai.models.generateContent({
-        model,
+        model: candidateModel,
         contents,
         config: {
           systemInstruction,
@@ -500,27 +659,125 @@ export async function generateCoachContentWithFallback(params: {
       const citations = withSearch
         ? extractGroundingCitationsFromResponse(genRes)
         : [];
-      return { text, citations, usedGoogleSearch: withSearch };
+      return {
+        text,
+        citations,
+        usedGoogleSearch: withSearch,
+        modelUsed: candidateModel,
+      };
     } finally {
       clearTimeout(timer);
     }
   };
 
-  try {
-    return await callOnce(true);
-  } catch (searchErr) {
-    if (!shouldRetryWithoutGoogleSearch(searchErr, apiKey)) {
-      throw searchErr;
+  const candidates = buildGeminiModelCandidates(model);
+  let lastError: unknown = null;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const candidateModel = candidates[i];
+    const hasNextCandidate = i + 1 < candidates.length;
+
+    try {
+      return await callOnce(candidateModel, true);
+    } catch (searchErr) {
+      lastError = searchErr;
+      if (hasNextCandidate && isModelNotFoundError(searchErr, apiKey)) {
+        const meta = extractUpstreamErrorMeta(searchErr, apiKey);
+        console.warn("[Coach AI Warning]", {
+          route: routeLabel,
+          model: candidateModel,
+          action: "fallback_model_on_404",
+          nextModel: candidates[i + 1],
+          status: meta.status,
+          code: meta.code,
+          message: meta.detail,
+        });
+        continue;
+      }
+
+      if (!shouldRetryWithoutGoogleSearch(searchErr, apiKey)) {
+        throw searchErr;
+      }
+
+      const meta = extractUpstreamErrorMeta(searchErr, apiKey);
+      console.warn("[Coach AI Warning]", {
+        route: routeLabel,
+        model: candidateModel,
+        action: "retry_without_google_search",
+        status: meta.status,
+        code: meta.code,
+        message: meta.detail,
+      });
+
+      try {
+        return await callOnce(candidateModel, false);
+      } catch (plainErr) {
+        lastError = plainErr;
+        if (hasNextCandidate && isModelNotFoundError(plainErr, apiKey)) {
+          const plainMeta = extractUpstreamErrorMeta(plainErr, apiKey);
+          console.warn("[Coach AI Warning]", {
+            route: routeLabel,
+            model: candidateModel,
+            action: "fallback_model_on_404",
+            nextModel: candidates[i + 1],
+            status: plainMeta.status,
+            code: plainMeta.code,
+            message: plainMeta.detail,
+          });
+          continue;
+        }
+        throw plainErr;
+      }
     }
-    const meta = extractUpstreamErrorMeta(searchErr, apiKey);
-    console.warn("[Coach AI Warning]", {
-      route: routeLabel,
-      model,
-      action: "retry_without_google_search",
-      status: meta.status,
-      code: meta.code,
-      message: meta.detail,
-    });
-    return await callOnce(false);
   }
+
+  throw lastError ?? new Error("All Gemini model candidates failed.");
+}
+
+export async function testGeminiKeyWithFallback(params: {
+  ai: GenerateContentClientLike;
+  model: string;
+  timeoutMs?: number;
+  apiKey?: string | null;
+}): Promise<{ modelUsed: string }> {
+  const { ai, model, timeoutMs = 15000, apiKey } = params;
+  const candidates = buildGeminiModelCandidates(model);
+  let lastError: unknown = null;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const candidateModel = candidates[i];
+    const hasNextCandidate = i + 1 < candidates.length;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      await ai.models.generateContent({
+        model: candidateModel,
+        contents: "Reply with OK.",
+        config: {
+          abortSignal: controller.signal,
+        },
+      });
+      return { modelUsed: candidateModel };
+    } catch (err) {
+      lastError = err;
+      if (hasNextCandidate && isModelNotFoundError(err, apiKey)) {
+        const meta = extractUpstreamErrorMeta(err, apiKey);
+        console.warn("[Coach AI Warning]", {
+          route: "/api/coach/test-key",
+          model: candidateModel,
+          action: "fallback_model_on_404",
+          nextModel: candidates[i + 1],
+          status: meta.status,
+          code: meta.code,
+          message: meta.detail,
+        });
+        continue;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw lastError ?? new Error("All Gemini model candidates failed.");
 }

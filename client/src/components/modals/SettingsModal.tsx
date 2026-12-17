@@ -27,10 +27,13 @@ import {
 import {
   BOARD_THEMES,
   clampBoardSizePx,
+  DEFAULT_GEMINI_MODEL,
+  GEMINI_MODEL_OPTIONS,
   MAX_BOARD_SIZE_PX,
   MIN_BOARD_SIZE_PX,
   PIECE_STYLES,
   playChessSound,
+  sanitizeGeminiModel,
   SOUND_PACKS,
   type BoardThemeKey,
   type PieceStyleKey,
@@ -120,7 +123,11 @@ export function SettingsModal({
     try {
       const res = await fetch("/api/coach/test-key", {
         method: "POST",
-        headers: buildCoachRequestHeaders(undefined, overrideKey),
+        headers: buildCoachRequestHeaders(
+          undefined,
+          overrideKey,
+          prefs.geminiModel
+        ),
         body: JSON.stringify({ language }),
       });
       const data = (await res.json()) as {
@@ -132,7 +139,7 @@ export function SettingsModal({
         setKeyStatus({
           kind: "success",
           text: t("settings.aiKeyTestSuccess", {
-            model: data.model || "gemini-2.5-flash",
+            model: data.model || prefs.geminiModel || DEFAULT_GEMINI_MODEL,
           }),
         });
       } else {
@@ -337,6 +344,39 @@ export function SettingsModal({
             <span>{keyStatus.text}</span>
           </div>
         )}
+
+        {/* Compact Optional Gemini Model Selector */}
+        <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="settings-gemini-model"
+              className="text-[11px] font-semibold text-[var(--text-secondary)]"
+            >
+              {t("settings.aiModelLabel")}
+            </label>
+          </div>
+          <select
+            id="settings-gemini-model"
+            dir="ltr"
+            value={prefs.geminiModel || DEFAULT_GEMINI_MODEL}
+            onChange={(e) =>
+              onUpdatePrefs({
+                geminiModel: sanitizeGeminiModel(e.target.value),
+              })
+            }
+            data-testid="settings-ai-model-select"
+            className="w-full rounded-lg bg-[var(--background)] border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none px-2.5 py-1.5 text-xs font-mono text-white"
+          >
+            {GEMINI_MODEL_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {t(opt.labelKey)}
+              </option>
+            ))}
+          </select>
+          <p className="text-[10px] text-[var(--text-muted)] leading-relaxed">
+            {t("settings.aiModelHint")}
+          </p>
+        </div>
       </div>
 
       {/* Board Themes with 2x2 Mini Swatch */}

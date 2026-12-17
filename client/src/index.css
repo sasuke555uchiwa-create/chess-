@@ -67,6 +67,22 @@
   --border: rgba(255, 255, 255, 0.08);
   --input: rgba(255, 255, 255, 0.12);
   --ring: var(--accent-primary);
+  --top-bar-height: 3rem;
+  --bottom-nav-height: 3.5rem;
+}
+
+@media (min-width: 640px) {
+  :root,
+  .dark {
+    --top-bar-height: 3.5rem;
+  }
+}
+
+@media (min-width: 768px) {
+  :root,
+  .dark {
+    --bottom-nav-height: 0px;
+  }
 }
 
 @layer base {

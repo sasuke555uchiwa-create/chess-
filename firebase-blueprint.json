@@ -59,6 +59,11 @@
         "boardSizePx": {
           "type": "number"
         },
+        "geminiModel": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9._-]+$",
+          "maxLength": 64
+        },
         "linkedLichessUsername": {
           "type": "string",
           "maxLength": 32

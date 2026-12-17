@@ -375,6 +375,7 @@ export type CoachErrorCode =
 export interface CoachExplainResponse {
   configured: boolean;
   source: "gemini" | "tactical-engine";
+  model?: string;
   cached?: boolean;
   language?: AppLanguage;
   explanation?: string;
@@ -449,6 +450,7 @@ export interface SyncedPreferencesPayload {
   analysisMode: AnalysisMode;
   analysisDepth: number;
   boardSizePx: number | null;
+  geminiModel?: string;
   linkedLichessUsername?: string | null;
   linkedChessComUsername?: string | null;
 }

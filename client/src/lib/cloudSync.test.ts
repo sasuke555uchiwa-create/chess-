@@ -3,6 +3,8 @@ import type { AnalyzedMove, GameReviewResult } from "@shared/chess";
 import { extractTacticalMotifs } from "@shared/tacticalMotifs";
 import {
   buildCloudPreferencesPayload,
+  buildCoachRequestHeaders,
+  dedupeConsecutiveUserMessages,
   filterAndSearchHistoryGames,
   hydrateCloudGameToReview,
   maskApiKeyPreview,
@@ -513,10 +515,11 @@ describe("cloudSync serialization and puzzleExtractor", () => {
     expect(filterAndSearchHistoryGames(mergedGames, "favorites", "carlsen")).toHaveLength(0);
   });
 
-  it("defaults to English with coordinates enabled and sanitizes/syncs all 11 UserPreferences", () => {
+  it("defaults to English with coordinates enabled and sanitizes/syncs all UserPreferences including geminiModel", () => {
     expect(DEFAULT_PREFERENCES.language).toBe("en");
     expect(DEFAULT_PREFERENCES.showCoordinates).toBe(true);
     expect(DEFAULT_PREFERENCES.boardSizePx).toBeNull();
+    expect(DEFAULT_PREFERENCES.geminiModel).toBe("gemini-3.5-flash-lite");
 
     const sanitized = sanitizeUserPreferences({
       language: "fr",
@@ -530,20 +533,24 @@ describe("cloudSync serialization and puzzleExtractor", () => {
       analysisMode: "deep",
       analysisDepth: 99,
       boardSizePx: 1200,
+      geminiModel: "gemini-3.5-flash",
     });
 
     expect(sanitized.language).toBe("fr");
     expect(sanitized.analysisDepth).toBe(30);
     expect(sanitized.boardSizePx).toBe(MAX_BOARD_SIZE_PX);
+    expect(sanitized.geminiModel).toBe("gemini-3.5-flash");
 
     const invalidFallback = sanitizeUserPreferences({
       language: "es" as unknown as UserPreferences["language"],
       boardTheme: "unknown" as unknown as UserPreferences["boardTheme"],
       boardSizePx: 120,
+      geminiModel: "bad model!!",
     });
     expect(invalidFallback.language).toBe("en");
     expect(invalidFallback.boardTheme).toBe(DEFAULT_PREFERENCES.boardTheme);
     expect(invalidFallback.boardSizePx).toBe(MIN_BOARD_SIZE_PX);
+    expect(invalidFallback.geminiModel).toBe("gemini-3.5-flash-lite");
 
     const customPrefs: UserPreferences = {
       language: "ar",
@@ -559,12 +566,33 @@ describe("cloudSync serialization and puzzleExtractor", () => {
       boardSizePx: 620,
       linkedLichessUsername: "DrNykterstein",
       linkedChessComUsername: null,
+      geminiModel: "gemini-3.5-flash",
     };
 
     const payload = buildCloudPreferencesPayload(customPrefs);
     expect(typeof payload.updatedAt).toBe("string");
+    expect(payload.geminiModel).toBe("gemini-3.5-flash");
     const parsed = parseCloudPreferences(payload as unknown as Record<string, unknown>);
     expect(parsed).toEqual(customPrefs);
+
+    const headers = buildCoachRequestHeaders(
+      undefined,
+      null,
+      "gemini-4-hydrogen"
+    );
+    expect(headers["x-gemini-model"]).toBe("gemini-4-hydrogen");
+  });
+
+  it("deduplicates consecutive identical user messages while keeping distinct turns", () => {
+    const cleaned = dedupeConsecutiveUserMessages([
+      { id: "1", role: "user", text: "What are my weaknesses?", createdAt: "t1" },
+      { id: "2", role: "user", text: "  What are my weaknesses? ", createdAt: "t2" },
+      { id: "3", role: "assistant", text: "You lose material in time trouble.", createdAt: "t3" },
+      { id: "4", role: "user", text: "What are my weaknesses?", createdAt: "t4" },
+      { id: "5", role: "user", text: "Give me a 14 day plan", createdAt: "t5" },
+    ]);
+
+    expect(cleaned.map((m) => m.id)).toEqual(["1", "3", "4", "5"]);
   });
 
   it("maintains translation key parity and non-empty strings across en, fr, and ar", () => {

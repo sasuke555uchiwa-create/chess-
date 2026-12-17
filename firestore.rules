@@ -43,6 +43,7 @@ service cloud.firestore {
           'analysisMode',
           'analysisDepth',
           'boardSizePx',
+          'geminiModel',
           'linkedLichessUsername',
           'linkedChessComUsername',
           'updatedAt'
@@ -124,6 +125,15 @@ service cloud.firestore {
             data.boardSizePx is number
             && data.boardSizePx >= 340
             && data.boardSizePx <= 820
+          )
+        )
+        && (
+          !('geminiModel' in data)
+          || (
+            data.geminiModel is string
+            && data.geminiModel.size() >= 3
+            && data.geminiModel.size() <= 64
+            && data.geminiModel.matches('^[a-zA-Z0-9._-]+$')
           )
         )
         && (

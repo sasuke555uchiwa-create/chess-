@@ -200,6 +200,7 @@ export interface UserPreferences {
   analysisMode: AnalysisMode;
   analysisDepth: number;
   boardSizePx: number | null;
+  geminiModel: string;
   linkedLichessUsername: string | null;
   linkedChessComUsername: string | null;
 }
@@ -211,6 +212,25 @@ const HISTORY_KEY = "mirqab_chess_history_v1";
 
 export const MIN_BOARD_SIZE_PX = 340;
 export const MAX_BOARD_SIZE_PX = 820;
+
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+export const GEMINI_MODEL_OPTIONS = [
+  { id: "gemini-3.5-flash-lite", labelKey: "settings.aiModelLite" },
+  { id: "gemini-3.5-flash", labelKey: "settings.aiModelFlash" },
+  { id: "gemini-4-hydrogen", labelKey: "settings.aiModelHydrogen" },
+] as const;
+
+export function sanitizeGeminiModel(value: unknown): string {
+  if (typeof value !== "string") return DEFAULT_GEMINI_MODEL;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length < 3 || trimmed.length > 64) {
+    return DEFAULT_GEMINI_MODEL;
+  }
+  if (!/^[a-zA-Z0-9._-]+$/.test(trimmed)) {
+    return DEFAULT_GEMINI_MODEL;
+  }
+  return trimmed;
+}
 
 export function clampBoardSizePx(value: unknown): number | null {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
@@ -248,6 +268,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   analysisMode: "standard",
   analysisDepth: 11,
   boardSizePx: null,
+  geminiModel: DEFAULT_GEMINI_MODEL,
   linkedLichessUsername: null,
   linkedChessComUsername: null,
 };
@@ -301,6 +322,10 @@ export function sanitizeUserPreferences(
       parsed.boardSizePx === null || typeof parsed.boardSizePx === "number"
         ? clampBoardSizePx(parsed.boardSizePx)
         : fallback.boardSizePx,
+    geminiModel:
+      typeof parsed.geminiModel === "string"
+        ? sanitizeGeminiModel(parsed.geminiModel)
+        : fallback.geminiModel,
     linkedLichessUsername:
       parsed.linkedLichessUsername === null
         ? null

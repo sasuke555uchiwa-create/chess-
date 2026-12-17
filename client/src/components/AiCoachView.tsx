@@ -202,7 +202,11 @@ export function AiCoachView({
   return (
     <div
       data-testid="ai-coach-view"
-      className="w-full min-h-0 flex-1 flex flex-col pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-3"
+      className={
+        showSetup
+          ? "w-full min-h-0 flex-1 flex flex-col overflow-y-auto pb-4"
+          : "w-full min-h-0 flex-1 flex flex-col overflow-hidden"
+      }
     >
       {showSetup ? (
         <BulkProfilerSetup
