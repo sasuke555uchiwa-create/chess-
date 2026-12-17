@@ -45,6 +45,8 @@ service cloud.firestore {
           'analysisMode',
           'analysisDepth',
           'boardSizePx',
+          'linkedLichessUsername',
+          'linkedChessComUsername',
           'updatedAt'
         ])
         && (
@@ -124,6 +126,24 @@ service cloud.firestore {
             data.boardSizePx is number
             && data.boardSizePx >= 340
             && data.boardSizePx <= 820
+          )
+        )
+        && (
+          !('linkedLichessUsername' in data)
+          || data.linkedLichessUsername == null
+          || (
+            data.linkedLichessUsername is string
+            && data.linkedLichessUsername.size() <= 40
+            && data.linkedLichessUsername.matches('^[a-zA-Z0-9_\\-]{0,40}$')
+          )
+        )
+        && (
+          !('linkedChessComUsername' in data)
+          || data.linkedChessComUsername == null
+          || (
+            data.linkedChessComUsername is string
+            && data.linkedChessComUsername.size() <= 40
+            && data.linkedChessComUsername.matches('^[a-zA-Z0-9_\\-]{0,40}$')
           )
         )
         && (
@@ -320,6 +340,167 @@ service cloud.firestore {
         );
     }
 
+    function isValidLearningProgress(data, courseId) {
+      return data.keys().hasAll([
+          'courseId',
+          'streak',
+          'lastPracticedDate',
+          'xp',
+          'completedNodes',
+          'nodeStats',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'courseId',
+          'streak',
+          'lastPracticedDate',
+          'xp',
+          'completedNodes',
+          'nodeStats',
+          'updatedAt'
+        ])
+        && data.courseId is string
+        && data.courseId == courseId
+        && isValidId(data.courseId)
+        && data.streak is number
+        && data.streak >= 0
+        && data.streak <= 10000
+        && data.lastPracticedDate is string
+        && data.lastPracticedDate.size() <= 20
+        && data.xp is number
+        && data.xp >= 0
+        && data.xp <= 1000000
+        && data.completedNodes is list
+        && data.completedNodes.size() <= 200
+        && (
+          data.completedNodes.size() == 0
+          || (
+            data.completedNodes[0] is string
+            && data.completedNodes[0].size() <= 64
+          )
+        )
+        && data.nodeStats is map
+        && data.nodeStats.size() <= 200
+        && data.updatedAt is string
+        && data.updatedAt.size() <= 64;
+    }
+
+    function isValidCoachProfile(data, profileId) {
+      return profileId == 'latest'
+        && data.keys().hasAll([
+          'id',
+          'sourcePlatform',
+          'targetGamesCount',
+          'totalGamesAnalyzed',
+          'overallRecord',
+          'avgGameLengthMoves',
+          'earlyLossesBeforeMove15',
+          'timeTroubleBlunders',
+          'phaseAccuracy',
+          'weakestOpenings',
+          'topMistakePatterns',
+          'worstSampleGames',
+          'analyzedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'sourcePlatform',
+          'lichessUsername',
+          'chessComUsername',
+          'targetGamesCount',
+          'totalGamesAnalyzed',
+          'overallRecord',
+          'avgGameLengthMoves',
+          'earlyLossesBeforeMove15',
+          'timeTroubleBlunders',
+          'phaseAccuracy',
+          'weakestOpenings',
+          'topMistakePatterns',
+          'worstSampleGames',
+          'analyzedAt'
+        ])
+        && data.id is string
+        && data.id == 'latest'
+        && data.sourcePlatform is string
+        && data.sourcePlatform.size() <= 16
+        && data.sourcePlatform in ['lichess', 'chesscom', 'both']
+        && (
+          !('lichessUsername' in data)
+          || data.lichessUsername == null
+          || (
+            data.lichessUsername is string
+            && data.lichessUsername.size() <= 40
+            && data.lichessUsername.matches('^[a-zA-Z0-9_\\-]{0,40}$')
+          )
+        )
+        && (
+          !('chessComUsername' in data)
+          || data.chessComUsername == null
+          || (
+            data.chessComUsername is string
+            && data.chessComUsername.size() <= 40
+            && data.chessComUsername.matches('^[a-zA-Z0-9_\\-]{0,40}$')
+          )
+        )
+        && data.targetGamesCount is number
+        && data.targetGamesCount >= 1
+        && data.targetGamesCount <= 500
+        && data.totalGamesAnalyzed is number
+        && data.totalGamesAnalyzed >= 0
+        && data.totalGamesAnalyzed <= 1000
+        && data.overallRecord is map
+        && data.overallRecord.keys().hasAll(['wins', 'draws', 'losses', 'winRatePct'])
+        && data.overallRecord.keys().hasOnly(['wins', 'draws', 'losses', 'winRatePct'])
+        && data.avgGameLengthMoves is number
+        && data.avgGameLengthMoves >= 0
+        && data.avgGameLengthMoves <= 500
+        && data.earlyLossesBeforeMove15 is number
+        && data.earlyLossesBeforeMove15 >= 0
+        && data.earlyLossesBeforeMove15 <= 1000
+        && data.timeTroubleBlunders is number
+        && data.timeTroubleBlunders >= 0
+        && data.timeTroubleBlunders <= 5000
+        && data.phaseAccuracy is map
+        && data.phaseAccuracy.keys().hasAll(['opening', 'middlegame', 'endgame'])
+        && data.phaseAccuracy.keys().hasOnly(['opening', 'middlegame', 'endgame'])
+        && data.weakestOpenings is list
+        && data.weakestOpenings.size() <= 10
+        && (
+          data.weakestOpenings.size() == 0
+          || data.weakestOpenings[0] is map
+        )
+        && data.topMistakePatterns is list
+        && data.topMistakePatterns.size() <= 10
+        && (
+          data.topMistakePatterns.size() == 0
+          || data.topMistakePatterns[0] is map
+        )
+        && data.worstSampleGames is list
+        && data.worstSampleGames.size() <= 10
+        && (
+          data.worstSampleGames.size() == 0
+          || data.worstSampleGames[0] is map
+        )
+        && data.analyzedAt is string
+        && data.analyzedAt.size() <= 64;
+    }
+
+    function isValidCoachChat(data, chatId) {
+      return chatId == 'default'
+        && data.keys().hasAll(['id', 'messages', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'messages', 'updatedAt'])
+        && data.id is string
+        && data.id == 'default'
+        && data.messages is list
+        && data.messages.size() <= 80
+        && (
+          data.messages.size() == 0
+          || data.messages[0] is map
+        )
+        && data.updatedAt is string
+        && data.updatedAt.size() <= 64;
+    }
+
     match /users/{userId}/preferences/{prefId} {
       allow get: if isValidId(userId) && prefId == 'settings' && isOwner(userId);
       allow list: if isValidId(userId) && isOwner(userId);
@@ -382,6 +563,79 @@ service cloud.firestore {
           'nextReviewAt'
         ]);
       allow delete: if isValidId(userId) && isValidId(puzzleId) && isOwner(userId);
+    }
+
+    match /users/{userId}/learningProgress/{courseId} {
+      allow get: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId)
+        && isValidId(courseId)
+        && isOwner(userId)
+        && isValidLearningProgress(incoming(), courseId);
+      allow update: if isValidId(userId)
+        && isValidId(courseId)
+        && isOwner(userId)
+        && isValidLearningProgress(incoming(), courseId)
+        && incoming().courseId == existing().courseId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'streak',
+          'lastPracticedDate',
+          'xp',
+          'completedNodes',
+          'nodeStats',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
+    }
+
+    match /users/{userId}/coachProfile/{profileId} {
+      allow get: if isValidId(userId) && profileId == 'latest' && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId)
+        && profileId == 'latest'
+        && isOwner(userId)
+        && isValidCoachProfile(incoming(), profileId);
+      allow update: if isValidId(userId)
+        && profileId == 'latest'
+        && isOwner(userId)
+        && isValidCoachProfile(incoming(), profileId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'sourcePlatform',
+          'lichessUsername',
+          'chessComUsername',
+          'targetGamesCount',
+          'totalGamesAnalyzed',
+          'overallRecord',
+          'avgGameLengthMoves',
+          'earlyLossesBeforeMove15',
+          'timeTroubleBlunders',
+          'phaseAccuracy',
+          'weakestOpenings',
+          'topMistakePatterns',
+          'worstSampleGames',
+          'analyzedAt'
+        ]);
+      allow delete: if isValidId(userId) && profileId == 'latest' && isOwner(userId);
+    }
+
+    match /users/{userId}/coachChats/{chatId} {
+      allow get: if isValidId(userId) && chatId == 'default' && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId)
+        && chatId == 'default'
+        && isOwner(userId)
+        && isValidCoachChat(incoming(), chatId);
+      allow update: if isValidId(userId)
+        && chatId == 'default'
+        && isOwner(userId)
+        && isValidCoachChat(incoming(), chatId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'messages',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && chatId == 'default' && isOwner(userId);
     }
 
     match /{document=**} {

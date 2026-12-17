@@ -200,6 +200,8 @@ export interface UserPreferences {
   analysisMode: AnalysisMode;
   analysisDepth: number;
   boardSizePx: number | null;
+  linkedLichessUsername: string | null;
+  linkedChessComUsername: string | null;
 }
 
 export type StudioPreferences = UserPreferences;
@@ -226,6 +228,14 @@ export function isValidAppLanguage(value: unknown): value is AppLanguage {
   return value === "en" || value === "fr" || value === "ar";
 }
 
+export function sanitizeLinkedUsername(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!/^[a-zA-Z0-9_-]{2,40}$/.test(trimmed)) return null;
+  return trimmed;
+}
+
 export const DEFAULT_PREFERENCES: UserPreferences = {
   language: "en",
   boardTheme: "wood",
@@ -238,6 +248,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   analysisMode: "standard",
   analysisDepth: 11,
   boardSizePx: null,
+  linkedLichessUsername: null,
+  linkedChessComUsername: null,
 };
 
 export function sanitizeUserPreferences(
@@ -289,6 +301,18 @@ export function sanitizeUserPreferences(
       parsed.boardSizePx === null || typeof parsed.boardSizePx === "number"
         ? clampBoardSizePx(parsed.boardSizePx)
         : fallback.boardSizePx,
+    linkedLichessUsername:
+      parsed.linkedLichessUsername === null
+        ? null
+        : typeof parsed.linkedLichessUsername === "string"
+          ? sanitizeLinkedUsername(parsed.linkedLichessUsername)
+          : fallback.linkedLichessUsername,
+    linkedChessComUsername:
+      parsed.linkedChessComUsername === null
+        ? null
+        : typeof parsed.linkedChessComUsername === "string"
+          ? sanitizeLinkedUsername(parsed.linkedChessComUsername)
+          : fallback.linkedChessComUsername,
   };
 }
 

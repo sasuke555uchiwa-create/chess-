@@ -14,7 +14,12 @@ import {
 import type {
   AnalysisMode,
   AnalyzedMove,
+  CoachChatMessage,
+  CoachChatSession,
+  CoachPlayerProfile,
   GameReviewResult,
+  LearningCourseProgress,
+  LearningNodeStat,
   PlayerSummary,
   TacticalPuzzle,
 } from "@shared/chess";
@@ -27,6 +32,7 @@ import {
   DEFAULT_PREFERENCES,
   isValidAppLanguage,
   PIECE_STYLES,
+  sanitizeLinkedUsername,
   SOUND_PACKS,
   type BoardThemeKey,
   type PieceStyleKey,
@@ -336,6 +342,12 @@ export function parseCloudPreferences(
   if (raw.boardSizePx === null || typeof raw.boardSizePx === "number") {
     out.boardSizePx = clampBoardSizePx(raw.boardSizePx);
   }
+  if (raw.linkedLichessUsername === null || typeof raw.linkedLichessUsername === "string") {
+    out.linkedLichessUsername = sanitizeLinkedUsername(raw.linkedLichessUsername);
+  }
+  if (raw.linkedChessComUsername === null || typeof raw.linkedChessComUsername === "string") {
+    out.linkedChessComUsername = sanitizeLinkedUsername(raw.linkedChessComUsername);
+  }
   return out;
 }
 
@@ -366,6 +378,8 @@ export function buildCloudPreferencesPayload(prefs: UserPreferences) {
         : DEFAULT_PREFERENCES.analysisMode,
     analysisDepth: clampAnalysisDepth(prefs.analysisDepth),
     boardSizePx: clampBoardSizePx(prefs.boardSizePx),
+    linkedLichessUsername: sanitizeLinkedUsername(prefs.linkedLichessUsername),
+    linkedChessComUsername: sanitizeLinkedUsername(prefs.linkedChessComUsername),
     updatedAt: new Date().toISOString().slice(0, 64),
   };
 }
@@ -597,6 +611,352 @@ export async function deleteCloudPuzzle(
     await deleteDoc(doc(db, "users", uid, "puzzles", puzzleId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export function sanitizeLearningProgressForCloud(
+  progress: LearningCourseProgress
+): LearningCourseProgress {
+  const safeId = /^[a-zA-Z0-9_-]{1,128}$/.test(progress.courseId)
+    ? progress.courseId
+    : "custom_course";
+
+  const nodeEntries = Object.entries(progress.nodeStats || {}).slice(0, 200);
+  const safeNodeStats: Record<string, LearningNodeStat> = {};
+  for (const [nodeId, stat] of nodeEntries) {
+    if (!nodeId || nodeId.length > 64 || !stat) continue;
+    safeNodeStats[nodeId] = {
+      attempts: Math.max(0, Math.min(100000, Math.round(stat.attempts || 0))),
+      successes: Math.max(0, Math.min(100000, Math.round(stat.successes || 0))),
+      mastery: Math.max(0, Math.min(100, Math.round(stat.mastery || 0))),
+      nextReviewAt: (stat.nextReviewAt || new Date().toISOString()).slice(0, 64),
+    };
+  }
+
+  return {
+    courseId: safeId,
+    streak: Math.max(0, Math.min(10000, Math.round(progress.streak || 0))),
+    lastPracticedDate: (progress.lastPracticedDate || "").slice(0, 20),
+    xp: Math.max(0, Math.min(1000000, Math.round(progress.xp || 0))),
+    completedNodes: Array.isArray(progress.completedNodes)
+      ? Array.from(
+          new Set(
+            progress.completedNodes
+              .filter((id): id is string => typeof id === "string" && id.length > 0)
+              .map((id) => id.slice(0, 64))
+          )
+        ).slice(0, 200)
+      : [],
+    nodeStats: safeNodeStats,
+    updatedAt: (progress.updatedAt || new Date().toISOString()).slice(0, 64),
+  };
+}
+
+export function mergeLearningProgressMaps(
+  cloudMap: Record<string, LearningCourseProgress>,
+  localMap: Record<string, LearningCourseProgress>
+): {
+  merged: Record<string, LearningCourseProgress>;
+  unsyncedLocal: LearningCourseProgress[];
+} {
+  const merged: Record<string, LearningCourseProgress> = {};
+  const unsyncedLocal: LearningCourseProgress[] = [];
+
+  const allIds = new Set([
+    ...Object.keys(cloudMap || {}),
+    ...Object.keys(localMap || {}),
+  ]);
+
+  for (const courseId of Array.from(allIds)) {
+    const c = cloudMap[courseId];
+    const l = localMap[courseId];
+    if (c && !l) {
+      merged[courseId] = sanitizeLearningProgressForCloud(c);
+    } else if (l && !c) {
+      const clean = sanitizeLearningProgressForCloud(l);
+      merged[courseId] = clean;
+      unsyncedLocal.push(clean);
+    } else if (c && l) {
+      const completed = Array.from(
+        new Set([...(c.completedNodes || []), ...(l.completedNodes || [])])
+      ).slice(0, 200);
+      const nodeStats: Record<string, LearningNodeStat> = { ...(c.nodeStats || {}) };
+      for (const [k, lv] of Object.entries(l.nodeStats || {})) {
+        const cv = nodeStats[k];
+        if (!cv || lv.attempts > cv.attempts || lv.mastery > cv.mastery) {
+          nodeStats[k] = lv;
+        }
+      }
+      const useLocalMeta = (l.updatedAt || "") > (c.updatedAt || "");
+      const combined = sanitizeLearningProgressForCloud({
+        courseId,
+        streak: Math.max(c.streak || 0, l.streak || 0),
+        lastPracticedDate: useLocalMeta
+          ? l.lastPracticedDate || c.lastPracticedDate
+          : c.lastPracticedDate || l.lastPracticedDate,
+        xp: Math.max(c.xp || 0, l.xp || 0),
+        completedNodes: completed,
+        nodeStats,
+        updatedAt: useLocalMeta ? l.updatedAt : c.updatedAt,
+      });
+      merged[courseId] = combined;
+      if ((l.xp || 0) > (c.xp || 0) || completed.length > (c.completedNodes || []).length) {
+        unsyncedLocal.push(combined);
+      }
+    }
+  }
+
+  return { merged, unsyncedLocal };
+}
+
+export async function fetchCloudLearningProgress(
+  uid: string
+): Promise<Record<string, LearningCourseProgress>> {
+  const path = `users/${uid}/learningProgress`;
+  try {
+    const q = query(collection(db, "users", uid, "learningProgress"), limit(30));
+    const snap = await getDocs(q);
+    const out: Record<string, LearningCourseProgress> = {};
+    for (const d of snap.docs) {
+      const data = d.data() as LearningCourseProgress;
+      if (data && data.courseId) {
+        out[data.courseId] = sanitizeLearningProgressForCloud(data);
+      }
+    }
+    return out;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function saveCloudLearningProgress(
+  uid: string,
+  progress: LearningCourseProgress
+): Promise<void> {
+  const clean = sanitizeLearningProgressForCloud(progress);
+  const path = `users/${uid}/learningProgress/${clean.courseId}`;
+  try {
+    await setDoc(doc(db, "users", uid, "learningProgress", clean.courseId), clean);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export function sanitizeCoachProfileForCloud(
+  profile: CoachPlayerProfile
+): CoachPlayerProfile {
+  const validSource =
+    profile.sourcePlatform === "lichess" ||
+    profile.sourcePlatform === "chesscom" ||
+    profile.sourcePlatform === "both"
+      ? profile.sourcePlatform
+      : "lichess";
+
+  const wins = Math.max(0, Math.round(profile.overallRecord?.wins || 0));
+  const draws = Math.max(0, Math.round(profile.overallRecord?.draws || 0));
+  const losses = Math.max(0, Math.round(profile.overallRecord?.losses || 0));
+  const totalWdl = Math.max(1, wins + draws + losses);
+  const winRatePct = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(
+        typeof profile.overallRecord?.winRatePct === "number"
+          ? profile.overallRecord.winRatePct
+          : (wins / totalWdl) * 100
+      )
+    )
+  );
+
+  return stripUndefined({
+    id: "latest" as const,
+    sourcePlatform: validSource,
+    lichessUsername: sanitizeLinkedUsername(profile.lichessUsername),
+    chessComUsername: sanitizeLinkedUsername(profile.chessComUsername),
+    targetGamesCount: Math.max(
+      1,
+      Math.min(500, Math.round(profile.targetGamesCount || 100))
+    ),
+    totalGamesAnalyzed: Math.max(
+      0,
+      Math.min(1000, Math.round(profile.totalGamesAnalyzed || 0))
+    ),
+    overallRecord: {
+      wins,
+      draws,
+      losses,
+      winRatePct,
+    },
+    avgGameLengthMoves: Math.max(
+      0,
+      Math.min(500, Math.round(profile.avgGameLengthMoves || 0))
+    ),
+    earlyLossesBeforeMove15: Math.max(
+      0,
+      Math.min(1000, Math.round(profile.earlyLossesBeforeMove15 || 0))
+    ),
+    timeTroubleBlunders: Math.max(
+      0,
+      Math.min(5000, Math.round(profile.timeTroubleBlunders || 0))
+    ),
+    phaseAccuracy: {
+      opening: Math.max(
+        0,
+        Math.min(100, Math.round(profile.phaseAccuracy?.opening ?? 50))
+      ),
+      middlegame: Math.max(
+        0,
+        Math.min(100, Math.round(profile.phaseAccuracy?.middlegame ?? 50))
+      ),
+      endgame: Math.max(
+        0,
+        Math.min(100, Math.round(profile.phaseAccuracy?.endgame ?? 50))
+      ),
+    },
+    weakestOpenings: (profile.weakestOpenings || []).slice(0, 5).map((o) => ({
+      eco: String(o.eco || "—").slice(0, 12),
+      openingName: String(o.openingName || "Custom Opening").slice(0, 160),
+      color: o.color === "b" ? ("b" as const) : ("w" as const),
+      gamesCount: Math.max(0, Math.round(o.gamesCount || 0)),
+      wins: Math.max(0, Math.round(o.wins || 0)),
+      draws: Math.max(0, Math.round(o.draws || 0)),
+      losses: Math.max(0, Math.round(o.losses || 0)),
+      winRatePct: Math.max(0, Math.min(100, Math.round(o.winRatePct || 0))),
+      avgEvalAfter12Cp:
+        typeof o.avgEvalAfter12Cp === "number" &&
+        Number.isFinite(o.avgEvalAfter12Cp)
+          ? Math.max(-2000, Math.min(2000, Math.round(o.avgEvalAfter12Cp)))
+          : null,
+      earlyLossesCount: Math.max(0, Math.round(o.earlyLossesCount || 0)),
+    })),
+    topMistakePatterns: (profile.topMistakePatterns || [])
+      .slice(0, 5)
+      .map((p) => ({
+        patternKey: p.patternKey,
+        count: Math.max(0, Math.round(p.count || 0)),
+        avgCpLoss: Math.max(0, Math.round(p.avgCpLoss || 0)),
+        sampleMoves: (p.sampleMoves || [])
+          .filter((s): s is string => typeof s === "string")
+          .slice(0, 5)
+          .map((s) => s.slice(0, 60)),
+      })),
+    worstSampleGames: (profile.worstSampleGames || []).slice(0, 10).map((g) => ({
+      id: String(g.id || "").slice(0, 100),
+      platform: g.platform === "chesscom" ? ("chesscom" as const) : ("lichess" as const),
+      url: String(g.url || "").slice(0, 240),
+      pgn: String(g.pgn || "*").slice(0, 12000),
+      openingName: String(g.openingName || "Custom Opening").slice(0, 160),
+      eco: String(g.eco || "—").slice(0, 12),
+      userColor: g.userColor === "b" ? ("b" as const) : ("w" as const),
+      userOutcome:
+        g.userOutcome === "win" || g.userOutcome === "draw"
+          ? g.userOutcome
+          : ("loss" as const),
+      playedAt: String(g.playedAt || new Date().toISOString()).slice(0, 64),
+      worstBlunderMove: String(g.worstBlunderMove || "—").slice(0, 40),
+      worstCpLoss: Math.max(0, Math.round(g.worstCpLoss || 0)),
+      reasonTag: g.reasonTag,
+    })),
+    analyzedAt: String(profile.analyzedAt || new Date().toISOString()).slice(
+      0,
+      64
+    ),
+  });
+}
+
+export async function fetchCloudCoachProfile(
+  uid: string
+): Promise<CoachPlayerProfile | null> {
+  const path = `users/${uid}/coachProfile/latest`;
+  try {
+    const snap = await getDoc(doc(db, "users", uid, "coachProfile", "latest"));
+    if (!snap.exists()) return null;
+    const raw = snap.data() as CoachPlayerProfile;
+    if (!raw || raw.id !== "latest") return null;
+    return sanitizeCoachProfileForCloud(raw);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveCloudCoachProfile(
+  uid: string,
+  profile: CoachPlayerProfile
+): Promise<void> {
+  const clean = sanitizeCoachProfileForCloud(profile);
+  const path = `users/${uid}/coachProfile/latest`;
+  try {
+    await setDoc(doc(db, "users", uid, "coachProfile", "latest"), clean);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export function sanitizeCoachChatForCloud(
+  session: CoachChatSession
+): CoachChatSession {
+  const safeMessages: CoachChatMessage[] = (session.messages || [])
+    .slice(-80)
+    .filter(
+      (m) =>
+        m &&
+        (m.role === "user" || m.role === "assistant") &&
+        typeof m.text === "string" &&
+        m.text.trim().length > 0
+    )
+    .map((m) =>
+      stripUndefined({
+        id: String(m.id || "").slice(0, 64),
+        role: m.role,
+        text: m.text.slice(0, 8000),
+        createdAt: String(m.createdAt || new Date().toISOString()).slice(0, 64),
+        citations:
+          Array.isArray(m.citations) && m.citations.length > 0
+            ? m.citations
+                .filter((c) => c && typeof c.url === "string" && /^https?:\/\//i.test(c.url))
+                .slice(0, 8)
+                .map((c) =>
+                  stripUndefined({
+                    title: typeof c.title === "string" ? c.title.slice(0, 140) : undefined,
+                    url: c.url.slice(0, 320),
+                  })
+                )
+            : undefined,
+      })
+    );
+
+  return {
+    id: "default",
+    messages: safeMessages,
+    updatedAt: String(session.updatedAt || new Date().toISOString()).slice(0, 64),
+  };
+}
+
+export async function fetchCloudCoachChat(
+  uid: string
+): Promise<CoachChatSession | null> {
+  const path = `users/${uid}/coachChats/default`;
+  try {
+    const snap = await getDoc(doc(db, "users", uid, "coachChats", "default"));
+    if (!snap.exists()) return null;
+    const raw = snap.data() as CoachChatSession;
+    if (!raw || !Array.isArray(raw.messages)) return null;
+    return sanitizeCoachChatForCloud(raw);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveCloudCoachChat(
+  uid: string,
+  session: CoachChatSession
+): Promise<void> {
+  const clean = sanitizeCoachChatForCloud(session);
+  const path = `users/${uid}/coachChats/default`;
+  try {
+    await setDoc(doc(db, "users", uid, "coachChats", "default"), clean);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 

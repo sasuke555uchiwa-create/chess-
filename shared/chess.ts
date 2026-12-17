@@ -441,5 +441,158 @@ export interface SyncedPreferencesPayload {
   analysisMode: AnalysisMode;
   analysisDepth: number;
   boardSizePx: number | null;
+  linkedLichessUsername?: string | null;
+  linkedChessComUsername?: string | null;
 }
+
+export type AppSection = "analyze" | "learn" | "puzzles" | "coach";
+
+export type ExternalPlatform = "lichess" | "chesscom";
+
+export type LinkedTimeControl =
+  | "bullet"
+  | "blitz"
+  | "rapid"
+  | "classical"
+  | "daily";
+
+export interface ExternalLinkedGame {
+  id: string;
+  platform: ExternalPlatform;
+  url: string;
+  pgn: string;
+  whiteName: string;
+  whiteRating: number | null;
+  whiteTitle?: string | null;
+  blackName: string;
+  blackRating: number | null;
+  blackTitle?: string | null;
+  userColor: "w" | "b";
+  userOutcome: "win" | "loss" | "draw";
+  resultLabel: "1-0" | "0-1" | "1/2-1/2" | "*";
+  timeControl: LinkedTimeControl;
+  openingName: string;
+  eco: string;
+  playedAt: string;
+  rated: boolean;
+}
+
+export interface LearningNodeStat {
+  attempts: number;
+  successes: number;
+  mastery: number; // 0..100
+  nextReviewAt: string;
+}
+
+export interface LearningCourseProgress {
+  courseId: string;
+  streak: number;
+  lastPracticedDate: string; // YYYY-MM-DD
+  xp: number;
+  completedNodes: string[];
+  nodeStats: Record<string, LearningNodeStat>;
+  updatedAt: string;
+}
+
+export type CoachMistakePatternKey =
+  | "hanging_pieces"
+  | "king_safety"
+  | "endgame_conversion"
+  | "tactical_oversight"
+  | "opening_collapse"
+  | "time_trouble";
+
+export interface CoachOpeningStat {
+  eco: string;
+  openingName: string;
+  color: "w" | "b";
+  gamesCount: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  winRatePct: number;
+  avgEvalAfter12Cp: number | null;
+  earlyLossesCount: number;
+}
+
+export interface CoachMistakePattern {
+  patternKey: CoachMistakePatternKey;
+  count: number;
+  avgCpLoss: number;
+  sampleMoves: string[];
+}
+
+export interface CoachSampleGame {
+  id: string;
+  platform: ExternalPlatform;
+  url: string;
+  pgn: string;
+  openingName: string;
+  eco: string;
+  userColor: "w" | "b";
+  userOutcome: "win" | "loss" | "draw";
+  playedAt: string;
+  worstBlunderMove: string;
+  worstCpLoss: number;
+  reasonTag: CoachMistakePatternKey;
+}
+
+export interface CoachPlayerProfile {
+  id: "latest";
+  sourcePlatform: ExternalPlatform | "both";
+  lichessUsername: string | null;
+  chessComUsername: string | null;
+  targetGamesCount: number;
+  totalGamesAnalyzed: number;
+  overallRecord: {
+    wins: number;
+    draws: number;
+    losses: number;
+    winRatePct: number;
+  };
+  avgGameLengthMoves: number;
+  earlyLossesBeforeMove15: number;
+  timeTroubleBlunders: number;
+  phaseAccuracy: {
+    opening: number;
+    middlegame: number;
+    endgame: number;
+  };
+  weakestOpenings: CoachOpeningStat[];
+  topMistakePatterns: CoachMistakePattern[];
+  worstSampleGames: CoachSampleGame[];
+  analyzedAt: string;
+}
+
+export interface CoachCourseFilter {
+  language: "any" | AppLanguage;
+  platform:
+    | "any"
+    | "Chessable"
+    | "Lichess Studies"
+    | "YouTube"
+    | "Udemy"
+    | "Chess.com";
+  budget: "any" | "free" | "paid" | "under_20" | "under_50";
+}
+
+export interface CoachChatCitation {
+  title?: string;
+  url: string;
+}
+
+export interface CoachChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  createdAt: string;
+  citations?: CoachChatCitation[];
+}
+
+export interface CoachChatSession {
+  id: "default";
+  messages: CoachChatMessage[];
+  updatedAt: string;
+}
+
 

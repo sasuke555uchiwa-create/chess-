@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import {
+  BookOpen,
+  Bot,
   ChevronDown,
   ChevronFirst,
   ChevronLast,
@@ -11,6 +13,8 @@ import {
   Globe,
   History,
   Import,
+  LayoutGrid,
+  Link2,
   LogIn,
   LogOut,
   Navigation,
@@ -33,10 +37,16 @@ import { toast } from "sonner";
 import type {
   AnalysisMode,
   AnalyzedMove,
+  AppSection,
   BranchVariation,
   BranchVariationStep,
+  CoachChatSession,
+  CoachPlayerProfile,
+  CoachSampleGame,
   EvalScore,
+  ExternalLinkedGame,
   GameReviewResult,
+  LearningCourseProgress,
   PlayerProfileInfo,
   TacticalPuzzle,
 } from "@shared/chess";
@@ -53,21 +63,46 @@ import {
   type PositionEvalResult,
 } from "@/lib/chessEngine";
 import {
+  loadLocalCoachChat,
+  loadLocalCoachProfile,
+  saveLocalCoachChat,
+  saveLocalCoachProfile,
+} from "@/lib/bulkGameProfiler";
+import {
   deleteCloudGame,
   deleteCloudPuzzle,
+  fetchCloudCoachChat,
+  fetchCloudCoachProfile,
   fetchCloudGames,
+  fetchCloudLearningProgress,
   fetchCloudPreferences,
   fetchCloudPuzzles,
   filterAndSearchHistoryGames,
+  mergeLearningProgressMaps,
   mergeLocalAndCloudGames,
   normalizeGameDocId,
+  saveCloudCoachChat,
+  saveCloudCoachProfile,
   saveCloudGame,
+  saveCloudLearningProgress,
   saveCloudPreferences,
   saveCloudPuzzles,
   updateCloudGameFavorite,
   updateCloudPuzzleProgress,
   type HistoryFilterTab,
 } from "@/lib/cloudSync";
+import {
+  fetchChessComLinkedGames,
+  fetchLichessUserGames,
+  loadCachedLinkedGames,
+  saveCachedLinkedGames,
+} from "@/lib/externalChessApi";
+import {
+  computeLearningMasteryUpdate,
+  createEmptyCourseProgress,
+  loadAllLearningProgress,
+  saveAllLearningProgress,
+} from "@/lib/openingCourses";
 import { nanoid } from "nanoid";
 import {
   getPieceStyleLabel,
@@ -112,6 +147,7 @@ import {
   updateLocalPuzzle,
   verifyCandidatePuzzlesAtDepth18,
 } from "@/lib/puzzleExtractor";
+import { AiCoachView } from "@/components/AiCoachView";
 import {
   BoardAnnotationPalette,
   type BoardStampId,
@@ -120,12 +156,15 @@ import { ChessBoard } from "@/components/ChessBoard";
 import { ChessPieceSvg } from "@/components/ChessPieces";
 import { EvalBar } from "@/components/EvalBar";
 import { ImportPanel, type LoadedGameMeta } from "@/components/ImportPanel";
+import { LinkedGamesView } from "@/components/LinkedGamesView";
+import { LotusLearnView } from "@/components/learn/LotusLearnView";
 import { MirqabLogo } from "@/components/MirqabLogo";
 import { PlayerCrest, PlayerTitleBadge } from "@/components/PlayerCrest";
 import { PuzzleTrainerModal } from "@/components/PuzzleTrainerModal";
 import { ReviewPanel, type RetryState } from "@/components/ReviewPanel";
 
 type ActiveModal = "import" | "history" | "settings" | "puzzles" | null;
+type AnalyzeSubTab = "board" | "linked";
 
 interface BranchStep {
   fen: string;
@@ -142,6 +181,8 @@ export default function Home() {
     signOut,
   } = useAuth();
   const { language, setLanguage, t } = useLanguage();
+  const [activeSection, setActiveSection] = useState<AppSection>("analyze");
+  const [analyzeSubTab, setAnalyzeSubTab] = useState<AnalyzeSubTab>("board");
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [pgnInput, setPgnInput] = useState("");
@@ -153,6 +194,27 @@ export default function Home() {
   const [puzzles, setPuzzles] = useState<TacticalPuzzle[]>(() =>
     loadLocalPuzzles()
   );
+  const [learningProgress, setLearningProgress] = useState<
+    Record<string, LearningCourseProgress>
+  >(() => loadAllLearningProgress());
+  const [coachProfile, setCoachProfile] = useState<CoachPlayerProfile | null>(
+    () => loadLocalCoachProfile()
+  );
+  const [coachChat, setCoachChat] = useState<CoachChatSession>(() =>
+    loadLocalCoachChat()
+  );
+  const [linkedGames, setLinkedGames] = useState<ExternalLinkedGame[]>(() => [
+    ...loadCachedLinkedGames("lichess", loadPreferences().linkedLichessUsername),
+    ...loadCachedLinkedGames("chesscom", loadPreferences().linkedChessComUsername),
+  ]);
+  const [linkedLoading, setLinkedLoading] = useState({
+    lichess: false,
+    chesscom: false,
+  });
+  const [linkedErrors, setLinkedErrors] = useState<{
+    lichess: string | null;
+    chesscom: string | null;
+  }>({ lichess: null, chesscom: null });
   const [cloudLoading, setCloudLoading] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<HistoryFilterTab>("all");
   const [historySearch, setHistorySearch] = useState("");
@@ -342,6 +404,9 @@ export default function Home() {
       setAccountMenuOpen(false);
       setHistory(loadSavedReviews());
       setPuzzles(loadLocalPuzzles());
+      setLearningProgress(loadAllLearningProgress());
+      setCoachProfile(loadLocalCoachProfile());
+      setCoachChat(loadLocalCoachChat());
       return;
     }
 
@@ -352,56 +417,127 @@ export default function Home() {
       fetchCloudPreferences(uid),
       fetchCloudGames(uid),
       fetchCloudPuzzles(uid),
+      fetchCloudLearningProgress(uid),
+      fetchCloudCoachProfile(uid),
+      fetchCloudCoachChat(uid),
     ])
-      .then(([prefsRes, gamesRes, puzzlesRes]) => {
-        if (cancelled) return;
+      .then(
+        ([
+          prefsRes,
+          gamesRes,
+          puzzlesRes,
+          learningRes,
+          coachProfileRes,
+          coachChatRes,
+        ]) => {
+          if (cancelled) return;
 
-        if (prefsRes.status === "fulfilled") {
-          const cloudPrefs = prefsRes.value;
-          if (cloudPrefs) {
-            const merged = sanitizeUserPreferences(
-              cloudPrefs,
-              prefsRef.current
+          if (prefsRes.status === "fulfilled") {
+            const cloudPrefs = prefsRes.value;
+            if (cloudPrefs) {
+              const merged = sanitizeUserPreferences(
+                cloudPrefs,
+                prefsRef.current
+              );
+              prefsRef.current = merged;
+              setPrefs(merged);
+              savePreferences(merged);
+              setLanguage(merged.language);
+            } else {
+              void saveCloudPreferences(uid, prefsRef.current).catch(() => {});
+            }
+          }
+
+          if (gamesRes.status === "fulfilled") {
+            const cloudGames = gamesRes.value;
+            const localGames = loadSavedReviews();
+            const { mergedGames, unsyncedLocalGames } =
+              mergeLocalAndCloudGames(cloudGames, localGames);
+            setHistory(mergedGames);
+
+            // Automatically merge any unsynced local guest games into Cloud Firestore
+            for (const unsynced of unsyncedLocalGames.slice(0, 15)) {
+              void saveCloudGame(uid, unsynced).catch(() => {});
+            }
+          }
+
+          if (puzzlesRes.status === "fulfilled") {
+            const cloudPuzzles = puzzlesRes.value;
+            const localPuzzles = loadLocalPuzzles();
+            const cloudIds = new Set(cloudPuzzles.map((p) => p.id));
+            const mergedPuzzles = mergeExtractedPuzzles(
+              cloudPuzzles,
+              localPuzzles
             );
-            prefsRef.current = merged;
-            setPrefs(merged);
-            savePreferences(merged);
-            setLanguage(merged.language);
-          } else {
-            void saveCloudPreferences(uid, prefsRef.current).catch(() => {});
+            setPuzzles(mergedPuzzles);
+
+            if (localPuzzles.some((p) => !cloudIds.has(p.id))) {
+              void saveCloudPuzzles(uid, localPuzzles, cloudIds).catch(
+                () => {}
+              );
+            }
+          }
+
+          if (learningRes.status === "fulfilled") {
+            const cloudMap = learningRes.value;
+            const localMap = loadAllLearningProgress();
+            const { merged, unsyncedLocal } = mergeLearningProgressMaps(
+              cloudMap,
+              localMap
+            );
+            setLearningProgress(merged);
+            saveAllLearningProgress(merged);
+            for (const item of unsyncedLocal.slice(0, 10)) {
+              void saveCloudLearningProgress(uid, item).catch(() => {});
+            }
+          }
+
+          if (coachProfileRes.status === "fulfilled") {
+            const cloudProfile = coachProfileRes.value;
+            const localProfile = loadLocalCoachProfile();
+            if (cloudProfile && localProfile) {
+              const chosen =
+                (localProfile.analyzedAt || "") > (cloudProfile.analyzedAt || "")
+                  ? localProfile
+                  : cloudProfile;
+              setCoachProfile(chosen);
+              saveLocalCoachProfile(chosen);
+              if (chosen === localProfile) {
+                void saveCloudCoachProfile(uid, localProfile).catch(() => {});
+              }
+            } else if (cloudProfile) {
+              setCoachProfile(cloudProfile);
+              saveLocalCoachProfile(cloudProfile);
+            } else if (localProfile) {
+              setCoachProfile(localProfile);
+              void saveCloudCoachProfile(uid, localProfile).catch(() => {});
+            }
+          }
+
+          if (coachChatRes.status === "fulfilled") {
+            const cloudChat = coachChatRes.value;
+            const localChat = loadLocalCoachChat();
+            if (cloudChat && localChat.messages.length > 0) {
+              const chosen =
+                localChat.messages.length > cloudChat.messages.length ||
+                (localChat.updatedAt || "") > (cloudChat.updatedAt || "")
+                  ? localChat
+                  : cloudChat;
+              setCoachChat(chosen);
+              saveLocalCoachChat(chosen);
+              if (chosen === localChat) {
+                void saveCloudCoachChat(uid, localChat).catch(() => {});
+              }
+            } else if (cloudChat) {
+              setCoachChat(cloudChat);
+              saveLocalCoachChat(cloudChat);
+            } else if (localChat.messages.length > 0) {
+              setCoachChat(localChat);
+              void saveCloudCoachChat(uid, localChat).catch(() => {});
+            }
           }
         }
-
-        if (gamesRes.status === "fulfilled") {
-          const cloudGames = gamesRes.value;
-          const localGames = loadSavedReviews();
-          const { mergedGames, unsyncedLocalGames } = mergeLocalAndCloudGames(
-            cloudGames,
-            localGames
-          );
-          setHistory(mergedGames);
-
-          // Automatically merge any unsynced local guest games into Cloud Firestore
-          for (const unsynced of unsyncedLocalGames.slice(0, 15)) {
-            void saveCloudGame(uid, unsynced).catch(() => {});
-          }
-        }
-
-        if (puzzlesRes.status === "fulfilled") {
-          const cloudPuzzles = puzzlesRes.value;
-          const localPuzzles = loadLocalPuzzles();
-          const cloudIds = new Set(cloudPuzzles.map((p) => p.id));
-          const mergedPuzzles = mergeExtractedPuzzles(
-            cloudPuzzles,
-            localPuzzles
-          );
-          setPuzzles(mergedPuzzles);
-
-          if (localPuzzles.some((p) => !cloudIds.has(p.id))) {
-            void saveCloudPuzzles(uid, localPuzzles, cloudIds).catch(() => {});
-          }
-        }
-      })
+      )
       .finally(() => {
         if (!cancelled) setCloudLoading(false);
       });
@@ -1133,6 +1269,209 @@ export default function Home() {
       void deleteCloudPuzzle(uid, puzzleId).catch(() => {});
     }
   }, []);
+
+  const fetchLinkedGamesForUsernames = useCallback(
+    async (lichessUser: string | null, chessComUser: string | null) => {
+      setLinkedErrors({ lichess: null, chesscom: null });
+
+      const cachedLi = lichessUser
+        ? loadCachedLinkedGames("lichess", lichessUser)
+        : [];
+      const cachedCc = chessComUser
+        ? loadCachedLinkedGames("chesscom", chessComUser)
+        : [];
+
+      const nextCombined = new Map<string, ExternalLinkedGame>();
+      for (const g of [...cachedLi, ...cachedCc]) {
+        nextCombined.set(g.id, g);
+      }
+
+      if (!lichessUser && !chessComUser) {
+        setLinkedGames([]);
+        return;
+      }
+
+      setLinkedLoading({
+        lichess: Boolean(lichessUser),
+        chesscom: Boolean(chessComUser),
+      });
+
+      const tasks: Promise<void>[] = [];
+
+      if (lichessUser) {
+        tasks.push(
+          fetchLichessUserGames(lichessUser, 50)
+            .then((games) => {
+              saveCachedLinkedGames("lichess", lichessUser, games);
+              for (const g of Array.from(nextCombined.values())) {
+                if (g.platform === "lichess") nextCombined.delete(g.id);
+              }
+              for (const g of games) nextCombined.set(g.id, g);
+            })
+            .catch((err: unknown) => {
+              const code = err instanceof Error ? err.message : "";
+              const msg =
+                code === "USER_NOT_FOUND"
+                  ? tRef.current("linked.notFound", {
+                      username: lichessUser,
+                      platform: "Lichess",
+                    })
+                  : code === "INVALID_USERNAME"
+                    ? tRef.current("linked.invalidUsername")
+                    : tRef.current("linked.fetchError", {
+                        platform: "Lichess",
+                      });
+              setLinkedErrors((prev) => ({ ...prev, lichess: msg }));
+            })
+            .finally(() => {
+              setLinkedLoading((prev) => ({ ...prev, lichess: false }));
+            })
+        );
+      }
+
+      if (chessComUser) {
+        tasks.push(
+          fetchChessComLinkedGames(chessComUser, 50)
+            .then((games) => {
+              saveCachedLinkedGames("chesscom", chessComUser, games);
+              for (const g of Array.from(nextCombined.values())) {
+                if (g.platform === "chesscom") nextCombined.delete(g.id);
+              }
+              for (const g of games) nextCombined.set(g.id, g);
+            })
+            .catch((err: unknown) => {
+              const code = err instanceof Error ? err.message : "";
+              const msg =
+                code === "USER_NOT_FOUND"
+                  ? tRef.current("linked.notFound", {
+                      username: chessComUser,
+                      platform: "Chess.com",
+                    })
+                  : code === "INVALID_USERNAME"
+                    ? tRef.current("linked.invalidUsername")
+                    : tRef.current("linked.fetchError", {
+                        platform: "Chess.com",
+                      });
+              setLinkedErrors((prev) => ({ ...prev, chesscom: msg }));
+            })
+            .finally(() => {
+              setLinkedLoading((prev) => ({ ...prev, chesscom: false }));
+            })
+        );
+      }
+
+      await Promise.allSettled(tasks);
+      setLinkedGames(
+        Array.from(nextCombined.values()).sort((a, b) =>
+          (b.playedAt || "").localeCompare(a.playedAt || "")
+        )
+      );
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!prefs.linkedLichessUsername && !prefs.linkedChessComUsername) {
+      return;
+    }
+    void fetchLinkedGamesForUsernames(
+      prefs.linkedLichessUsername,
+      prefs.linkedChessComUsername
+    );
+  }, [
+    prefs.linkedLichessUsername,
+    prefs.linkedChessComUsername,
+    fetchLinkedGamesForUsernames,
+  ]);
+
+  const handleSaveLinkedUsernames = useCallback(
+    async (next: { lichess: string | null; chesscom: string | null }) => {
+      updatePrefs({
+        linkedLichessUsername: next.lichess,
+        linkedChessComUsername: next.chesscom,
+      });
+      await fetchLinkedGamesForUsernames(next.lichess, next.chesscom);
+      if (next.lichess || next.chesscom) {
+        toast.success(t("linked.savedToast"));
+      }
+    },
+    [updatePrefs, fetchLinkedGamesForUsernames, t]
+  );
+
+  const handleRefreshLinkedGames = useCallback(async () => {
+    await fetchLinkedGamesForUsernames(
+      prefsRef.current.linkedLichessUsername,
+      prefsRef.current.linkedChessComUsername
+    );
+  }, [fetchLinkedGamesForUsernames]);
+
+  const handleAnalyzeExternalGame = useCallback(
+    (game: ExternalLinkedGame) => {
+      setActiveSection("analyze");
+      setAnalyzeSubTab("board");
+      setOrientation(game.userColor);
+      setPgnInput(game.pgn);
+      void handleLoadAndAnalyze(game.pgn, true, {
+        source: game.platform,
+        whiteTitle: game.whiteTitle ?? null,
+        blackTitle: game.blackTitle ?? null,
+      });
+    },
+    [handleLoadAndAnalyze]
+  );
+
+  const handleRecordDrillResult = useCallback(
+    (courseId: string, nodeId: string, cleanSolve: boolean) => {
+      setLearningProgress((prev) => {
+        const current =
+          prev[courseId] ?? createEmptyCourseProgress(courseId);
+        const updated = computeLearningMasteryUpdate(
+          current,
+          nodeId,
+          cleanSolve
+        );
+        const nextMap = { ...prev, [courseId]: updated };
+        saveAllLearningProgress(nextMap);
+        const uid = userRef.current?.uid;
+        if (uid) {
+          void saveCloudLearningProgress(uid, updated).catch(() => {});
+        }
+        return nextMap;
+      });
+    },
+    []
+  );
+
+  const handleCoachProfileReady = useCallback((profile: CoachPlayerProfile) => {
+    setCoachProfile(profile);
+    saveLocalCoachProfile(profile);
+    const uid = userRef.current?.uid;
+    if (uid) {
+      void saveCloudCoachProfile(uid, profile).catch(() => {});
+    }
+  }, []);
+
+  const handleCoachChatUpdate = useCallback((session: CoachChatSession) => {
+    setCoachChat(session);
+    saveLocalCoachChat(session);
+    const uid = userRef.current?.uid;
+    if (uid) {
+      void saveCloudCoachChat(uid, session).catch(() => {});
+    }
+  }, []);
+
+  const handleAnalyzeSampleGame = useCallback(
+    (game: CoachSampleGame) => {
+      setActiveSection("analyze");
+      setAnalyzeSubTab("board");
+      setOrientation(game.userColor);
+      setPgnInput(game.pgn);
+      void handleLoadAndAnalyze(game.pgn, true, {
+        source: game.platform,
+      });
+    },
+    [handleLoadAndAnalyze]
+  );
 
   const handleToggleGameFavorite = useCallback((target: GameReviewResult) => {
     const nextFav = !target.isFavorite;
@@ -2120,21 +2459,89 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)] flex flex-col">
       {/* Slim Top Navbar */}
-      <header className="h-14 border-b border-[var(--border-subtle)] bg-[var(--surface-1)] sticky top-0 z-30 shrink-0">
+      <header className="h-12 sm:h-14 border-b border-[var(--border-subtle)] bg-[var(--surface-1)] sticky top-0 z-30 shrink-0">
         <div className="max-w-[1360px] mx-auto w-full h-full px-2.5 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-2">
-          {/* Logo Start + Subtle Engine Ready Status */}
+          {/* Logo Start + Desktop Unified Nav */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSection("analyze");
+                setAnalyzeSubTab("board");
+              }}
+              className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-start"
+            >
               <MirqabLogo className="w-6 h-6 sm:w-8 sm:h-8 shrink-0" />
               <h1 className="text-xs sm:text-base font-bold text-white whitespace-nowrap">
                 <span className="sm:hidden">{t("nav.shortName")}</span>
                 <span className="hidden sm:inline">{t("app.name")}</span>
               </h1>
-            </div>
+            </button>
+
+            <nav
+              aria-label={t("app.name")}
+              className="hidden md:flex items-center gap-1 p-1 rounded-lg bg-[var(--background)] border border-[var(--border-subtle)]"
+            >
+              {(
+                [
+                  {
+                    id: "analyze" as const,
+                    label: t("section.analyze"),
+                    icon: Sparkles,
+                  },
+                  {
+                    id: "learn" as const,
+                    label: t("section.learn"),
+                    icon: BookOpen,
+                  },
+                  {
+                    id: "puzzles" as const,
+                    label: t("section.puzzles"),
+                    icon: Puzzle,
+                    badge: puzzles.length > 0 ? puzzles.length : undefined,
+                  },
+                  {
+                    id: "coach" as const,
+                    label: t("section.coach"),
+                    icon: Bot,
+                  },
+                ] as const
+              ).map((item) => {
+                const Icon = item.icon;
+                const active = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveSection(item.id)}
+                    aria-current={active ? "page" : undefined}
+                    data-testid={`nav-section-${item.id}`}
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                      active
+                        ? "bg-[var(--accent-primary)] text-white font-bold shadow-xs"
+                        : "text-[var(--text-muted)] hover:text-white"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{item.label}</span>
+                    {"badge" in item && item.badge !== undefined && (
+                      <span
+                        className={`font-mono tabular-nums text-[10px] ${
+                          active ? "text-white/90" : "text-[#A7E16C]"
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
             {engineReady && (
               <span
                 data-testid="engine-ready-badge"
-                className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] whitespace-nowrap"
+                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] whitespace-nowrap"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-[#81B64C]" />
                 <span>{t("engine.ready")}</span>
@@ -2157,14 +2564,13 @@ export default function Home() {
 
             <button
               type="button"
-              onClick={() => setActiveModal("puzzles")}
+              onClick={() => setActiveSection("puzzles")}
               aria-label={t("nav.puzzles")}
               title={t("puzzles.title")}
               data-testid="navbar-puzzles-button"
-              className="btn-chess-secondary px-2 py-1.5 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="md:hidden btn-chess-secondary px-2 py-1.5 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
             >
               <Puzzle className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-              <span className="hidden sm:inline">{t("nav.puzzles")}</span>
               {puzzles.length > 0 && (
                 <span className="font-mono tabular-nums text-[10px] text-[#A7E16C]">
                   {puzzles.length}
@@ -2181,7 +2587,7 @@ export default function Home() {
               className="btn-chess-secondary px-2 py-1.5 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <History className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-              <span className="hidden md:inline">{t("nav.history")}</span>
+              <span className="hidden lg:inline">{t("nav.history")}</span>
             </button>
 
             <button
@@ -2193,7 +2599,7 @@ export default function Home() {
               className="btn-chess-secondary px-2 py-1.5 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Settings className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-              <span className="hidden md:inline">{t("nav.settings")}</span>
+              <span className="hidden lg:inline">{t("nav.settings")}</span>
             </button>
 
             <button
@@ -2323,7 +2729,21 @@ export default function Home() {
                       role="menuitem"
                       onClick={() => {
                         setAccountMenuOpen(false);
-                        setActiveModal("puzzles");
+                        setActiveSection("analyze");
+                        setAnalyzeSubTab("linked");
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white flex items-center gap-2 text-start"
+                    >
+                      <Link2 className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                      <span>{t("analyze.sub.linkedGames")}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        setActiveSection("puzzles");
                       }}
                       className="w-full px-2.5 py-2 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white flex items-center justify-between gap-2 text-start"
                     >
@@ -2356,10 +2776,120 @@ export default function Home() {
         </div>
       </header>
 
-      {/* Main 2-Column Balanced Workspace */}
-      <div className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-3 grid grid-cols-1 lg:grid-cols-[minmax(0,auto)_minmax(360px,1fr)] gap-5 items-start">
-        {/* Column 1: Board Stage */}
-        <main className="w-full flex flex-col items-center justify-start">
+      {/* Main Content Container (padded for Mobile Bottom Nav) */}
+      <div className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-3 pb-16 md:pb-4 space-y-3">
+        {activeSection === "analyze" && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="tablist"
+              aria-label={t("section.analyze")}
+              className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={analyzeSubTab === "board"}
+                data-testid="analyze-subtab-board"
+                onClick={() => setAnalyzeSubTab("board")}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                  analyzeSubTab === "board"
+                    ? "bg-[var(--accent-primary)] text-white font-bold shadow-xs"
+                    : "text-[var(--text-muted)] hover:text-white"
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                <span>{t("analyze.sub.board")}</span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={analyzeSubTab === "linked"}
+                data-testid="analyze-subtab-linked"
+                onClick={() => setAnalyzeSubTab("linked")}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                  analyzeSubTab === "linked"
+                    ? "bg-[var(--accent-primary)] text-white font-bold shadow-xs"
+                    : "text-[var(--text-muted)] hover:text-white"
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{t("analyze.sub.linkedGames")}</span>
+                {linkedGames.length > 0 && (
+                  <span
+                    className={`font-mono tabular-nums text-[10px] ${
+                      analyzeSubTab === "linked"
+                        ? "text-white/90"
+                        : "text-[#A7E16C]"
+                    }`}
+                  >
+                    {linkedGames.length}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeSection === "analyze" && analyzeSubTab === "linked" ? (
+          <LinkedGamesView
+            linkedLichessUsername={prefs.linkedLichessUsername}
+            linkedChessComUsername={prefs.linkedChessComUsername}
+            games={linkedGames}
+            loadingPlatforms={linkedLoading}
+            platformErrors={linkedErrors}
+            onSaveUsernames={handleSaveLinkedUsernames}
+            onRefreshAll={handleRefreshLinkedGames}
+            onAnalyzeGame={handleAnalyzeExternalGame}
+          />
+        ) : activeSection === "learn" ? (
+          <LotusLearnView
+            linkedGames={linkedGames}
+            progressMap={learningProgress}
+            themeKey={prefs.boardTheme}
+            pieceStyle={prefs.pieceStyle}
+            soundPack={prefs.soundPack}
+            soundEnabled={prefs.soundEnabled}
+            animationsEnabled={prefs.animationsEnabled}
+            showCoordinates={prefs.showCoordinates}
+            onRecordDrillResult={handleRecordDrillResult}
+            onGoToLinkedAccounts={() => {
+              setActiveSection("analyze");
+              setAnalyzeSubTab("linked");
+            }}
+          />
+        ) : activeSection === "puzzles" ? (
+          <PuzzleTrainerModal
+            open={true}
+            embedded={true}
+            puzzles={puzzles}
+            themeKey={prefs.boardTheme}
+            pieceStyle={prefs.pieceStyle}
+            soundPack={prefs.soundPack}
+            soundEnabled={prefs.soundEnabled}
+            animationsEnabled={prefs.animationsEnabled}
+            showCoordinates={prefs.showCoordinates}
+            isSignedIn={Boolean(user)}
+            onClose={() => setActiveSection("analyze")}
+            onUpdatePuzzle={handleUpdatePuzzle}
+            onDeletePuzzle={handleDeletePuzzle}
+          />
+        ) : activeSection === "coach" ? (
+          <AiCoachView
+            linkedLichessUsername={prefs.linkedLichessUsername ?? null}
+            linkedChessComUsername={prefs.linkedChessComUsername ?? null}
+            coachProfile={coachProfile}
+            coachChat={coachChat}
+            onSaveLinkedUsernames={handleSaveLinkedUsernames}
+            onProfileReady={handleCoachProfileReady}
+            onChatUpdate={handleCoachChatUpdate}
+            onAnalyzeSampleGame={handleAnalyzeSampleGame}
+            onOpenLearn={() => setActiveSection("learn")}
+          />
+        ) : (
+          <div className="w-full grid grid-cols-1 lg:grid-cols-[minmax(0,auto)_minmax(360px,1fr)] gap-5 items-start">
+            {/* Column 1: Board Stage */}
+            <main className="w-full flex flex-col items-center justify-start">
           <div
             data-testid="board-stage"
             style={
@@ -2791,7 +3321,61 @@ export default function Home() {
             review ? () => handleToggleGameFavorite(review) : undefined
           }
         />
+          </div>
+        )}
       </div>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label={t("app.name")}
+        data-testid="mobile-bottom-nav"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-14 bg-[var(--surface-1)]/95 backdrop-blur-xs border-t border-[var(--border-subtle)] grid grid-cols-4 px-1"
+      >
+        {(
+          [
+            {
+              id: "analyze" as const,
+              label: t("section.analyze"),
+              icon: Sparkles,
+            },
+            {
+              id: "learn" as const,
+              label: t("section.learn"),
+              icon: BookOpen,
+            },
+            {
+              id: "puzzles" as const,
+              label: t("section.puzzles"),
+              icon: Puzzle,
+            },
+            {
+              id: "coach" as const,
+              label: t("section.coach"),
+              icon: Bot,
+            },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = activeSection === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveSection(item.id)}
+              aria-current={active ? "page" : undefined}
+              data-testid={`mobile-nav-${item.id}`}
+              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                active
+                  ? "text-[#A7E16C]"
+                  : "text-[var(--text-muted)] hover:text-white"
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       {/* Modal Overlay for Import / History / Settings */}
       {activeModal && activeModal !== "puzzles" && (

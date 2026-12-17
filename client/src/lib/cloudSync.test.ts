@@ -550,6 +550,8 @@ describe("cloudSync serialization and puzzleExtractor", () => {
       analysisMode: "deep",
       analysisDepth: 14,
       boardSizePx: 620,
+      linkedLichessUsername: "DrNykterstein",
+      linkedChessComUsername: null,
     };
 
     const payload = buildCloudPreferencesPayload(customPrefs);

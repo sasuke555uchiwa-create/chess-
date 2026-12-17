@@ -1,0 +1,232 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import type {
+  CoachChatSession,
+  CoachPlayerProfile,
+  CoachSampleGame,
+} from "@shared/chess";
+import { useLanguage } from "@/contexts/LanguageContext";
+import {
+  type BulkPauseController,
+  type BulkProfilingProgress,
+  runBulkGameProfiling,
+} from "@/lib/bulkGameProfiler";
+import { BulkProfilerSetup } from "./coach/BulkProfilerSetup";
+import { AiCoachChat } from "./coach/AiCoachChat";
+
+interface AiCoachViewProps {
+  linkedLichessUsername: string | null;
+  linkedChessComUsername: string | null;
+  coachProfile: CoachPlayerProfile | null;
+  coachChat: CoachChatSession;
+  onSaveLinkedUsernames: (next: {
+    lichess: string | null;
+    chesscom: string | null;
+  }) => Promise<void> | void;
+  onProfileReady: (profile: CoachPlayerProfile) => void;
+  onChatUpdate: (session: CoachChatSession) => void;
+  onAnalyzeSampleGame: (game: CoachSampleGame) => void;
+  onOpenLearn: () => void;
+}
+
+export function AiCoachView({
+  linkedLichessUsername,
+  linkedChessComUsername,
+  coachProfile,
+  coachChat,
+  onSaveLinkedUsernames,
+  onProfileReady,
+  onChatUpdate,
+  onAnalyzeSampleGame,
+  onOpenLearn,
+}: AiCoachViewProps) {
+  const { t } = useLanguage();
+  const [reanalyzeOpen, setReanalyzeOpen] = useState(false);
+  const [isRunning, setIsRunning] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [progress, setProgress] = useState<BulkProfilingProgress | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const pausedRef = useRef(false);
+  const resumeResolversRef = useRef<Array<() => void>>([]);
+
+  const releasePausedWaiters = useCallback(() => {
+    const waiters = resumeResolversRef.current.splice(0);
+    for (const resolve of waiters) {
+      resolve();
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      pausedRef.current = false;
+      releasePausedWaiters();
+      abortRef.current?.abort();
+    };
+  }, [releasePausedWaiters]);
+
+  const mapProfilingError = useCallback(
+    (err: unknown): string => {
+      const msg = err instanceof Error ? err.message : String(err || "");
+      if (msg === "USER_NOT_FOUND") {
+        return t("coach2.error.userNotFound");
+      }
+      if (msg === "NO_GAMES_FOUND") {
+        return t("coach2.error.noGames");
+      }
+      if (msg === "NO_LINKED_ACCOUNTS") {
+        return t("coach2.setup.needAccount");
+      }
+      if (msg === "INVALID_USERNAME") {
+        return t("linked.invalidUsername");
+      }
+      return t("coach2.error.generic");
+    },
+    [t]
+  );
+
+  const handleStartProfiling = useCallback(
+    async (params: {
+      lichess: string | null;
+      chesscom: string | null;
+      targetGamesCount: number;
+    }) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      pausedRef.current = false;
+      setIsPaused(false);
+      releasePausedWaiters();
+      setErrorMessage(null);
+      setIsRunning(true);
+      setProgress({
+        stage: "fetching",
+        fetchedCount: 0,
+        targetCount: params.targetGamesCount,
+        scannedCount: 0,
+        evaluatedCount: 0,
+        totalToEvaluate: 0,
+        currentLabel: params.lichess || params.chesscom || "",
+      });
+
+      const pauseController: BulkPauseController = {
+        waitIfPaused: () => {
+          if (!pausedRef.current) return Promise.resolve();
+          return new Promise<void>((resolve) => {
+            resumeResolversRef.current.push(resolve);
+          });
+        },
+      };
+
+      try {
+        if (
+          params.lichess !== linkedLichessUsername ||
+          params.chesscom !== linkedChessComUsername
+        ) {
+          void Promise.resolve(
+            onSaveLinkedUsernames({
+              lichess: params.lichess,
+              chesscom: params.chesscom,
+            })
+          ).catch(() => {});
+        }
+
+        const profile = await runBulkGameProfiling({
+          lichessUsername: params.lichess,
+          chessComUsername: params.chesscom,
+          targetGamesCount: params.targetGamesCount,
+          signal: controller.signal,
+          pauseController,
+          onProgress: (nextProgress) => {
+            setProgress(nextProgress);
+          },
+        });
+
+        if (controller.signal.aborted) return;
+        onProfileReady(profile);
+        setReanalyzeOpen(false);
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          setErrorMessage(t("coach2.error.aborted"));
+        } else {
+          setErrorMessage(mapProfilingError(err));
+        }
+      } finally {
+        pausedRef.current = false;
+        setIsPaused(false);
+        releasePausedWaiters();
+        setIsRunning(false);
+      }
+    },
+    [
+      linkedLichessUsername,
+      linkedChessComUsername,
+      onSaveLinkedUsernames,
+      onProfileReady,
+      mapProfilingError,
+      releasePausedWaiters,
+      t,
+    ]
+  );
+
+  const handleTogglePause = useCallback(() => {
+    const nextPaused = !pausedRef.current;
+    pausedRef.current = nextPaused;
+    setIsPaused(nextPaused);
+    if (!nextPaused) {
+      releasePausedWaiters();
+    }
+  }, [releasePausedWaiters]);
+
+  const handleCancel = useCallback(() => {
+    pausedRef.current = false;
+    setIsPaused(false);
+    releasePausedWaiters();
+    abortRef.current?.abort();
+  }, [releasePausedWaiters]);
+
+  const showSetup = !coachProfile || reanalyzeOpen || isRunning;
+
+  return (
+    <div data-testid="ai-coach-view" className="w-full">
+      {showSetup ? (
+        <BulkProfilerSetup
+          linkedLichessUsername={linkedLichessUsername}
+          linkedChessComUsername={linkedChessComUsername}
+          hasExistingProfile={Boolean(coachProfile)}
+          isRunning={isRunning}
+          isPaused={isPaused}
+          progress={progress}
+          errorMessage={errorMessage}
+          onStartProfiling={handleStartProfiling}
+          onTogglePause={handleTogglePause}
+          onCancel={handleCancel}
+          onBackToChat={
+            coachProfile
+              ? () => {
+                  setErrorMessage(null);
+                  setReanalyzeOpen(false);
+                }
+              : undefined
+          }
+        />
+      ) : (
+        <AiCoachChat
+          profile={coachProfile}
+          chatSession={coachChat}
+          onUpdateChat={onChatUpdate}
+          onRequestReanalyze={() => {
+            setErrorMessage(null);
+            setReanalyzeOpen(true);
+          }}
+          onAnalyzeSampleGame={onAnalyzeSampleGame}
+          onOpenLearn={onOpenLearn}
+        />
+      )}
+    </div>
+  );
+}

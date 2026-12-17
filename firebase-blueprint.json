@@ -59,6 +59,14 @@
         "boardSizePx": {
           "type": "number"
         },
+        "linkedLichessUsername": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "linkedChessComUsername": {
+          "type": "string",
+          "maxLength": 40
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
@@ -225,6 +233,144 @@
         "ply",
         "color"
       ]
+    },
+    "LearningCourseProgress": {
+      "title": "LearningCourseProgress",
+      "description": "Per-course opening repertoire spaced-repetition mastery, daily streak, and completed node tracking.",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "streak": {
+          "type": "number"
+        },
+        "lastPracticedDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "xp": {
+          "type": "number"
+        },
+        "completedNodes": {
+          "type": "array"
+        },
+        "nodeStats": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "courseId",
+        "streak",
+        "lastPracticedDate",
+        "xp",
+        "completedNodes",
+        "nodeStats",
+        "updatedAt"
+      ]
+    },
+    "CoachPlayerProfile": {
+      "title": "CoachPlayerProfile",
+      "description": "Bulk 100-500 game Stockfish & statistical player profile for the AI Coach.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["latest"],
+          "maxLength": 16
+        },
+        "sourcePlatform": {
+          "type": "string",
+          "enum": ["lichess", "chesscom", "both"],
+          "maxLength": 16
+        },
+        "lichessUsername": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "chessComUsername": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "targetGamesCount": {
+          "type": "number"
+        },
+        "totalGamesAnalyzed": {
+          "type": "number"
+        },
+        "overallRecord": {
+          "type": "object"
+        },
+        "avgGameLengthMoves": {
+          "type": "number"
+        },
+        "earlyLossesBeforeMove15": {
+          "type": "number"
+        },
+        "timeTroubleBlunders": {
+          "type": "number"
+        },
+        "phaseAccuracy": {
+          "type": "object"
+        },
+        "weakestOpenings": {
+          "type": "array"
+        },
+        "topMistakePatterns": {
+          "type": "array"
+        },
+        "worstSampleGames": {
+          "type": "array"
+        },
+        "analyzedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id",
+        "sourcePlatform",
+        "targetGamesCount",
+        "totalGamesAnalyzed",
+        "overallRecord",
+        "avgGameLengthMoves",
+        "earlyLossesBeforeMove15",
+        "timeTroubleBlunders",
+        "phaseAccuracy",
+        "weakestOpenings",
+        "topMistakePatterns",
+        "worstSampleGames",
+        "analyzedAt"
+      ]
+    },
+    "CoachChatSession": {
+      "title": "CoachChatSession",
+      "description": "Persisted Gemini AI Coach conversation history tied to the user's chess profile.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["default"],
+          "maxLength": 16
+        },
+        "messages": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "messages", "updatedAt"]
     }
   },
   "firestore": {
@@ -239,6 +385,18 @@
     "/users/{userId}/puzzles/{puzzleId}": {
       "schema": { "$ref": "#/entities/TacticalPuzzle" },
       "description": "Per-user tactical puzzles automatically extracted from blunders and missed opportunities."
+    },
+    "/users/{userId}/learningProgress/{courseId}": {
+      "schema": { "$ref": "#/entities/LearningCourseProgress" },
+      "description": "Per-user opening trainer course progress, daily streak, XP, and spaced-repetition mastery."
+    },
+    "/users/{userId}/coachProfile/{profileId}": {
+      "schema": { "$ref": "#/entities/CoachPlayerProfile" },
+      "description": "Per-user AI Coach bulk profiling summary (profileId = 'latest')."
+    },
+    "/users/{userId}/coachChats/{chatId}": {
+      "schema": { "$ref": "#/entities/CoachChatSession" },
+      "description": "Per-user persistent Gemini AI Coach conversation thread (chatId = 'default')."
     }
   }
 }

@@ -10,7 +10,10 @@ import {
   CLASSIFICATION_META,
   getClassificationLabel,
   type AppLanguage,
+  type CoachChatMessage,
+  type CoachCourseFilter,
   type CoachExplainResponse,
+  type CoachPlayerProfile,
   type EvalScore,
   type ExplorerMove,
   type ExplorerResponse,
@@ -22,6 +25,11 @@ import {
   type TacticalMotifSummary,
 } from "../../shared/chess";
 import { extractTacticalMotifs } from "../../shared/tacticalMotifs";
+import {
+  buildCoachChatSystemInstruction,
+  buildCoachInteractionInput,
+  extractUrlCitationsFromSteps,
+} from "../coachChatHelper";
 import {
   fetchChessComPlayerProfile,
   fetchChessComUserGames,
@@ -566,6 +574,124 @@ export function createApp() {
         error: msg,
       };
       return res.json(fallbackPayload);
+    }
+  });
+
+  // Phase 2: Interactive Gemini AI Chess Coach Chat with Profile Context & Google Search Grounding
+  app.post("/api/coach/chat", async (req, res) => {
+    const body = (req.body || {}) as {
+      message?: unknown;
+      profile?: unknown;
+      history?: unknown;
+      language?: unknown;
+      courseFilters?: unknown;
+    };
+
+    const lang = normalizeCoachLanguage(body.language);
+    const message =
+      typeof body.message === "string" ? body.message.trim().slice(0, 4000) : "";
+
+    if (!message) {
+      return res.status(400).json({
+        error:
+          lang === "ar"
+            ? "يرجى كتابة سؤال أو اختيار أحد المقترحات السريعة."
+            : lang === "fr"
+              ? "Veuillez saisir une question ou choisir une suggestion."
+              : "Please enter a question or pick a quick action prompt.",
+      });
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      return res.status(503).json({
+        configured: false,
+        error:
+          lang === "ar"
+            ? "مفتاح Gemini API غير مهيأ على الخادم (Settings > Secrets)."
+            : lang === "fr"
+              ? "La clé API Gemini n'est pas configurée sur le serveur (Settings > Secrets)."
+              : "Gemini API key is not configured on the server (Settings > Secrets).",
+      });
+    }
+
+    const profile =
+      body.profile &&
+      typeof body.profile === "object" &&
+      (body.profile as CoachPlayerProfile).id === "latest"
+        ? (body.profile as CoachPlayerProfile)
+        : null;
+
+    const history = Array.isArray(body.history)
+      ? (body.history as CoachChatMessage[])
+      : [];
+
+    const courseFilters =
+      body.courseFilters && typeof body.courseFilters === "object"
+        ? (body.courseFilters as CoachCourseFilter)
+        : undefined;
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build",
+          },
+        },
+      });
+
+      const systemInstruction = buildCoachChatSystemInstruction({
+        profile,
+        language: lang,
+        courseFilters,
+      });
+
+      const input = buildCoachInteractionInput(history, message);
+
+      const interaction = await ai.interactions.create({
+        model: "gemini-4-hydrogen",
+        input,
+        system_instruction: systemInstruction,
+        tools: [{ type: "google_search" }],
+        generation_config: {
+          thinking_level: "low",
+        },
+        store: false,
+      });
+
+      const reply = (interaction.output_text || "").trim();
+      if (!reply) {
+        throw new Error("Empty response from Gemini AI Coach.");
+      }
+
+      const citations = extractUrlCitationsFromSteps(interaction.steps);
+
+      return res.json({
+        configured: true,
+        source: "gemini",
+        language: lang,
+        reply,
+        citations,
+      });
+    } catch (error) {
+      const rawMessage = error instanceof Error ? error.message : String(error);
+      const isAuthErr =
+        /PERMISSION_DENIED|API_KEY_INVALID|403|401/i.test(rawMessage);
+      return res.status(isAuthErr ? 403 : 502).json({
+        configured: true,
+        error: isAuthErr
+          ? lang === "ar"
+            ? "تعذّر التحقق من مفتاح Gemini API في Settings > Secrets."
+            : lang === "fr"
+              ? "Échec de validation de la clé API Gemini (Settings > Secrets)."
+              : "Gemini API key validation failed. Check Settings > Secrets."
+          : lang === "ar"
+            ? "تعذّر الاتصال بخدمة المدرب الذكي Gemini حاليًا. أعد المحاولة."
+            : lang === "fr"
+              ? "Impossible de joindre le coach Gemini actuellement. Réessayez."
+              : "Could not reach Gemini AI Coach right now. Please try again.",
+      });
     }
   });
 

@@ -45,6 +45,7 @@ type TrainerStatus = "playing" | "wrong" | "solved" | "revealed";
 
 interface PuzzleTrainerModalProps {
   open: boolean;
+  embedded?: boolean;
   puzzles: TacticalPuzzle[];
   themeKey: BoardThemeKey;
   pieceStyle: PieceStyleKey;
@@ -73,6 +74,7 @@ function formatLocalizedDays(days: number, lang: AppLanguage): string {
 
 export function PuzzleTrainerModal({
   open,
+  embedded = false,
   puzzles,
   themeKey,
   pieceStyle,
@@ -487,43 +489,43 @@ export function PuzzleTrainerModal({
     }
   }, [activePuzzle, coachLoading, language, t]);
 
-  if (!open) return null;
+  if (!open && !embedded) return null;
 
   const PrevChevron = isRtl ? ChevronRight : ChevronLeft;
   const NextChevron = isRtl ? ChevronLeft : ChevronRight;
 
-  return (
+  const trainerCard = (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="puzzle-trainer-title"
-      data-testid="puzzle-trainer-modal"
-      onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+      onClick={(e) => e.stopPropagation()}
+      data-testid={embedded ? "puzzles-embedded-view" : undefined}
+      className={
+        embedded
+          ? "w-full max-w-[1160px] mx-auto rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] flex flex-col overflow-hidden"
+          : "w-full max-w-4xl rounded-xl bg-[var(--surface-1)] border border-[var(--border-strong)] shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden"
+      }
     >
+      {/* Top Header */}
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl rounded-xl bg-[var(--surface-1)] border border-[var(--border-strong)] shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden"
+        data-testid="puzzle-trainer-header"
+        className={`${
+          embedded ? "" : "sticky top-0 z-20 bg-[var(--surface-1)]/95 backdrop-blur-xs"
+        } flex items-center justify-between gap-2 pt-3 pb-2 px-4 sm:px-5 border-b border-[var(--border-subtle)] shrink-0`}
       >
-        {/* Sticky Top Header */}
-        <div
-          data-testid="puzzle-trainer-header"
-          className="sticky top-0 z-20 bg-[var(--surface-1)]/95 backdrop-blur-xs flex items-center justify-between gap-2 pt-3 pb-2 px-4 sm:px-5 border-b border-[var(--border-subtle)] shrink-0"
-        >
-          <div className="min-w-0">
-            <h2
-              id="puzzle-trainer-title"
-              className="text-sm sm:text-base font-bold text-white flex items-center gap-2"
-            >
-              <Puzzle className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-              <span>{t("puzzles.title")}</span>
-            </h2>
-            <p className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
-              {isSignedIn
-                ? t("puzzles.subtitleCloud")
-                : t("puzzles.subtitleLocal")}
-            </p>
-          </div>
+        <div className="min-w-0">
+          <h2
+            id="puzzle-trainer-title"
+            className="text-sm sm:text-base font-bold text-white flex items-center gap-2"
+          >
+            <Puzzle className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+            <span>{t("puzzles.title")}</span>
+          </h2>
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
+            {isSignedIn
+              ? t("puzzles.subtitleCloud")
+              : t("puzzles.subtitleLocal")}
+          </p>
+        </div>
+        {!embedded && (
           <button
             type="button"
             onClick={onClose}
@@ -533,10 +535,15 @@ export function PuzzleTrainerModal({
           >
             <X className="w-4 h-4" />
           </button>
-        </div>
+        )}
+      </div>
 
-        {/* Scrollable Modal Body */}
-        <div className="p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 overflow-y-auto flex-1 min-h-0">
+      {/* Body */}
+      <div
+        className={`p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 ${
+          embedded ? "" : "overflow-y-auto flex-1 min-h-0"
+        }`}
+      >
           {/* Queue Filter Tabs & Clean Inline Stats */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div
@@ -867,8 +874,24 @@ export function PuzzleTrainerModal({
               </div>
             </div>
           )}
-        </div>
       </div>
+    </div>
+  );
+
+  if (embedded) {
+    return trainerCard;
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="puzzle-trainer-title"
+      data-testid="puzzle-trainer-modal"
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+    >
+      {trainerCard}
     </div>
   );
 }
