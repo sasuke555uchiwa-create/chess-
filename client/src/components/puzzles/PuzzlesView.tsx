@@ -211,21 +211,28 @@ export function PuzzlesView({
   }, [puzzleActivity]);
 
   const activity = puzzleActivity ?? localActivity;
+  const activityRef = useRef<PuzzleActivityState>(activity);
+
+  useEffect(() => {
+    activityRef.current = activity;
+  }, [activity]);
 
   const commitActivity = useCallback(
-    (updater: (prev: PuzzleActivityState) => PuzzleActivityState) => {
-      setLocalActivity((prev) => {
-        const base = puzzleActivity ?? prev;
-        const next = saveLocalPuzzleActivity({
-          ...updater(base),
-          id: "progress",
-          updatedAt: new Date().toISOString(),
-        });
-        onPuzzleActivityChange?.(next);
-        return next;
+    (
+      updater: (prev: PuzzleActivityState) => PuzzleActivityState
+    ): PuzzleActivityState => {
+      const base = activityRef.current;
+      const next = saveLocalPuzzleActivity({
+        ...updater(base),
+        id: "progress",
+        updatedAt: new Date().toISOString(),
       });
+      activityRef.current = next;
+      setLocalActivity(next);
+      onPuzzleActivityChange?.(next);
+      return next;
     },
-    [puzzleActivity, onPuzzleActivityChange]
+    [onPuzzleActivityChange]
   );
 
   const rating = activity.rating;
@@ -541,36 +548,37 @@ export function PuzzlesView({
       usedHelp: boolean,
       markDaily: boolean
     ) => {
-      commitActivity((prev) => {
-        const nextRating = computePuzzleRatingUpdate(
-          prev.rating,
-          puzzleRating,
-          solved,
-          usedHelp
-        );
-        setRatingDelta(nextRating - prev.rating);
+      const prev = activityRef.current;
+      const nextRating = computePuzzleRatingUpdate(
+        prev.rating,
+        puzzleRating,
+        solved,
+        usedHelp
+      );
+      setRatingDelta(nextRating - prev.rating);
 
+      commitActivity((current) => {
         const nextSolvedIds = solved
-          ? Array.from(new Set([...prev.solvedIds, puzzleId])).slice(-500)
-          : prev.solvedIds;
+          ? Array.from(new Set([...current.solvedIds, puzzleId])).slice(-500)
+          : current.solvedIds;
         const nextAttemptedIds = Array.from(
-          new Set([...prev.attemptedIds, puzzleId])
+          new Set([...current.attemptedIds, puzzleId])
         ).slice(-500);
 
-        let nextDaily = prev.dailyStatus;
+        let nextDaily = current.dailyStatus;
         if (markDaily) {
-          const prevSameDay = prev.dailyStatus?.date === todayKey;
+          const prevSameDay = current.dailyStatus?.date === todayKey;
           nextDaily = {
             date: todayKey,
             puzzleId,
-            solved: (prevSameDay && prev.dailyStatus?.solved) || solved,
-            attempts: (prevSameDay ? prev.dailyStatus?.attempts ?? 0 : 0) + 1,
+            solved: (prevSameDay && current.dailyStatus?.solved) || solved,
+            attempts: (prevSameDay ? current.dailyStatus?.attempts ?? 0 : 0) + 1,
             updatedAt: new Date().toISOString(),
           };
         }
 
         return {
-          ...prev,
+          ...current,
           rating: nextRating,
           solvedIds: nextSolvedIds,
           attemptedIds: nextAttemptedIds,
