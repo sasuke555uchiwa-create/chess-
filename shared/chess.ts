@@ -543,6 +543,7 @@ export interface CoachSampleGame {
   userOutcome: "win" | "loss" | "draw";
   playedAt: string;
   worstBlunderMove: string;
+  worstBlunderPly?: number;
   worstCpLoss: number;
   reasonTag: CoachMistakePatternKey;
 }

@@ -120,6 +120,130 @@ function getGamePhaseForMove(ply: number, fenBefore: string): "opening" | "middl
   return "middlegame";
 }
 
+const PROPHYLACTIC_KING_TARGETS = new Set([
+  "a1",
+  "b1",
+  "c1",
+  "d1",
+  "e1",
+  "f1",
+  "g1",
+  "h1",
+  "g2",
+  "h2",
+  "a8",
+  "b8",
+  "c8",
+  "d8",
+  "e8",
+  "f8",
+  "g8",
+  "h8",
+  "g7",
+  "h7",
+]);
+
+const PIECE_VALUES_CP: Record<PieceSymbol, number> = {
+  p: 100,
+  n: 300,
+  b: 320,
+  r: 500,
+  q: 900,
+  k: 0,
+};
+
+export function getSideMaterialAdvantageCp(
+  fen: string,
+  userColor: "w" | "b"
+): number {
+  try {
+    const chess = new Chess(fen);
+    let userCp = 0;
+    let oppCp = 0;
+    for (const row of chess.board()) {
+      for (const sq of row) {
+        if (!sq || sq.type === "k") continue;
+        const val = PIECE_VALUES_CP[sq.type];
+        if (sq.color === userColor) userCp += val;
+        else oppCp += val;
+      }
+    }
+    return userCp - oppCp;
+  } catch {
+    return 0;
+  }
+}
+
+export function isCheckEvasionOrProphylacticKingMove(
+  fenBefore: string,
+  moveSan: string
+): boolean {
+  const clean = moveSan.trim();
+  if (!clean.startsWith("K")) return false;
+  try {
+    const chess = new Chess(fenBefore);
+    if (chess.inCheck()) {
+      return true;
+    }
+  } catch {
+    // fallback to target-square heuristic below
+  }
+  const stripped = clean.replace(/[+#!?]+$/, "");
+  const destMatch = stripped.match(/([a-h][1-8])$/);
+  if (destMatch && PROPHYLACTIC_KING_TARGETS.has(destMatch[1])) {
+    return true;
+  }
+  return false;
+}
+
+export function estimateRealTacticalLossCp(
+  moves: ParsedMoveStep[],
+  moveIdx: number,
+  userColor: "w" | "b"
+): number {
+  const move = moves[moveIdx];
+  if (!move) return 0;
+
+  const nextMove = moves[moveIdx + 1];
+  if (nextMove && nextMove.san.endsWith("#")) {
+    return 1000;
+  }
+
+  try {
+    const afterChess = new Chess(move.fenAfter);
+    if (afterChess.inCheck()) {
+      // Check itself isn't a blunder; measure actual net material loss
+    }
+  } catch {
+    // ignore
+  }
+
+  const beforeBalance = getSideMaterialAdvantageCp(move.fenBefore, userColor);
+  const compareFen = nextMove ? nextMove.fenAfter : move.fenAfter;
+  const afterReplyBalance = getSideMaterialAdvantageCp(compareFen, userColor);
+  const netMaterialDropCp = Math.max(0, beforeBalance - afterReplyBalance);
+
+  // Also check if two half-moves ahead finishes a capture exchange loss
+  const userFollowUp = moves[moveIdx + 2];
+  if (netMaterialDropCp > 0 && userFollowUp) {
+    const afterRecaptureBalance = getSideMaterialAdvantageCp(
+      userFollowUp.fenAfter,
+      userColor
+    );
+    const exchangeNetDropCp = Math.max(0, beforeBalance - afterRecaptureBalance);
+    if (exchangeNetDropCp > 0) {
+      return exchangeNetDropCp;
+    }
+    return 0;
+  }
+
+  if (netMaterialDropCp >= 100) {
+    return netMaterialDropCp;
+  }
+
+  return 0;
+}
+
 function didUserCastleByPly(moves: ParsedMoveStep[], userColor: "w" | "b", maxPly: number): boolean {
   for (const m of moves) {
     if (m.ply > maxPly) break;
@@ -257,31 +381,48 @@ export async function scanBulkGamesStatistically(
     else bucket.draws++;
     if (isEarlyLoss) {
       bucket.earlyLossesCount++;
-      recordPatternHit(
-        patternStats,
-        "opening_collapse",
-        160,
-        `${g.eco !== "—" ? `${g.eco} ` : ""}${g.openingName}`
-      );
-      if (!worstGamesMap.has(g.id)) {
-        const lastUserMove =
-          [...parsedMoves].reverse().find((m) => m.color === g.userColor)?.san ||
-          parsedMoves[parsedMoves.length - 1]?.san ||
-          "—";
-        worstGamesMap.set(g.id, {
-          id: g.id,
-          platform: g.platform,
-          url: g.url,
-          pgn: g.pgn,
-          openingName: g.openingName,
-          eco: g.eco,
-          userColor: g.userColor,
-          userOutcome: g.userOutcome,
-          playedAt: g.playedAt,
-          worstBlunderMove: lastUserMove,
-          worstCpLoss: 220,
-          reasonTag: "opening_collapse",
-        });
+      // Find the real tactical blunder (mate allowed or net material loss) in Stage 1 without using fake sentinel evals
+      let bestStage1Move: ParsedMoveStep | null = null;
+      let bestStage1LossCp = 0;
+      for (let mIdx = parsedMoves.length - 1; mIdx >= 0; mIdx--) {
+        const candidate = parsedMoves[mIdx];
+        if (candidate.color !== g.userColor) continue;
+        const lossCp = estimateRealTacticalLossCp(parsedMoves, mIdx, g.userColor);
+        const isProtectedKing = isCheckEvasionOrProphylacticKingMove(
+          candidate.fenBefore,
+          candidate.san
+        );
+        const minRequiredCp = isProtectedKing ? 150 : 100;
+        if (lossCp >= minRequiredCp && lossCp > bestStage1LossCp) {
+          bestStage1LossCp = lossCp;
+          bestStage1Move = candidate;
+        }
+      }
+
+      if (bestStage1Move && bestStage1LossCp > 0) {
+        recordPatternHit(
+          patternStats,
+          "opening_collapse",
+          bestStage1LossCp,
+          `${bestStage1Move.moveNumber}${bestStage1Move.color === "w" ? "." : "..."}${bestStage1Move.san}`
+        );
+        if (!worstGamesMap.has(g.id)) {
+          worstGamesMap.set(g.id, {
+            id: g.id,
+            platform: g.platform,
+            url: g.url,
+            pgn: g.pgn,
+            openingName: g.openingName,
+            eco: g.eco,
+            userColor: g.userColor,
+            userOutcome: g.userOutcome,
+            playedAt: g.playedAt,
+            worstBlunderMove: `${bestStage1Move.moveNumber}${bestStage1Move.color === "w" ? "." : "..."}${bestStage1Move.san}`,
+            worstBlunderPly: bestStage1Move.ply,
+            worstCpLoss: Math.round(bestStage1LossCp),
+            reasonTag: "opening_collapse",
+          });
+        }
       }
     }
     openingBuckets.set(openingKey, bucket);
@@ -310,8 +451,40 @@ export async function scanBulkGamesStatistically(
       });
     }
 
-    // Scan user moves for heuristic blunder clues
+    // Queue early-loss critical moves for real Stage 2 Stockfish evaluation (excluding bare prophylactic king moves)
     let gameCandidateAdded = 0;
+    if (isEarlyLoss) {
+      const userMoves = parsedMoves.filter((m) => m.color === g.userColor);
+      for (let uIdx = userMoves.length - 1; uIdx >= 0 && gameCandidateAdded < 2; uIdx--) {
+        const move = userMoves[uIdx];
+        if (move.moveNumber < 3) continue;
+        const isProtectedKing = isCheckEvasionOrProphylacticKingMove(
+          move.fenBefore,
+          move.san
+        );
+        const origIdx = parsedMoves.indexOf(move);
+        const tacticalLoss =
+          origIdx >= 0 ? estimateRealTacticalLossCp(parsedMoves, origIdx, g.userColor) : 0;
+        if (isProtectedKing && tacticalLoss < 150) continue;
+
+        candidateTasks.push({
+          gameIndex: idx,
+          game: g,
+          moves: parsedMoves,
+          openingKey,
+          ply: move.ply,
+          phase: "opening",
+          kind: "blunder_candidate",
+          move,
+          isTimeTrouble: false,
+          hasCastledBefore: didUserCastleByPly(parsedMoves, g.userColor, move.ply),
+          heuristicWeight: 52 + (tacticalLoss >= 100 ? 30 : 0) + Math.max(0, 15 - Math.floor(idx / 6)),
+        });
+        gameCandidateAdded++;
+      }
+    }
+
+    // Scan user moves for heuristic blunder clues
     for (let mIdx = 0; mIdx < parsedMoves.length; mIdx++) {
       const move = parsedMoves[mIdx];
       if (move.color !== g.userColor) continue;
@@ -319,14 +492,21 @@ export async function scanBulkGamesStatistically(
       const remainingClock = hasClocks ? clocks[mIdx] ?? null : null;
       const isTimeTrouble =
         remainingClock !== null && remainingClock <= 20 && move.moveNumber >= 12;
+      const realTacticalLoss = estimateRealTacticalLossCp(
+        parsedMoves,
+        mIdx,
+        g.userColor
+      );
       if (isTimeTrouble && g.userOutcome === "loss" && mIdx >= parsedMoves.length - 6) {
         timeTroubleFlags++;
-        recordPatternHit(
-          patternStats,
-          "time_trouble",
-          140,
-          `${move.moveNumber}${move.color === "w" ? "." : "..."}${move.san}`
-        );
+        if (realTacticalLoss >= 100) {
+          recordPatternHit(
+            patternStats,
+            "time_trouble",
+            realTacticalLoss,
+            `${move.moveNumber}${move.color === "w" ? "." : "..."}${move.san}`
+          );
+        }
       }
 
       if (move.moveNumber >= 6 && gameCandidateAdded < 2) {
@@ -337,14 +517,29 @@ export async function scanBulkGamesStatistically(
         });
 
         const phase = getGamePhaseForMove(move.ply, move.fenBefore);
+        const isProtectedKing = isCheckEvasionOrProphylacticKingMove(
+          move.fenBefore,
+          move.san
+        );
         const leftHanging = motifs.newlyLeftHanging.length > 0;
-        const lostCastle = motifs.lostCastlingRights || (!castledBy14 && move.moveNumber >= 13 && motifs.kingZonePressureDelta > 0);
+        const lostCastle =
+          !isProtectedKing &&
+          (motifs.lostCastlingRights ||
+            (!castledBy14 &&
+              move.moveNumber >= 13 &&
+              motifs.kingZonePressureDelta > 0));
         const endgameMoment = phase === "endgame" && g.userOutcome !== "win";
 
-        if (leftHanging || lostCastle || endgameMoment || isTimeTrouble) {
+        // Skip check-evasion / prophylactic corner king moves unless genuine material/hanging crisis
+        if (isProtectedKing && !leftHanging && realTacticalLoss < 150) {
+          continue;
+        }
+
+        if (leftHanging || lostCastle || endgameMoment || isTimeTrouble || realTacticalLoss >= 150) {
           const weight =
             (g.userOutcome === "loss" ? 40 : 15) +
             (leftHanging ? 25 : 0) +
+            (realTacticalLoss >= 150 ? 25 : 0) +
             (lostCastle ? 18 : 0) +
             (endgameMoment ? 20 : 0) +
             (isTimeTrouble ? 18 : 0) +
@@ -819,7 +1014,15 @@ export async function runBulkGameProfiling(params: {
 
         phaseLosses[task.phase].push(Math.min(600, cpLoss));
 
-        if (cpLoss >= 95 || winDrop >= 11) {
+        const isProtectedKing = isCheckEvasionOrProphylacticKingMove(
+          task.move.fenBefore,
+          task.move.san
+        );
+        const qualifiesForConfirm = isProtectedKing
+          ? cpLoss >= 150
+          : cpLoss >= 95 || winDrop >= 11;
+
+        if (qualifiesForConfirm) {
           confirmedBlunders.push({
             task,
             cpLoss,
@@ -838,6 +1041,17 @@ export async function runBulkGameProfiling(params: {
     const topBlundersToDeepen = confirmedBlunders
       .sort((a, b) => b.cpLoss - a.cpLoss)
       .slice(0, 12);
+
+    const stockfishEvaluatedGameIds = new Set<string>();
+    for (const task of blunderTasks) {
+      stockfishEvaluatedGameIds.add(task.game.id);
+    }
+    for (const evaluatedId of Array.from(stockfishEvaluatedGameIds)) {
+      const prelim = scan.worstGamesMap.get(evaluatedId);
+      if (prelim && prelim.reasonTag === "opening_collapse" && prelim.worstCpLoss < 100) {
+        scan.worstGamesMap.delete(evaluatedId);
+      }
+    }
 
     for (const item of topBlundersToDeepen) {
       if (signal?.aborted) {
@@ -884,6 +1098,12 @@ export async function runBulkGameProfiling(params: {
       );
       const deepCpLoss = Math.max(0, cpBefore - cpAfter);
 
+      const isProtectedKing = isCheckEvasionOrProphylacticKingMove(
+        move.fenBefore,
+        move.san
+      );
+      const deepThresholdCp = isProtectedKing ? 150 : 85;
+
       const patternKey = classifyMistakeFromPosition({
         phase: item.task.phase,
         fenBefore: move.fenBefore,
@@ -896,7 +1116,7 @@ export async function runBulkGameProfiling(params: {
       });
 
       const moveNotation = `${move.moveNumber}${move.color === "w" ? "." : "..."}${move.san}`;
-      if (deepCpLoss >= 85) {
+      if (deepCpLoss >= deepThresholdCp) {
         recordPatternHit(scan.patternStats, patternKey, deepCpLoss, moveNotation);
         const existingWorst = scan.worstGamesMap.get(item.task.game.id);
         if (!existingWorst || deepCpLoss > existingWorst.worstCpLoss) {
@@ -911,6 +1131,7 @@ export async function runBulkGameProfiling(params: {
             userOutcome: item.task.game.userOutcome,
             playedAt: item.task.game.playedAt,
             worstBlunderMove: moveNotation,
+            worstBlunderPly: move.ply,
             worstCpLoss: Math.round(deepCpLoss),
             reasonTag: patternKey,
           });

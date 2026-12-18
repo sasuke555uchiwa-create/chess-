@@ -560,6 +560,13 @@ const EN = {
   "learn.criticalWarning": "Avoid {blunder}",
   "learn.criticalFind": "Find {best}",
   "learn.wdlLabel": "W {w}% · D {d}% · B {b}%",
+  "learn.dueBadge": "{count} due",
+  "learn.dueZero": "0 due",
+  "learn.reviewDueCta": "Review Due ({count})",
+  "learn.whyFailsPrefix": "Why this fails:",
+  "learn.weakestFilterBadge": "Focused on your top {count} weakest openings",
+  "learn.showAllPersonalBtn": "Show All",
+  "learn.nodeProgressRatio": "{done}/{total}",
 
   // Phase 1: AI Coach Shell (Phase 2 Ready)
   "coachView.title": "AI Coach Studio",
@@ -623,11 +630,14 @@ const EN = {
   "coach2.summary.openingStats": "{games}g · {winRate}%",
   "coach2.summary.topMistakes": "Top Mistake Patterns",
   "coach2.summary.noMistakes": "No dominant blunder pattern flagged.",
-  "coach2.summary.mistakeDetail": "{count}x · -{cp} cp",
+  "coach2.summary.mistakeDetail": "{count}x · {loss} pawns",
   "coach2.summary.worstGames": "Worst Sample Games",
   "coach2.summary.noWorstGames": "No sample blunder games recorded.",
   "coach2.summary.analyzeOnBoard": "Analyze on Board",
   "coach2.summary.viewExternal": "Open original game",
+  "coach2.summary.kpiWinRate": "Win {pct}%",
+  "coach2.summary.kpiTopWeakness": "Top: {label}",
+  "coach2.summary.kpiWorstOpening": "Weakest: {eco}",
   "coach2.pattern.hanging_pieces": "Leaving pieces undefended",
   "coach2.pattern.king_safety": "King safety & delayed castling",
   "coach2.pattern.endgame_conversion": "Endgame conversion slips",
@@ -660,6 +670,9 @@ const EN = {
   "coach2.chat.sourcesLabel": "Grounded Sources",
   "coach2.chat.errorGeneric": "Could not reach AI Coach right now. Please try again.",
   "coach2.chat.errorTimeout": "AI Coach timed out after 30s. Please retry.",
+  "coach2.chat.composerHint": "Enter to send · Shift+Enter for newline",
+  "coach2.chat.citedGamesLabel": "Referenced Games",
+  "coach2.chat.streamingBadge": "Streaming...",
 } as const;
 
 export type TranslationKey = keyof typeof EN;
@@ -1212,6 +1225,13 @@ const FR: Record<TranslationKey, string> = {
   "learn.criticalWarning": "Éviter {blunder}",
   "learn.criticalFind": "Trouver {best}",
   "learn.wdlLabel": "B {w}% · N {d}% · No {b}%",
+  "learn.dueBadge": "{count} à réviser",
+  "learn.dueZero": "0 à réviser",
+  "learn.reviewDueCta": "Réviser ({count})",
+  "learn.whyFailsPrefix": "Pourquoi cela échoue :",
+  "learn.weakestFilterBadge": "Ciblé sur vos {count} pires ouvertures",
+  "learn.showAllPersonalBtn": "Tout afficher",
+  "learn.nodeProgressRatio": "{done}/{total}",
 
   // Phase 1: AI Coach Shell (Phase 2 Ready)
   "coachView.title": "Studio Coach IA",
@@ -1275,11 +1295,14 @@ const FR: Record<TranslationKey, string> = {
   "coach2.summary.openingStats": "{games}p · {winRate}%",
   "coach2.summary.topMistakes": "Schémas d'erreurs fréquents",
   "coach2.summary.noMistakes": "Aucun schéma d'erreur dominant relevé.",
-  "coach2.summary.mistakeDetail": "{count}x · -{cp} cp",
+  "coach2.summary.mistakeDetail": "{count}x · {loss} pions",
   "coach2.summary.worstGames": "Pires parties d'exemple",
   "coach2.summary.noWorstGames": "Aucune partie d'exemple enregistrée.",
   "coach2.summary.analyzeOnBoard": "Analyser sur l'échiquier",
   "coach2.summary.viewExternal": "Ouvrir la partie d'origine",
+  "coach2.summary.kpiWinRate": "{pct}% vict.",
+  "coach2.summary.kpiTopWeakness": "Priorité : {label}",
+  "coach2.summary.kpiWorstOpening": "Pire : {eco}",
   "coach2.pattern.hanging_pieces": "Pièces laissées en prise",
   "coach2.pattern.king_safety": "Sécurité du roi & roque tardif",
   "coach2.pattern.endgame_conversion": "Erreurs de conversion en finale",
@@ -1312,6 +1335,9 @@ const FR: Record<TranslationKey, string> = {
   "coach2.chat.sourcesLabel": "Sources vérifiées",
   "coach2.chat.errorGeneric": "Impossible de joindre le Coach IA pour le moment. Réessayez.",
   "coach2.chat.errorTimeout": "Le Coach IA n'a pas répondu à temps (30 s). Veuillez réessayer.",
+  "coach2.chat.composerHint": "Entrée pour envoyer · Maj+Entrée pour nouvelle ligne",
+  "coach2.chat.citedGamesLabel": "Parties citées",
+  "coach2.chat.streamingBadge": "Réponse en direct...",
 };
 
 const AR: Record<TranslationKey, string> = {
@@ -1862,6 +1888,13 @@ const AR: Record<TranslationKey, string> = {
   "learn.criticalWarning": "تجنّب {blunder}",
   "learn.criticalFind": "أوجد {best}",
   "learn.wdlLabel": "أبيض {w}% · تعادل {d}% · أسود {b}%",
+  "learn.dueBadge": "{count} مستحقة",
+  "learn.dueZero": "0 مستحقة",
+  "learn.reviewDueCta": "مراجعة المستحقة ({count})",
+  "learn.whyFailsPrefix": "سبب فشل هذه النقلة:",
+  "learn.weakestFilterBadge": "مركّز على أضعف {count} افتتاحات لديك",
+  "learn.showAllPersonalBtn": "عرض الكل",
+  "learn.nodeProgressRatio": "{done}/{total}",
 
   // Phase 1: AI Coach Shell (Phase 2 Ready)
   "coachView.title": "استوديو المدرب الذكي",
@@ -1925,11 +1958,14 @@ const AR: Record<TranslationKey, string> = {
   "coach2.summary.openingStats": "{games} م · {winRate}%",
   "coach2.summary.topMistakes": "أبرز أنماط الأخطاء",
   "coach2.summary.noMistakes": "لا توجد أنماط أخطاء طاغية مسجّلة.",
-  "coach2.summary.mistakeDetail": "{count} مرة · -{cp} cp",
+  "coach2.summary.mistakeDetail": "{count} مرة · {loss} بيدق",
   "coach2.summary.worstGames": "أسوأ المباريات النموذجية",
   "coach2.summary.noWorstGames": "لا توجد مباريات نموذجية مسجّلة.",
   "coach2.summary.analyzeOnBoard": "تحليل على الرقعة",
   "coach2.summary.viewExternal": "فتح المباراة الأصلية",
+  "coach2.summary.kpiWinRate": "فوز {pct}%",
+  "coach2.summary.kpiTopWeakness": "الأبرز: {label}",
+  "coach2.summary.kpiWorstOpening": "الأضعف: {eco}",
   "coach2.pattern.hanging_pieces": "ترك القطع دون حماية",
   "coach2.pattern.king_safety": "أمان الملك وتأخر التبييت",
   "coach2.pattern.endgame_conversion": "تعثّر حسم النهايات",
@@ -1962,6 +1998,9 @@ const AR: Record<TranslationKey, string> = {
   "coach2.chat.sourcesLabel": "مصادر موثّقة",
   "coach2.chat.errorGeneric": "تعذّر الوصول إلى المدرب الذكي حاليًا. حاول مرة أخرى.",
   "coach2.chat.errorTimeout": "انتهت مهلة استجابة المدرب الذكي (30 ثانية). أعد المحاولة.",
+  "coach2.chat.composerHint": "اضغط Enter للإرسال · Shift+Enter لسطر جديد",
+  "coach2.chat.citedGamesLabel": "مباريات مشار إليها",
+  "coach2.chat.streamingBadge": "جارٍ البث المباشر...",
 };
 
 export const TRANSLATIONS: Record<AppLanguage, Record<TranslationKey, string>> = {

@@ -16,6 +16,7 @@ import {
   extractUpstreamErrorMeta,
   generateCoachContentWithFallback,
   sanitizeErrorDetail,
+  streamCoachContentWithFallback,
   testGeminiKeyWithFallback,
   type GenerateContentClientLike,
 } from "./coachChatHelper";
@@ -459,5 +460,58 @@ describe("Server security, rate limits, share validation, and API key handling",
     expect(invalidBody.errorCode).toBe("INVALID_API_KEY");
     expect(invalidBody.error).toBeTruthy();
   });
+
+  it("streams Gemini delta chunks incrementally and falls back on 404 / tool errors before first token", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const modelsTried: string[] = [];
+    const streamingClient: GenerateContentClientLike = {
+      models: {
+        generateContent: vi.fn(async () => ({ text: "unused" })),
+        generateContentStream: vi.fn(async ({ model, config }) => {
+          modelsTried.push(`${model}:${Boolean(config?.tools?.length)}`);
+          if (model === "gemini-3.5-flash-lite") {
+            const err = new Error("models/gemini-3.5-flash-lite not found") as Error & {
+              status?: number;
+            };
+            err.status = 404;
+            throw err;
+          }
+          if (config?.tools?.length) {
+            const err = new Error("Google Search tool unsupported") as Error & {
+              status?: number;
+            };
+            err.status = 400;
+            throw err;
+          }
+          async function* gen() {
+            yield { text: "Focus on " };
+            yield { text: "center control (-1.4)." };
+          }
+          return gen();
+        }),
+      },
+    };
+
+    const deltas: string[] = [];
+    const streamRes = await streamCoachContentWithFallback({
+      ai: streamingClient,
+      model: "gemini-3.5-flash-lite",
+      contents: "Coach me",
+      systemInstruction: "Be concise.",
+      onDelta: (piece) => deltas.push(piece),
+    });
+
+    expect(deltas).toEqual(["Focus on ", "center control (-1.4)."]);
+    expect(streamRes.text).toBe("Focus on center control (-1.4).");
+    expect(streamRes.modelUsed).toBe("gemini-3.5-flash");
+    expect(streamRes.usedGoogleSearch).toBe(false);
+    expect(modelsTried).toEqual([
+      "gemini-3.5-flash-lite:true",
+      "gemini-3.5-flash:true",
+      "gemini-3.5-flash:false",
+    ]);
+  });
 });
+
 

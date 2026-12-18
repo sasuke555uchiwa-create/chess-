@@ -25,6 +25,7 @@ export interface LoadedGameMeta {
   blackAvatar?: string | null;
   whiteTitle?: string | null;
   blackTitle?: string | null;
+  initialPly?: number;
 }
 
 interface ImportPanelProps {

@@ -21,6 +21,12 @@ export function buildCoachChatSystemInstruction(params: {
         ? "Répondez en français clair, structuré et encourageant. Utilisez la notation algébrique standard (ex. Cf3, O-O, Fc4 ou Nf3, O-O, Bc4) de façon lisible."
         : "Respond in clear, structured, encouraging English. Use standard algebraic chess notation (e.g., Nf3, O-O, Bc4).";
 
+  const formatSignedPawns = (cp: number): string => {
+    const val = cp / 100;
+    const formatted = val.toFixed(1);
+    return val > 0 ? `+${formatted}` : formatted;
+  };
+
   const profileSection = profile
     ? [
         `PLAYER BULK PROFILE (${profile.totalGamesAnalyzed} games analyzed from ${profile.sourcePlatform}):`,
@@ -32,14 +38,14 @@ export function buildCoachChatSystemInstruction(params: {
         ...(profile.weakestOpenings.length > 0
           ? profile.weakestOpenings.map(
               (o, i) =>
-                `  ${i + 1}. ${o.eco} ${o.openingName} (${o.color === "w" ? "White" : "Black"}): ${o.gamesCount} games, ${o.winRatePct}% win rate (${o.wins}W/${o.draws}D/${o.losses}L), earlyLosses=${o.earlyLossesCount}, avgMove12Eval=${o.avgEvalAfter12Cp !== null ? `${(o.avgEvalAfter12Cp / 100).toFixed(2)}` : "N/A"}`
+                `  ${i + 1}. ${o.eco} ${o.openingName} (${o.color === "w" ? "White" : "Black"}): ${o.gamesCount} games, ${o.winRatePct}% win rate (${o.wins}W/${o.draws}D/${o.losses}L), earlyLosses=${o.earlyLossesCount}, avgMove12Eval=${o.avgEvalAfter12Cp !== null ? `${formatSignedPawns(o.avgEvalAfter12Cp)} pawns` : "N/A"}`
             )
           : ["  (No repeating weak openings detected yet)"]),
         `- Top Recurring Mistake Patterns:`,
         ...(profile.topMistakePatterns.length > 0
           ? profile.topMistakePatterns.map(
               (p, i) =>
-                `  ${i + 1}. ${p.patternKey} (${p.count}x, avg loss ${p.avgCpLoss} cp; sample moves: ${p.sampleMoves.join(", ") || "N/A"})`
+                `  ${i + 1}. ${p.patternKey} (${p.count}x, avg loss ${(p.avgCpLoss / 100).toFixed(1)} pawns; sample moves: ${p.sampleMoves.join(", ") || "N/A"})`
             )
           : ["  (No dominant pattern flagged)"]),
         `- Worst Sample Games (cite these real games & URLs when illustrating mistakes):`,
@@ -48,7 +54,7 @@ export function buildCoachChatSystemInstruction(params: {
               .slice(0, 8)
               .map(
                 (g, i) =>
-                  `  ${i + 1}. ${g.eco} ${g.openingName} (${g.userColor === "w" ? "White" : "Black"}, ${g.userOutcome}) — Blunder: ${g.worstBlunderMove} (-${g.worstCpLoss} cp, ${g.reasonTag}) — ${g.url}`
+                  `  ${i + 1}. ${g.eco} ${g.openingName} (${g.userColor === "w" ? "White" : "Black"}, ${g.userOutcome}) — Blunder: ${g.worstBlunderMove} (-${(g.worstCpLoss / 100).toFixed(1)} pawns, ${g.reasonTag}) — ${g.url}`
               )
           : ["  (No sample blunder games stored)"]),
       ].join("\n")
@@ -80,6 +86,7 @@ export function buildCoachChatSystemInstruction(params: {
     "You are Mirqab AI Chess Coach, a grandmaster-level personal trainer.",
     langDirective,
     "Ground every diagnosis strictly in the player's actual bulk game profile data below—never invent fake games or statistics.",
+    "Always report engine evaluations and eval losses in pawns (for example -2.2 or +1.4 pawns), never in raw centipawns (never write -220 or -220 cp).",
     profileSection,
     courseGuidance,
   ].join("\n\n");
@@ -594,6 +601,15 @@ export function buildLocalizedCoachErrorMessage(
 
 export type CoachGenerateContents = string | GenerateContentTurn[];
 
+export interface GenerateContentResponseChunkLike {
+  text?: string;
+  candidates?: Array<{
+    groundingMetadata?: {
+      groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+    };
+  }>;
+}
+
 export interface GenerateContentClientLike {
   models: {
     generateContent: (params: {
@@ -604,14 +620,16 @@ export interface GenerateContentClientLike {
         tools?: Array<{ googleSearch: Record<string, never> }>;
         abortSignal?: AbortSignal;
       };
-    }) => Promise<{
-      text?: string;
-      candidates?: Array<{
-        groundingMetadata?: {
-          groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
-        };
-      }>;
-    }>;
+    }) => Promise<GenerateContentResponseChunkLike>;
+    generateContentStream?: (params: {
+      model: string;
+      contents: CoachGenerateContents;
+      config?: {
+        systemInstruction?: string;
+        tools?: Array<{ googleSearch: Record<string, never> }>;
+        abortSignal?: AbortSignal;
+      };
+    }) => Promise<AsyncIterable<GenerateContentResponseChunkLike>>;
   };
 }
 
@@ -713,6 +731,208 @@ export async function generateCoachContentWithFallback(params: {
         return await callOnce(candidateModel, false);
       } catch (plainErr) {
         lastError = plainErr;
+        if (hasNextCandidate && isModelNotFoundError(plainErr, apiKey)) {
+          const plainMeta = extractUpstreamErrorMeta(plainErr, apiKey);
+          console.warn("[Coach AI Warning]", {
+            route: routeLabel,
+            model: candidateModel,
+            action: "fallback_model_on_404",
+            nextModel: candidates[i + 1],
+            status: plainMeta.status,
+            code: plainMeta.code,
+            message: plainMeta.detail,
+          });
+          continue;
+        }
+        throw plainErr;
+      }
+    }
+  }
+
+  throw lastError ?? new Error("All Gemini model candidates failed.");
+}
+
+export async function streamCoachContentWithFallback(params: {
+  ai: GenerateContentClientLike;
+  model: string;
+  contents: CoachGenerateContents;
+  systemInstruction: string;
+  timeoutMs?: number;
+  apiKey?: string | null;
+  routeLabel?: string;
+  abortSignal?: AbortSignal;
+  onDelta: (chunkText: string) => void;
+}): Promise<{
+  text: string;
+  citations: CoachChatCitation[];
+  usedGoogleSearch: boolean;
+  modelUsed: string;
+}> {
+  const {
+    ai,
+    model,
+    contents,
+    systemInstruction,
+    timeoutMs = 28000,
+    apiKey,
+    routeLabel = "/api/coach/chat",
+    abortSignal,
+    onDelta,
+  } = params;
+
+  if (typeof ai.models.generateContentStream !== "function") {
+    const res = await generateCoachContentWithFallback({
+      ai,
+      model,
+      contents,
+      systemInstruction,
+      timeoutMs,
+      apiKey,
+      routeLabel,
+    });
+    onDelta(res.text);
+    return res;
+  }
+
+  const streamOnce = async (candidateModel: string, withSearch: boolean) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const onExternalAbort = () => controller.abort();
+    if (abortSignal) {
+      if (abortSignal.aborted) controller.abort();
+      else abortSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+
+    let fullText = "";
+    const citationsMap = new Map<string, CoachChatCitation>();
+
+    try {
+      const iterable = await ai.models.generateContentStream!({
+        model: candidateModel,
+        contents,
+        config: {
+          systemInstruction,
+          ...(withSearch ? { tools: [{ googleSearch: {} }] } : {}),
+          abortSignal: controller.signal,
+        },
+      });
+
+      for await (const chunk of iterable) {
+        if (controller.signal.aborted) {
+          throw new DOMException("Aborted", "AbortError");
+        }
+        const piece = typeof chunk?.text === "string" ? chunk.text : "";
+        if (piece) {
+          fullText += piece;
+          onDelta(piece);
+        }
+        if (withSearch) {
+          for (const c of extractGroundingCitationsFromResponse(chunk)) {
+            if (!citationsMap.has(c.url) && citationsMap.size < 8) {
+              citationsMap.set(c.url, c);
+            }
+          }
+        }
+      }
+
+      const trimmed = fullText.trim();
+      if (!trimmed) {
+        throw new Error("Empty response from Gemini model.");
+      }
+
+      return {
+        text: trimmed,
+        citations: Array.from(citationsMap.values()),
+        usedGoogleSearch: withSearch,
+        modelUsed: candidateModel,
+        emittedAnyText: fullText.length > 0,
+      };
+    } catch (err) {
+      if (err && typeof err === "object") {
+        (err as { __emittedAnyText?: boolean }).__emittedAnyText =
+          fullText.length > 0;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (abortSignal) {
+        abortSignal.removeEventListener("abort", onExternalAbort);
+      }
+    }
+  };
+
+  const candidates = buildGeminiModelCandidates(model);
+  let lastError: unknown = null;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const candidateModel = candidates[i];
+    const hasNextCandidate = i + 1 < candidates.length;
+
+    try {
+      const res = await streamOnce(candidateModel, true);
+      return {
+        text: res.text,
+        citations: res.citations,
+        usedGoogleSearch: res.usedGoogleSearch,
+        modelUsed: res.modelUsed,
+      };
+    } catch (searchErr) {
+      lastError = searchErr;
+      const emitted = Boolean(
+        searchErr &&
+          typeof searchErr === "object" &&
+          (searchErr as { __emittedAnyText?: boolean }).__emittedAnyText
+      );
+      if (emitted) {
+        throw searchErr;
+      }
+
+      if (hasNextCandidate && isModelNotFoundError(searchErr, apiKey)) {
+        const meta = extractUpstreamErrorMeta(searchErr, apiKey);
+        console.warn("[Coach AI Warning]", {
+          route: routeLabel,
+          model: candidateModel,
+          action: "fallback_model_on_404",
+          nextModel: candidates[i + 1],
+          status: meta.status,
+          code: meta.code,
+          message: meta.detail,
+        });
+        continue;
+      }
+
+      if (!shouldRetryWithoutGoogleSearch(searchErr, apiKey)) {
+        throw searchErr;
+      }
+
+      const meta = extractUpstreamErrorMeta(searchErr, apiKey);
+      console.warn("[Coach AI Warning]", {
+        route: routeLabel,
+        model: candidateModel,
+        action: "retry_without_google_search",
+        status: meta.status,
+        code: meta.code,
+        message: meta.detail,
+      });
+
+      try {
+        const plainRes = await streamOnce(candidateModel, false);
+        return {
+          text: plainRes.text,
+          citations: plainRes.citations,
+          usedGoogleSearch: plainRes.usedGoogleSearch,
+          modelUsed: plainRes.modelUsed,
+        };
+      } catch (plainErr) {
+        lastError = plainErr;
+        const plainEmitted = Boolean(
+          plainErr &&
+            typeof plainErr === "object" &&
+            (plainErr as { __emittedAnyText?: boolean }).__emittedAnyText
+        );
+        if (plainEmitted) {
+          throw plainErr;
+        }
         if (hasNextCandidate && isModelNotFoundError(plainErr, apiKey)) {
           const plainMeta = extractUpstreamErrorMeta(plainErr, apiKey);
           console.warn("[Coach AI Warning]", {

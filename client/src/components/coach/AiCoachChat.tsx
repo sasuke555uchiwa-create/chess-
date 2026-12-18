@@ -1,4 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   AlertCircle,
   BookOpen,
@@ -9,6 +11,7 @@ import {
   Filter,
   KeyRound,
   Loader2,
+  Play,
   RefreshCw,
   RotateCcw,
   Send,
@@ -32,6 +35,11 @@ import {
   dedupeConsecutiveUserMessages,
 } from "@/lib/cloudSync";
 import type { TranslationKey } from "@/lib/i18n";
+import {
+  findCitedSampleGames,
+  formatCpAsPawns,
+  splitBidiChessSegments,
+} from "./coachMarkdownUtils";
 
 interface AiCoachChatProps {
   profile: CoachPlayerProfile;
@@ -43,154 +51,167 @@ interface AiCoachChatProps {
   onOpenSettings?: () => void;
 }
 
-function renderInlineFormatted(text: string): React.ReactNode[] {
-  const nodes: React.ReactNode[] = [];
-  // Split inline bold **...**, inline code `...`, or markdown links [label](url) / bare https urls
-  const tokenRegex =
-    /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s)>\]]+)/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let keyIdx = 0;
-
-  while ((match = tokenRegex.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
-    }
-    const token = match[0];
-    if (token.startsWith("**") && token.endsWith("**")) {
-      nodes.push(
-        <strong key={`b-${keyIdx++}`} className="font-semibold text-white">
-          {token.slice(2, -2)}
-        </strong>
-      );
-    } else if (token.startsWith("`") && token.endsWith("`")) {
-      nodes.push(
-        <code
-          key={`c-${keyIdx++}`}
-          dir="ltr"
-          className="px-1.5 py-0.5 rounded bg-[var(--surface-2)] font-mono text-[11px] text-[#A7E16C]"
-        >
-          {token.slice(1, -1)}
-        </code>
-      );
-    } else if (token.startsWith("[")) {
-      const linkMatch = token.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
-      if (linkMatch) {
-        nodes.push(
-          <a
-            key={`l-${keyIdx++}`}
-            href={linkMatch[2]}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[#A7E16C] underline underline-offset-2 hover:text-white inline-flex items-center gap-0.5"
-          >
-            <span>{linkMatch[1]}</span>
-          </a>
-        );
-      } else {
-        nodes.push(token);
-      }
-    } else if (/^https?:\/\//i.test(token)) {
-      nodes.push(
-        <a
-          key={`u-${keyIdx++}`}
-          href={token}
-          target="_blank"
-          rel="noopener noreferrer"
-          dir="ltr"
-          className="text-[#A7E16C] underline underline-offset-2 hover:text-white break-all"
-        >
-          {token}
-        </a>
-      );
-    } else {
-      nodes.push(token);
-    }
-    lastIndex = match.index + token.length;
-  }
-
-  if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
-  }
-  return nodes;
+function renderBidiText(text: string): React.ReactNode {
+  const segments = splitBidiChessSegments(text);
+  if (segments.length === 0) return text;
+  if (segments.length === 1 && !segments[0].ltr) return text;
+  return segments.map((seg, idx) =>
+    seg.ltr ? (
+      <bdi
+        key={idx}
+        dir="ltr"
+        style={{ direction: "ltr", unicodeBidi: "isolate-override" }}
+        className="inline-block font-mono text-[0.94em] text-[#E5E7EB]"
+      >
+        {seg.text}
+      </bdi>
+    ) : (
+      <React.Fragment key={idx}>{seg.text}</React.Fragment>
+    )
+  );
 }
 
-function CoachMessageBody({ text }: { text: string }) {
-  const lines = text.split(/\r?\n/);
-  const blocks: React.ReactNode[] = [];
-  let listItems: { ordered: boolean; items: string[] } | null = null;
-  let keyCounter = 0;
-
-  const flushList = () => {
-    if (!listItems) return;
-    const Tag = listItems.ordered ? "ol" : "ul";
-    blocks.push(
-      <Tag
-        key={`list-${keyCounter++}`}
-        className={`space-y-1.5 ps-5 ${
-          listItems.ordered ? "list-decimal" : "list-disc"
-        } text-xs sm:text-[13px] text-[var(--text-secondary)]`}
-      >
-        {listItems.items.map((item, idx) => (
-          <li key={idx} className="leading-relaxed">
-            {renderInlineFormatted(item)}
-          </li>
-        ))}
-      </Tag>
-    );
-    listItems = null;
-  };
-
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) {
-      flushList();
-      continue;
+function renderBidiChildren(children: React.ReactNode): React.ReactNode {
+  return React.Children.map(children, (child) => {
+    if (typeof child === "string") {
+      return renderBidiText(child);
     }
+    return child;
+  });
+}
 
-    const bulletMatch = trimmed.match(/^[-*•]\s+(.+)$/);
-    if (bulletMatch) {
-      if (listItems && listItems.ordered) flushList();
-      if (!listItems) listItems = { ordered: false, items: [] };
-      listItems.items.push(bulletMatch[1]);
-      continue;
-    }
-
-    const numMatch = trimmed.match(/^\d+[.)]\s+(.+)$/);
-    if (numMatch) {
-      if (listItems && !listItems.ordered) flushList();
-      if (!listItems) listItems = { ordered: true, items: [] };
-      listItems.items.push(numMatch[1]);
-      continue;
-    }
-
-    flushList();
-
-    const headingMatch = trimmed.match(/^#{1,3}\s+(.+)$/);
-    if (headingMatch) {
-      blocks.push(
-        <h4
-          key={`h-${keyCounter++}`}
-          className="text-xs sm:text-sm font-bold text-white pt-1"
+const MARKDOWN_COMPONENTS: Components = {
+  p: ({ children }) => (
+    <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] leading-relaxed">
+      {renderBidiChildren(children)}
+    </p>
+  ),
+  h1: ({ children }) => (
+    <h3 className="text-sm sm:text-[15px] font-bold text-white pt-1.5">
+      {renderBidiChildren(children)}
+    </h3>
+  ),
+  h2: ({ children }) => (
+    <h4 className="text-xs sm:text-sm font-bold text-white pt-1.5">
+      {renderBidiChildren(children)}
+    </h4>
+  ),
+  h3: ({ children }) => (
+    <h5 className="text-xs sm:text-[13px] font-bold text-white pt-1">
+      {renderBidiChildren(children)}
+    </h5>
+  ),
+  ul: ({ children }) => (
+    <ul className="space-y-2 ps-5 my-2 list-disc text-xs sm:text-[13px] text-[var(--text-secondary)]">
+      {children}
+    </ul>
+  ),
+  ol: ({ children }) => (
+    <ol className="space-y-2 ps-5 my-2 list-decimal text-xs sm:text-[13px] text-[var(--text-secondary)]">
+      {children}
+    </ol>
+  ),
+  li: ({ children }) => (
+    <li className="leading-relaxed">{renderBidiChildren(children)}</li>
+  ),
+  strong: ({ children }) => (
+    <strong className="font-semibold text-white">
+      {renderBidiChildren(children)}
+    </strong>
+  ),
+  em: ({ children }) => (
+    <em className="italic text-[#E2E8F0]">{renderBidiChildren(children)}</em>
+  ),
+  hr: () => <hr className="my-3 border-t border-[var(--border-strong)]/60" />,
+  blockquote: ({ children }) => (
+    <blockquote className="border-s-2 border-[#81B64C]/60 ps-3 my-2 text-xs text-[var(--text-muted)] italic">
+      {renderBidiChildren(children)}
+    </blockquote>
+  ),
+  del: ({ children }) => (
+    <del className="line-through opacity-80">{renderBidiChildren(children)}</del>
+  ),
+  code: ({ className, children }) => {
+    const isBlock = Boolean(className && className.includes("language-"));
+    if (isBlock) {
+      return (
+        <pre
+          dir="ltr"
+          style={{ direction: "ltr", unicodeBidi: "isolate" }}
+          className="my-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)] p-2.5 overflow-x-auto font-mono text-[11px] text-[#A7E16C]"
         >
-          {renderInlineFormatted(headingMatch[1])}
-        </h4>
+          <code>{children}</code>
+        </pre>
       );
-      continue;
     }
-
-    blocks.push(
-      <p
-        key={`p-${keyCounter++}`}
-        className="text-xs sm:text-[13px] text-[var(--text-secondary)] leading-relaxed"
+    return (
+      <code
+        dir="ltr"
+        style={{ direction: "ltr", unicodeBidi: "isolate-override" }}
+        className="inline-block px-1.5 py-0.5 rounded bg-[var(--surface-1)] border border-[var(--border-subtle)] font-mono text-[11px] text-[#A7E16C]"
       >
-        {renderInlineFormatted(trimmed)}
-      </p>
+        {children}
+      </code>
     );
-  }
-  flushList();
+  },
+  a: ({ href, children }) => {
+    const safeHref =
+      typeof href === "string" && /^https?:\/\//i.test(href) ? href : undefined;
+    if (!safeHref) return <span>{children}</span>;
+    return (
+      <a
+        href={safeHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-[#A7E16C] underline underline-offset-2 hover:text-white inline-flex items-center gap-0.5 break-words"
+      >
+        <span>{renderBidiChildren(children)}</span>
+      </a>
+    );
+  },
+  table: ({ children }) => (
+    <div className="my-2 overflow-x-auto rounded-lg border border-[var(--border-subtle)]">
+      <table className="w-full text-start text-xs border-collapse">
+        {children}
+      </table>
+    </div>
+  ),
+  th: ({ children }) => (
+    <th className="bg-[var(--surface-1)] px-2.5 py-1.5 text-start font-bold text-white border-b border-[var(--border-subtle)]">
+      {renderBidiChildren(children)}
+    </th>
+  ),
+  td: ({ children }) => (
+    <td className="px-2.5 py-1.5 text-[var(--text-secondary)] border-b border-[var(--border-subtle)]/50">
+      {renderBidiChildren(children)}
+    </td>
+  ),
+};
 
-  return <div className="space-y-2">{blocks}</div>;
+function CoachMessageBody({
+  text,
+  streaming = false,
+}: {
+  text: string;
+  streaming?: boolean;
+}) {
+  return (
+    <div className="space-y-2.5 coach-markdown-body">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={MARKDOWN_COMPONENTS}
+      >
+        {text}
+      </ReactMarkdown>
+      {streaming && (
+        <span
+          data-testid="coach-streaming-cursor"
+          aria-hidden="true"
+          className="inline-block w-1.5 h-4 align-middle bg-[#A7E16C] animate-pulse rounded-xs"
+        />
+      )}
+    </div>
+  );
 }
 
 export function AiCoachChat({
@@ -215,15 +236,22 @@ export function AiCoachChat({
   });
   const [inputText, setInputText] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [streamingReply, setStreamingReply] = useState<{
+    id: string;
+    text: string;
+  } | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
   const [chatErrorCode, setChatErrorCode] = useState<CoachErrorCode | null>(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
+  const latestAssistantMsgRef = useRef<HTMLDivElement | null>(null);
+  const prevMsgCountRef = useRef(0);
+  const hadStreamingRef = useRef(false);
   const chatAbortRef = useRef<AbortController | null>(null);
   const requestEpochRef = useRef(0);
   const isSendingRef = useRef(false);
 
-  const dedupedMessages = React.useMemo(
+  const dedupedMessages = useMemo(
     () => dedupeConsecutiveUserMessages(chatSession.messages),
     [chatSession.messages]
   );
@@ -239,8 +267,39 @@ export function AiCoachChat({
   }, [dedupedMessages, chatSession.messages.length, onUpdateChat]);
 
   useEffect(() => {
-    scrollAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [dedupedMessages.length, isSending, chatError]);
+    const prevCount = prevMsgCountRef.current;
+    const nextCount = dedupedMessages.length;
+    const streamingJustStarted =
+      Boolean(streamingReply) && !hadStreamingRef.current;
+    hadStreamingRef.current = Boolean(streamingReply);
+    prevMsgCountRef.current = nextCount;
+
+    if (streamingJustStarted && latestAssistantMsgRef.current) {
+      latestAssistantMsgRef.current.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+      return;
+    }
+
+    if (nextCount > prevCount) {
+      const lastMsg = dedupedMessages[nextCount - 1];
+      if (lastMsg?.role === "assistant" && latestAssistantMsgRef.current) {
+        latestAssistantMsgRef.current.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+        return;
+      }
+    }
+
+    if (nextCount > prevCount || chatError) {
+      scrollAnchorRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "end",
+      });
+    }
+  }, [dedupedMessages, streamingReply, chatError]);
 
   useEffect(() => {
     return () => {
@@ -261,6 +320,7 @@ export function AiCoachChat({
     setChatError(null);
     setChatErrorCode(null);
     setLastFailedPrompt(null);
+    setStreamingReply(null);
 
     const priorMessages = dedupedMessages;
     const now = new Date().toISOString();
@@ -312,7 +372,9 @@ export function AiCoachChat({
       const activeFilters = options?.overrideFilters ?? courseFilters;
       const res = await fetch("/api/coach/chat", {
         method: "POST",
-        headers: buildCoachRequestHeaders(),
+        headers: buildCoachRequestHeaders({
+          Accept: "text/event-stream, application/json",
+        }),
         signal: controller.signal,
         body: JSON.stringify({
           message: trimmed,
@@ -323,39 +385,126 @@ export function AiCoachChat({
           })),
           language,
           courseFilters: activeFilters,
+          stream: true,
         }),
       });
 
-      const data = (await res.json()) as {
-        reply?: string;
-        citations?: CoachChatCitation[];
-        error?: string;
-        errorCode?: CoachErrorCode;
-      };
+      const contentType = (res.headers.get("content-type") || "").toLowerCase();
+      let finalReply = "";
+      let finalCitations: CoachChatCitation[] | undefined;
+
+      if (res.ok && contentType.includes("text/event-stream") && res.body) {
+        const streamId = nanoid(8);
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let accumulated = "";
+
+        const processLineBlock = (block: string) => {
+          const dataLines = block
+            .split(/\r?\n/)
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trimStart());
+          if (dataLines.length === 0) return;
+
+          const rawJson = dataLines.join("\n").trim();
+          if (!rawJson) return;
+          let evt: {
+            type?: string;
+            text?: string;
+            reply?: string;
+            citations?: CoachChatCitation[];
+            error?: string;
+            errorCode?: CoachErrorCode;
+          };
+          try {
+            evt = JSON.parse(rawJson);
+          } catch {
+            return;
+          }
+
+          if (evt.type === "delta" && typeof evt.text === "string" && evt.text) {
+            accumulated += evt.text;
+            if (myEpoch === requestEpochRef.current && !controller.signal.aborted) {
+              setStreamingReply({ id: streamId, text: accumulated });
+            }
+          } else if (evt.type === "done") {
+            finalReply =
+              typeof evt.reply === "string" && evt.reply.trim()
+                ? evt.reply.trim()
+                : accumulated.trim();
+            if (Array.isArray(evt.citations) && evt.citations.length > 0) {
+              finalCitations = evt.citations;
+            }
+          } else if (evt.type === "error") {
+            const apiErr = new Error(
+              evt.error || t("coach2.chat.errorGeneric")
+            ) as Error & { errorCode?: CoachErrorCode };
+            if (evt.errorCode) apiErr.errorCode = evt.errorCode;
+            throw apiErr;
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundaryIdx = buffer.indexOf("\n\n");
+          while (boundaryIdx !== -1) {
+            const block = buffer.slice(0, boundaryIdx);
+            buffer = buffer.slice(boundaryIdx + 2);
+            processLineBlock(block);
+            boundaryIdx = buffer.indexOf("\n\n");
+          }
+        }
+        if (buffer.trim()) {
+          processLineBlock(buffer);
+        }
+        if (!finalReply && accumulated.trim()) {
+          finalReply = accumulated.trim();
+        }
+        if (!finalReply) {
+          throw new Error(t("coach2.chat.errorGeneric"));
+        }
+      } else {
+        const data = (await res.json()) as {
+          reply?: string;
+          citations?: CoachChatCitation[];
+          error?: string;
+          errorCode?: CoachErrorCode;
+        };
+
+        if (myEpoch !== requestEpochRef.current || controller.signal.aborted) {
+          return;
+        }
+
+        if (!res.ok || !data.reply) {
+          const apiErr = new Error(
+            data.error || t("coach2.chat.errorGeneric")
+          ) as Error & { errorCode?: CoachErrorCode };
+          if (data.errorCode) {
+            apiErr.errorCode = data.errorCode;
+          }
+          throw apiErr;
+        }
+
+        finalReply = data.reply;
+        if (Array.isArray(data.citations) && data.citations.length > 0) {
+          finalCitations = data.citations;
+        }
+      }
 
       if (myEpoch !== requestEpochRef.current || controller.signal.aborted) {
         return;
       }
 
-      if (!res.ok || !data.reply) {
-        const apiErr = new Error(
-          data.error || t("coach2.chat.errorGeneric")
-        ) as Error & { errorCode?: CoachErrorCode };
-        if (data.errorCode) {
-          apiErr.errorCode = data.errorCode;
-        }
-        throw apiErr;
-      }
-
+      setStreamingReply(null);
       const assistantMsg: CoachChatMessage = {
         id: nanoid(8),
         role: "assistant",
-        text: data.reply,
+        text: finalReply,
         createdAt: new Date().toISOString(),
-        citations:
-          Array.isArray(data.citations) && data.citations.length > 0
-            ? data.citations
-            : undefined,
+        citations: finalCitations,
       };
 
       onUpdateChat({
@@ -365,6 +514,7 @@ export function AiCoachChat({
       });
     } catch (err) {
       if (myEpoch !== requestEpochRef.current) return;
+      setStreamingReply(null);
       if (err instanceof DOMException && err.name === "AbortError") {
         if (timedOut) {
           setChatError(t("coach2.chat.errorTimeout"));
@@ -389,6 +539,7 @@ export function AiCoachChat({
       if (myEpoch === requestEpochRef.current) {
         isSendingRef.current = false;
         setIsSending(false);
+        setStreamingReply(null);
       }
     }
   };
@@ -414,6 +565,7 @@ export function AiCoachChat({
     chatAbortRef.current?.abort();
     chatAbortRef.current = null;
     setIsSending(false);
+    setStreamingReply(null);
     setChatError(null);
     setChatErrorCode(null);
     setLastFailedPrompt(null);
@@ -497,13 +649,14 @@ export function AiCoachChat({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 max-w-full">
           <button
             type="button"
             onClick={onOpenLearn}
-            className="btn-chess-secondary px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            data-testid="coach-open-learn"
+            className="btn-chess-secondary px-2.5 sm:px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
           >
-            <BookOpen className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+            <BookOpen className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
             <span>{t("coach2.chat.openLearnBtn")}</span>
           </button>
 
@@ -511,9 +664,9 @@ export function AiCoachChat({
             type="button"
             onClick={onRequestReanalyze}
             data-testid="coach-reanalyze-button"
-            className="btn-chess-secondary px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            className="btn-chess-secondary px-2.5 sm:px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-[#A7E16C]" />
+            <RefreshCw className="w-3.5 h-3.5 text-[#A7E16C] shrink-0" />
             <span>{t("coach2.chat.reanalyzeBtn")}</span>
           </button>
 
@@ -523,7 +676,7 @@ export function AiCoachChat({
               onClick={handleClearChat}
               data-testid="coach-clear-chat-button"
               title={t("coach2.chat.clearChatBtn")}
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[#EF4444]/20 border border-[var(--border-subtle)] text-xs text-[var(--text-muted)] hover:text-[#FECACA] flex items-center gap-1 whitespace-nowrap"
+              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[#EF4444]/20 border border-[var(--border-subtle)] text-xs text-[var(--text-muted)] hover:text-[#FECACA] flex items-center gap-1 whitespace-nowrap shrink-0"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">
@@ -543,23 +696,55 @@ export function AiCoachChat({
           type="button"
           onClick={() => setSummaryExpanded((prev) => !prev)}
           data-testid="coach-summary-toggle"
-          className="w-full px-4 py-3 sm:px-5 flex items-center justify-between gap-2 text-start hover:bg-[var(--surface-2)]/40 transition-colors"
+          aria-expanded={summaryExpanded}
+          className="w-full px-3.5 py-2.5 sm:px-5 sm:py-3 flex items-center justify-between gap-2 text-start hover:bg-[var(--surface-2)]/40 transition-colors"
         >
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0">
-            <span className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 min-w-0 flex-1">
+            <span className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5 shrink-0">
               <Sparkles className="w-4 h-4 text-[#F7C631] shrink-0" />
               <span>{t("coach2.summary.title")}</span>
             </span>
-            <span className="text-xs tabular-nums text-[var(--text-secondary)]">
-              {t("coach2.summary.overallRecord", {
-                w: profile.overallRecord.wins,
-                d: profile.overallRecord.draws,
-                l: profile.overallRecord.losses,
-              })}
-            </span>
+
+            {summaryExpanded ? (
+              <span className="text-xs tabular-nums text-[var(--text-secondary)]">
+                {t("coach2.summary.overallRecord", {
+                  w: profile.overallRecord.wins,
+                  d: profile.overallRecord.draws,
+                  l: profile.overallRecord.losses,
+                })}
+              </span>
+            ) : (
+              <div
+                data-testid="coach-collapsed-kpis"
+                className="flex flex-wrap items-center gap-1.5 min-w-0"
+              >
+                <span className="px-2 py-0.5 rounded-md bg-[#81B64C]/15 border border-[#81B64C]/35 text-[11px] font-semibold tabular-nums text-[#A7E16C] shrink-0">
+                  {t("coach2.summary.kpiWinRate", {
+                    pct: profile.overallRecord.winRatePct,
+                  })}
+                </span>
+                {profile.topMistakePatterns[0] && (
+                  <span className="px-2 py-0.5 rounded-md bg-[#F7C631]/12 border border-[#F7C631]/30 text-[11px] font-medium text-[#FDE68A] truncate max-w-[140px] sm:max-w-[200px]">
+                    {t("coach2.summary.kpiTopWeakness", {
+                      label: t(
+                        `coach2.pattern.${profile.topMistakePatterns[0].patternKey}` as TranslationKey
+                      ),
+                    })}
+                  </span>
+                )}
+                {profile.weakestOpenings[0] && (
+                  <span className="inline-flex px-2 py-0.5 rounded-md bg-[#EF4444]/12 border border-[#EF4444]/30 text-[11px] font-medium text-[#FECACA] truncate max-w-[150px] sm:max-w-[210px]">
+                    <span dir="ltr" className="truncate">
+                      {profile.weakestOpenings[0].eco}{" "}
+                      {profile.weakestOpenings[0].openingName}
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
           <span className="text-xs text-[var(--text-muted)] flex items-center gap-1 shrink-0">
-            <span>
+            <span className="hidden sm:inline">
               {summaryExpanded
                 ? t("coach2.summary.toggleCollapse")
                 : t("coach2.summary.toggleExpand")}
@@ -654,12 +839,26 @@ export function AiCoachChat({
                             {o.avgEvalAfter12Cp !== null ? (
                               <>
                                 {" · "}
-                                <span
+                                <bdi
                                   dir="ltr"
+                                  style={{
+                                    direction: "ltr",
+                                    unicodeBidi: "isolate-override",
+                                  }}
                                   className="inline-block font-mono"
                                 >
-                                  {(o.avgEvalAfter12Cp / 100).toFixed(1)} @ 12
-                                </span>
+                                  {(o.avgEvalAfter12Cp / 100).toFixed(1)}
+                                </bdi>{" "}
+                                <bdi
+                                  dir="ltr"
+                                  style={{
+                                    direction: "ltr",
+                                    unicodeBidi: "isolate-override",
+                                  }}
+                                  className="inline-block font-mono"
+                                >
+                                  @ 12
+                                </bdi>
                               </>
                             ) : null}
                           </div>
@@ -696,10 +895,12 @@ export function AiCoachChat({
                             )}
                           </span>
                           <span className="font-mono tabular-nums text-[11px] text-[#F7C631] shrink-0">
-                            {t("coach2.summary.mistakeDetail", {
-                              count: m.count,
-                              cp: m.avgCpLoss,
-                            })}
+                            {renderBidiText(
+                              t("coach2.summary.mistakeDetail", {
+                                count: m.count,
+                                loss: `-${formatCpAsPawns(m.avgCpLoss)}`,
+                              })
+                            )}
                           </span>
                         </div>
                         {m.sampleMoves.length > 0 && (
@@ -756,11 +957,14 @@ export function AiCoachChat({
                             <span className="truncate">{game.openingName}</span>
                           </div>
                           <div className="text-[11px] text-[var(--text-muted)] truncate">
-                            <span dir="ltr" className="font-mono text-[#FCA5A5]">
+                            <span dir="ltr" className="inline-block font-mono text-[#FCA5A5]">
                               {game.worstBlunderMove}
                             </span>{" "}
-                            <span className="font-mono tabular-nums">
-                              (-{game.worstCpLoss} cp)
+                            <span
+                              dir="ltr"
+                              className="inline-block font-mono tabular-nums"
+                            >
+                              (-{formatCpAsPawns(game.worstCpLoss)})
                             </span>{" "}
                             ·{" "}
                             {t(
@@ -774,15 +978,17 @@ export function AiCoachChat({
                             type="button"
                             onClick={() => onAnalyzeSampleGame(game)}
                             data-testid={`coach-sample-analyze-${game.id}`}
-                            className="px-2.5 py-1 rounded bg-[#81B64C]/20 hover:bg-[#81B64C]/30 border border-[#81B64C]/40 text-[11px] font-semibold text-[#A7E16C] whitespace-nowrap"
+                            className="px-2.5 py-1 rounded bg-[#81B64C] hover:brightness-105 text-[11px] font-bold text-[#141711] whitespace-nowrap inline-flex items-center gap-1"
                           >
-                            {t("coach2.summary.analyzeOnBoard")}
+                            <Play className="w-3 h-3 fill-current shrink-0" />
+                            <span>{t("coach2.summary.analyzeOnBoard")}</span>
                           </button>
                           {game.url && (
                             <a
                               href={game.url}
                               target="_blank"
                               rel="noopener noreferrer"
+                              aria-label={t("coach2.summary.viewExternal")}
                               title={t("coach2.summary.viewExternal")}
                               className="p-1.5 rounded bg-[var(--surface-1)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-white"
                             >
@@ -909,7 +1115,7 @@ export function AiCoachChat({
           data-testid="coach-chat-messages"
           className="p-3.5 sm:p-5 space-y-4 flex-1 min-h-0 overflow-y-auto"
         >
-          {dedupedMessages.length === 0 ? (
+          {dedupedMessages.length === 0 && !streamingReply ? (
             <div className="py-6 text-center max-w-lg mx-auto space-y-2">
               <div className="w-10 h-10 rounded-xl bg-[#81B64C]/15 border border-[#81B64C]/30 flex items-center justify-center text-[#A7E16C] mx-auto">
                 <Sparkles className="w-5 h-5" />
@@ -922,16 +1128,25 @@ export function AiCoachChat({
               </p>
             </div>
           ) : (
-            dedupedMessages.map((msg) => {
+            dedupedMessages.map((msg, msgIdx) => {
               const isUser = msg.role === "user";
+              const isLatestAssistant =
+                !isUser &&
+                !streamingReply &&
+                msgIdx === dedupedMessages.length - 1;
+              const citedGames = !isUser
+                ? findCitedSampleGames(msg.text, profile.worstSampleGames)
+                : [];
+
               return (
                 <div
                   key={msg.id}
+                  ref={isLatestAssistant ? latestAssistantMsgRef : undefined}
                   data-testid={`coach-message-${msg.role}`}
                   className={`flex ${isUser ? "justify-end" : "justify-start"}`}
                 >
                   <div
-                    className={`max-w-[92%] sm:max-w-[82%] rounded-xl px-4 py-3 space-y-2 ${
+                    className={`max-w-[92%] sm:max-w-[82%] rounded-xl px-4 py-3 space-y-2.5 ${
                       isUser
                         ? "bg-[#81B64C]/20 border border-[#81B64C]/40 text-white"
                         : "bg-[var(--surface-2)]/70 border border-[var(--border-subtle)] text-[var(--text-secondary)]"
@@ -944,6 +1159,81 @@ export function AiCoachChat({
                     ) : (
                       <>
                         <CoachMessageBody text={msg.text} />
+
+                        {citedGames.length > 0 && (
+                          <div
+                            data-testid="coach-cited-games"
+                            className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5"
+                          >
+                            <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                              {t("coach2.chat.citedGamesLabel")}
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                              {citedGames.map((game) => (
+                                <div
+                                  key={game.id}
+                                  data-testid={`coach-cited-card-${game.id}`}
+                                  className="rounded-lg bg-[var(--surface-1)]/85 border border-[var(--border-subtle)] px-2.5 py-2 flex items-center justify-between gap-2"
+                                >
+                                  <div className="min-w-0">
+                                    <div
+                                      dir="ltr"
+                                      className="flex items-center gap-1.5 text-[11px] font-semibold text-white truncate"
+                                    >
+                                      <span className="font-mono text-[#A7E16C] shrink-0">
+                                        {game.eco}
+                                      </span>
+                                      <span className="truncate">
+                                        {game.openingName}
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] text-[var(--text-muted)] truncate">
+                                      <span
+                                        dir="ltr"
+                                        className="inline-block font-mono text-[#FCA5A5]"
+                                      >
+                                        {game.worstBlunderMove}
+                                      </span>{" "}
+                                      <span
+                                        dir="ltr"
+                                        className="inline-block font-mono tabular-nums"
+                                      >
+                                        (-{formatCpAsPawns(game.worstCpLoss)})
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => onAnalyzeSampleGame(game)}
+                                      data-testid={`coach-cited-analyze-${game.id}`}
+                                      className="px-2.5 py-1 rounded bg-[#81B64C] hover:brightness-105 text-[11px] font-bold text-[#141711] whitespace-nowrap inline-flex items-center gap-1"
+                                    >
+                                      <Play className="w-3 h-3 fill-current shrink-0" />
+                                      <span>
+                                        {t("coach2.summary.analyzeOnBoard")}
+                                      </span>
+                                    </button>
+                                    {game.url && (
+                                      <a
+                                        href={game.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        aria-label={t("coach2.summary.viewExternal")}
+                                        title={t("coach2.summary.viewExternal")}
+                                        className="p-1.5 rounded bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-white"
+                                      >
+                                        <ExternalLink className="w-3 h-3" />
+                                      </a>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {msg.citations && msg.citations.length > 0 && (
                           <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1">
                             <div className="text-[11px] font-semibold text-[var(--text-muted)]">
@@ -975,7 +1265,19 @@ export function AiCoachChat({
             })
           )}
 
-          {isSending && (
+          {streamingReply && (
+            <div
+              ref={latestAssistantMsgRef}
+              data-testid="coach-message-streaming"
+              className="flex justify-start"
+            >
+              <div className="max-w-[92%] sm:max-w-[82%] rounded-xl px-4 py-3 space-y-2 bg-[var(--surface-2)]/70 border border-[#81B64C]/40 text-[var(--text-secondary)]">
+                <CoachMessageBody text={streamingReply.text} streaming />
+              </div>
+            </div>
+          )}
+
+          {isSending && !streamingReply && (
             <div className="flex justify-start" data-testid="coach-chat-loading">
               <div className="rounded-xl bg-[var(--surface-2)]/70 border border-[var(--border-subtle)] px-4 py-3 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
                 <Loader2 className="w-4 h-4 text-[#81B64C] animate-spin shrink-0" />
@@ -1040,7 +1342,7 @@ export function AiCoachChat({
         </div>
 
         {/* 4 Quick-Action Chips + Composer */}
-        <div className="p-3 sm:p-4 border-t border-[var(--border-subtle)] bg-[var(--surface-2)]/25 space-y-2.5 shrink-0">
+        <div className="p-3 sm:p-4 border-t border-[var(--border-subtle)] bg-[var(--surface-2)]/25 space-y-2 shrink-0">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {(["weaknesses", "openings", "course", "plan"] as const).map(
               (chip) => (
@@ -1087,6 +1389,10 @@ export function AiCoachChat({
               </span>
             </button>
           </form>
+
+          <div className="hidden sm:block text-[11px] text-[var(--text-muted)] px-0.5">
+            {t("coach2.chat.composerHint")}
+          </div>
         </div>
       </div>
     </section>

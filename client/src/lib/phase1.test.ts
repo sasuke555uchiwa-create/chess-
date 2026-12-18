@@ -9,8 +9,11 @@ import {
 import {
   buildPersonalOpeningCourse,
   computeLearningMasteryUpdate,
+  computeOpeningDrillRefutation,
   createEmptyCourseProgress,
   CURATED_OPENING_COURSES,
+  getDueItemsAcrossCourses,
+  isLearningNodeDue,
 } from "./openingCourses";
 import {
   buildCloudPreferencesPayload,
@@ -253,4 +256,140 @@ describe("Phase 1: Learning Progress Spaced Repetition & Cloud Sync", () => {
     expect(merged.italian_game.completedNodes).toEqual(["it_b1", "it_b2"]);
     expect(unsyncedLocal).toHaveLength(1);
   });
+
+  it("filters personal opening course to top 3 weakest openings when requested", () => {
+    const games = [
+      normalizeChessComArchiveGames(
+        [
+          {
+            url: "https://www.chess.com/game/live/1",
+            rules: "chess",
+            time_class: "rapid",
+            end_time: 1730001000,
+            rated: true,
+            white: { username: "Hero", rating: 1500, result: "checkmated" },
+            black: { username: "Opp", rating: 1500, result: "win" },
+            pgn: '[ECO "C50"]\n[ECOUrl "https://www.chess.com/openings/Italian-Game"]\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 0-1',
+          },
+          {
+            url: "https://www.chess.com/game/live/2",
+            rules: "chess",
+            time_class: "rapid",
+            end_time: 1730002000,
+            rated: true,
+            white: { username: "Opp", rating: 1500, result: "win" },
+            black: { username: "Hero", rating: 1500, result: "checkmated" },
+            pgn: '[ECO "B20"]\n[ECOUrl "https://www.chess.com/openings/Sicilian-Defense"]\n1. e4 c5 2. Nf3 d6 3. d4 cxd4 1-0',
+          },
+          {
+            url: "https://www.chess.com/game/live/3",
+            rules: "chess",
+            time_class: "rapid",
+            end_time: 1730003000,
+            rated: true,
+            white: { username: "Hero", rating: 1500, result: "win" },
+            black: { username: "Opp", rating: 1500, result: "checkmated" },
+            pgn: '[ECO "D06"]\n[ECOUrl "https://www.chess.com/openings/Queens-Gambit"]\n1. d4 d5 2. c4 e6 3. Nc3 Nf6 1-0',
+          },
+          {
+            url: "https://www.chess.com/game/live/4",
+            rules: "chess",
+            time_class: "rapid",
+            end_time: 1730004000,
+            rated: true,
+            white: { username: "Opp", rating: 1500, result: "win" },
+            black: { username: "Hero", rating: 1500, result: "checkmated" },
+            pgn: '[ECO "B10"]\n[ECOUrl "https://www.chess.com/openings/Caro-Kann-Defense"]\n1. e4 c6 2. d4 d5 3. Nc3 dxe4 1-0',
+          },
+        ],
+        "hero"
+      ),
+    ].flat();
+
+    const filtered = buildPersonalOpeningCourse(games, {
+      limitWeakest: 3,
+      weakestOpenings: [
+        {
+          eco: "B10",
+          openingName: "Caro-Kann Defense",
+          color: "b",
+          gamesCount: 1,
+          wins: 0,
+          draws: 0,
+          losses: 1,
+          winRatePct: 0,
+          avgEvalAfter12Cp: -180,
+          earlyLossesCount: 1,
+        },
+        {
+          eco: "C50",
+          openingName: "Italian Game",
+          color: "w",
+          gamesCount: 1,
+          wins: 0,
+          draws: 0,
+          losses: 1,
+          winRatePct: 0,
+          avgEvalAfter12Cp: -120,
+          earlyLossesCount: 0,
+        },
+      ],
+    });
+
+    expect(filtered.nodes).toHaveLength(2);
+    expect(filtered.nodes.map((n) => n.eco)).toEqual(["B10", "C50"]);
+  });
+
+  it("identifies SM-2 due-today nodes across courses and computes red-arrow drill refutations", () => {
+    const now = new Date("2026-04-05T12:00:00.000Z");
+    const italianProgress = createEmptyCourseProgress("italian_game");
+    italianProgress.nodeStats = {
+      it_b1: {
+        attempts: 2,
+        successes: 1,
+        mastery: 35,
+        nextReviewAt: "2026-04-04T12:00:00.000Z", // overdue
+      },
+      it_b2: {
+        attempts: 3,
+        successes: 3,
+        mastery: 100,
+        nextReviewAt: "2026-04-10T12:00:00.000Z", // future
+      },
+    };
+
+    expect(isLearningNodeDue(italianProgress.nodeStats.it_b1, now)).toBe(true);
+    expect(isLearningNodeDue(italianProgress.nodeStats.it_b2, now)).toBe(false);
+
+    const due = getDueItemsAcrossCourses(
+      CURATED_OPENING_COURSES,
+      { italian_game: italianProgress },
+      now
+    );
+    expect(due).toHaveLength(1);
+    expect(due[0].courseId).toBe("italian_game");
+    expect(due[0].node.id).toBe("it_b1");
+
+    // Falkbeer blunder 3. fxe5 allows 3...Qh4+! check refutation arrow
+    const c = new Chess();
+    c.move("e4");
+    c.move("e5");
+    c.move("f4");
+    c.move("d5");
+    const refutation = computeOpeningDrillRefutation({
+      fenBeforeWrong: c.fen(),
+      playedSan: "fxe5",
+      expectedSan: "exd5",
+      blunderSan: "fxe5",
+      language: "en",
+    });
+
+    expect(refutation.arrow).toEqual({
+      from: "d8",
+      to: "h4",
+      color: "red",
+    });
+    expect(refutation.whyFails).toContain("Qh4+");
+  });
 });
+

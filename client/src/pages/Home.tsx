@@ -199,6 +199,11 @@ export default function Home() {
     ...loadCachedLinkedGames("lichess", loadPreferences().linkedLichessUsername),
     ...loadCachedLinkedGames("chesscom", loadPreferences().linkedChessComUsername),
   ]);
+  const [learnPreferredCourseId, setLearnPreferredCourseId] = useState<
+    string | null
+  >(null);
+  const [learnPreferredTrigger, setLearnPreferredTrigger] = useState(0);
+  const [learnFocusWeakest, setLearnFocusWeakest] = useState(false);
   const [linkedLoading, setLinkedLoading] = useState({
     lichess: false,
     chesscom: false,
@@ -1093,7 +1098,11 @@ export default function Home() {
       setVariations([]);
       setActiveVariationId(null);
       setActiveVariationStepIdx(-1);
-      setCurrentPly(0);
+      const clampedInitialPly =
+        typeof meta?.initialPly === "number" && Number.isFinite(meta.initialPly)
+          ? Math.max(0, Math.min(nextGame.moves.length, Math.round(meta.initialPly)))
+          : 0;
+      setCurrentPly(clampedInitialPly);
       setActiveModal(null);
 
       if (!autoAnalyze) {
@@ -1517,16 +1526,79 @@ export default function Home() {
 
   const handleAnalyzeSampleGame = useCallback(
     (game: CoachSampleGame) => {
+      let resolvedPly =
+        typeof game.worstBlunderPly === "number" && game.worstBlunderPly > 0
+          ? game.worstBlunderPly
+          : 0;
+
+      if (resolvedPly === 0 && game.worstBlunderMove) {
+        try {
+          const parsed = parsePgnGame(game.pgn, "en");
+          const match = /^(\d+)\.{1,3}(.+)$/.exec(game.worstBlunderMove.trim());
+          const targetNum = match ? Number(match[1]) : null;
+          const targetSan = (match ? match[2] : game.worstBlunderMove).trim();
+          const found = parsed.moves.find(
+            (m) =>
+              m.color === game.userColor &&
+              m.san === targetSan &&
+              (targetNum === null || m.moveNumber === targetNum)
+          );
+          if (found) {
+            resolvedPly = found.ply;
+          }
+        } catch {
+          // keep 0 fallback
+        }
+      }
+
       setActiveSection("analyze");
       setAnalyzeSubTab("board");
       setOrientation(game.userColor);
       setPgnInput(game.pgn);
       void handleLoadAndAnalyze(game.pgn, true, {
         source: game.platform,
+        initialPly: resolvedPly,
       });
     },
     [handleLoadAndAnalyze]
   );
+
+  const effectiveLearnGames = useMemo<ExternalLinkedGame[]>(() => {
+    const existingIds = new Set(linkedGames.map((g) => g.id));
+    const extraFromCoach: ExternalLinkedGame[] = [];
+    for (const s of coachProfile?.worstSampleGames ?? []) {
+      if (existingIds.has(s.id)) continue;
+      existingIds.add(s.id);
+      extraFromCoach.push({
+        id: s.id,
+        platform: s.platform,
+        url: s.url,
+        pgn: s.pgn,
+        whiteName: s.userColor === "w" ? "You" : "Opponent",
+        whiteRating: null,
+        blackName: s.userColor === "b" ? "You" : "Opponent",
+        blackRating: null,
+        userColor: s.userColor,
+        userOutcome: s.userOutcome,
+        resultLabel:
+          s.userOutcome === "win"
+            ? s.userColor === "w"
+              ? "1-0"
+              : "0-1"
+            : s.userOutcome === "loss"
+              ? s.userColor === "w"
+                ? "0-1"
+                : "1-0"
+              : "1/2-1/2",
+        timeControl: "rapid",
+        openingName: s.openingName,
+        eco: s.eco,
+        playedAt: s.playedAt,
+        rated: true,
+      });
+    }
+    return [...linkedGames, ...extraFromCoach];
+  }, [linkedGames, coachProfile?.worstSampleGames]);
 
   const handleToggleGameFavorite = useCallback((target: GameReviewResult) => {
     const nextFav = !target.isFavorite;
@@ -2952,7 +3024,7 @@ export default function Home() {
           />
         ) : activeSection === "learn" ? (
           <LotusLearnView
-            linkedGames={linkedGames}
+            linkedGames={effectiveLearnGames}
             progressMap={learningProgress}
             themeKey={prefs.boardTheme}
             pieceStyle={prefs.pieceStyle}
@@ -2960,6 +3032,11 @@ export default function Home() {
             soundEnabled={prefs.soundEnabled}
             animationsEnabled={prefs.animationsEnabled}
             showCoordinates={prefs.showCoordinates}
+            preferredCourseId={learnPreferredCourseId}
+            preferredCourseTrigger={learnPreferredTrigger}
+            weakestOpenings={coachProfile?.weakestOpenings}
+            focusWeakestThree={learnFocusWeakest}
+            onToggleFocusWeakest={setLearnFocusWeakest}
             onRecordDrillResult={handleRecordDrillResult}
             onGoToLinkedAccounts={() => {
               setActiveSection("analyze");
@@ -2992,7 +3069,12 @@ export default function Home() {
             onProfileReady={handleCoachProfileReady}
             onChatUpdate={handleCoachChatUpdate}
             onAnalyzeSampleGame={handleAnalyzeSampleGame}
-            onOpenLearn={() => setActiveSection("learn")}
+            onOpenLearn={() => {
+              setLearnPreferredCourseId("from_my_games");
+              setLearnFocusWeakest(true);
+              setLearnPreferredTrigger((n) => n + 1);
+              setActiveSection("learn");
+            }}
             onOpenSettings={() => setActiveModal("settings")}
           />
         ) : (

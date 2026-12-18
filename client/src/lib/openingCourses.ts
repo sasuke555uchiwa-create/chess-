@@ -1,6 +1,7 @@
 import { Chess } from "chess.js";
 import type {
   AppLanguage,
+  CoachOpeningStat,
   ExternalLinkedGame,
   LearningCourseProgress,
   LearningNodeStat,
@@ -2151,10 +2152,54 @@ export const CURATED_OPENING_COURSES: OpeningCourseDefinition[] = [
   },
 ];
 
+export interface PersonalCourseOptions {
+  weakestOpenings?: CoachOpeningStat[];
+  limitWeakest?: number;
+}
+
 export function buildPersonalOpeningCourse(
-  linkedGames: ExternalLinkedGame[]
+  linkedGames: ExternalLinkedGame[],
+  options?: PersonalCourseOptions
 ): OpeningCourseDefinition {
-  const summaries = summarizeOpeningProfileFromGames(linkedGames);
+  const allSummaries = summarizeOpeningProfileFromGames(linkedGames);
+  let summaries = allSummaries;
+
+  if (options?.weakestOpenings && options.weakestOpenings.length > 0) {
+    const topWeak = options.weakestOpenings.slice(
+      0,
+      Math.max(1, options.limitWeakest ?? 3)
+    );
+    const matched: typeof allSummaries = [];
+    const seen = new Set<string>();
+
+    for (const weak of topWeak) {
+      const weakEco = weak.eco.trim().toLowerCase();
+      const weakName = weak.openingName.trim().toLowerCase();
+      const exactMatch = allSummaries.find((s) => {
+        const key = `${s.eco}:${s.sampleGame.userColor}:${s.openingName}`;
+        if (seen.has(key)) return false;
+        const ecoMatches =
+          weakEco.length > 0 && s.eco.trim().toLowerCase() === weakEco;
+        const nameMatches =
+          weakName.length > 0 &&
+          s.openingName.trim().toLowerCase().includes(weakName);
+        return (
+          (ecoMatches && s.sampleGame.userColor === weak.color) ||
+          ecoMatches ||
+          nameMatches
+        );
+      });
+      if (exactMatch) {
+        const key = `${exactMatch.eco}:${exactMatch.sampleGame.userColor}:${exactMatch.openingName}`;
+        seen.add(key);
+        matched.push(exactMatch);
+      }
+    }
+
+    if (matched.length > 0) {
+      summaries = matched;
+    }
+  }
 
   const nodes: OpeningCourseNode[] = [];
   const criticalTraps: OpeningCriticalTrap[] = [];
@@ -2406,3 +2451,209 @@ export function saveAllLearningProgress(
     // ignore quota errors
   }
 }
+
+export function isLearningNodeDue(
+  stat: LearningNodeStat | undefined,
+  now = new Date()
+): boolean {
+  if (!stat || stat.attempts <= 0) return false;
+  if (!stat.nextReviewAt) return true;
+  const dueMs = Date.parse(stat.nextReviewAt);
+  if (!Number.isFinite(dueMs)) return true;
+  return dueMs <= now.getTime();
+}
+
+export interface DueCourseItem {
+  courseId: string;
+  node: OpeningCourseNode;
+  mastery: number;
+  nextReviewAt: string;
+}
+
+export function getDueItemsAcrossCourses(
+  courses: OpeningCourseDefinition[],
+  progressMap: Record<string, LearningCourseProgress>,
+  now = new Date()
+): DueCourseItem[] {
+  const items: DueCourseItem[] = [];
+  for (const course of courses) {
+    const progress = progressMap[course.id];
+    if (!progress) continue;
+    for (const node of course.nodes) {
+      const stat = progress.nodeStats?.[node.id];
+      if (isLearningNodeDue(stat, now)) {
+        items.push({
+          courseId: course.id,
+          node,
+          mastery: stat?.mastery ?? 0,
+          nextReviewAt: stat?.nextReviewAt ?? "",
+        });
+      }
+    }
+  }
+  items.sort((a, b) => {
+    if (a.mastery !== b.mastery) return a.mastery - b.mastery;
+    return a.nextReviewAt.localeCompare(b.nextReviewAt);
+  });
+  return items;
+}
+
+export interface DrillRefutationResult {
+  arrow: { from: string; to: string; color: "red" } | null;
+  whyFails: string;
+}
+
+const REFUTATION_PIECE_VALUE: Record<string, number> = {
+  p: 100,
+  n: 320,
+  b: 330,
+  r: 500,
+  q: 900,
+  k: 10000,
+};
+
+export function computeOpeningDrillRefutation(params: {
+  fenBeforeWrong: string;
+  playedSan: string;
+  expectedSan: string;
+  blunderSan?: string;
+  opponentPunishmentSan?: string;
+  explanation?: string;
+  language: AppLanguage;
+}): DrillRefutationResult {
+  const {
+    fenBeforeWrong,
+    playedSan,
+    expectedSan,
+    opponentPunishmentSan,
+    language,
+  } = params;
+
+  const fallbackNote =
+    language === "ar"
+      ? `النقلة ${playedSan} تفقد الدقة المطلوبة؛ جرب ${expectedSan}.`
+      : language === "fr"
+        ? `${playedSan} perd l'initiative — cherchez plutôt ${expectedSan}.`
+        : `${playedSan} gives up the initiative — look for ${expectedSan}.`;
+
+  try {
+    const afterWrong = new Chess(fenBeforeWrong);
+    const playedMove = afterWrong.move(playedSan);
+    if (!playedMove) {
+      return { arrow: null, whyFails: fallbackNote };
+    }
+
+    const legalReplies = afterWrong.moves({ verbose: true });
+    if (legalReplies.length === 0) {
+      return { arrow: null, whyFails: fallbackNote };
+    }
+
+    let bestReply = legalReplies[0];
+    let bestScore = -Infinity;
+
+    for (const reply of legalReplies) {
+      let score = 0;
+      if (opponentPunishmentSan && reply.san === opponentPunishmentSan) {
+        score += 5000;
+      }
+      if (reply.san.includes("#")) {
+        score += 10000;
+      } else if (reply.san.includes("+")) {
+        score += 160;
+        // 1-ply follow-up check: if every legal evasion still allows a safe capture/check or rook fork
+        try {
+          const afterCheck = new Chess(afterWrong.fen());
+          afterCheck.move(reply);
+          const evasions = afterCheck.moves({ verbose: true });
+          if (evasions.length > 0 && evasions.length <= 8) {
+            let minPunishment = Infinity;
+            for (const ev of evasions.slice(0, 6)) {
+              const afterEv = new Chess(afterCheck.fen());
+              afterEv.move(ev);
+              let bestFollow = 0;
+              for (const f of afterEv.moves({ verbose: true })) {
+                let fg = 0;
+                if (f.san.includes("#")) fg = 9000;
+                else {
+                  if (f.captured) fg += REFUTATION_PIECE_VALUE[f.captured] ?? 100;
+                  if (f.san.includes("+")) fg += 120;
+                }
+                if (fg > bestFollow) bestFollow = fg;
+              }
+              if (bestFollow < minPunishment) minPunishment = bestFollow;
+            }
+            if (Number.isFinite(minPunishment) && minPunishment > 0) {
+              score += minPunishment;
+            }
+          }
+        } catch {
+          // ignore follow-up error
+        }
+      }
+
+      if (reply.captured) {
+        const gain = REFUTATION_PIECE_VALUE[reply.captured] ?? 100;
+        const ownVal = REFUTATION_PIECE_VALUE[reply.piece] ?? 300;
+        const probe = new Chess(afterWrong.fen());
+        probe.move(reply);
+        const canRecapture = probe
+          .moves({ verbose: true })
+          .some((m) => m.to === reply.to && Boolean(m.captured));
+        score += canRecapture ? gain - ownVal * 0.85 : gain + 80;
+      }
+
+      if (["d4", "e4", "d5", "e5", "c4", "c5", "f7", "f2", "g5", "b5", "h4"].includes(reply.to)) {
+        score += 25;
+      }
+      if (reply.piece === "q" && !reply.captured && !reply.san.includes("+")) {
+        score -= 10;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestReply = reply;
+      }
+    }
+
+    const replySan = bestReply.san;
+    let whyFails: string;
+
+    if (replySan.includes("#")) {
+      whyFails =
+        language === "ar"
+          ? `يسمح بكش مات فوري عبر ${replySan} — العب ${expectedSan}.`
+          : language === "fr"
+            ? `Permet un mat immédiat par ${replySan} — jouez ${expectedSan}.`
+            : `Allows immediate checkmate with ${replySan} — play ${expectedSan}.`;
+    } else if (bestReply.captured) {
+      whyFails =
+        language === "ar"
+          ? `تخسر قطعة أو بيدقًا أمام ${replySan} بدلًا من ${expectedSan}.`
+          : language === "fr"
+            ? `Perd du matériel après ${replySan} au lieu de ${expectedSan}.`
+            : `Drops material to ${replySan} instead of securing the line with ${expectedSan}.`;
+    } else if (replySan.includes("+")) {
+      whyFails =
+        language === "ar"
+          ? `يكشف ملكك أمام كش ${replySan}؛ النقلة الأدق هي ${expectedSan}.`
+          : language === "fr"
+            ? `Expose votre roi à l'échec ${replySan} — préférez ${expectedSan}.`
+            : `Exposes your king to ${replySan}; ${expectedSan} keeps control.`;
+    } else {
+      whyFails =
+        language === "ar"
+          ? `يمنح الخصم نشاطًا قويًا عبر ${replySan}؛ جرب ${expectedSan}.`
+          : language === "fr"
+            ? `Laisse l'adversaire prendre l'initiative avec ${replySan} — jouez ${expectedSan}.`
+            : `Lets the opponent seize space with ${replySan} — try ${expectedSan}.`;
+    }
+
+    return {
+      arrow: { from: bestReply.from, to: bestReply.to, color: "red" },
+      whyFails,
+    };
+  } catch {
+    return { arrow: null, whyFails: fallbackNote };
+  }
+}
+

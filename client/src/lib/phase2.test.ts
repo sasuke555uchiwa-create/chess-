@@ -4,15 +4,22 @@ import type {
   CoachPlayerProfile,
   ExternalLinkedGame,
 } from "@shared/chess";
+import { Chess } from "chess.js";
 import {
   extractPlyClocksFromPgn,
   finalizeCoachProfile,
+  isCheckEvasionOrProphylacticKingMove,
   scanBulkGamesStatistically,
 } from "./bulkGameProfiler";
 import {
   sanitizeCoachChatForCloud,
   sanitizeCoachProfileForCloud,
 } from "./cloudSync";
+import {
+  findCitedSampleGames,
+  formatCpAsPawns,
+  splitBidiChessSegments,
+} from "../components/coach/coachMarkdownUtils";
 import {
   buildCoachChatSystemInstruction,
   buildCoachInteractionInput,
@@ -130,6 +137,55 @@ describe("bulkGameProfiler helpers", () => {
     expect(profile.phaseAccuracy.opening).toBeGreaterThanOrEqual(25);
     expect(profile.phaseAccuracy.opening).toBeLessThanOrEqual(98);
     expect(profile.worstSampleGames.length).toBeGreaterThanOrEqual(1);
+    for (const sample of profile.worstSampleGames) {
+      expect(sample.worstCpLoss).not.toBe(220);
+      expect(sample.worstCpLoss).not.toBe(-220);
+    }
+  });
+
+  it("recognizes check evasions and prophylactic corner king moves so Kf1/Ke8/Kh1 are not falsely flagged as -220 blunders", async () => {
+    const checkPos = new Chess();
+    checkPos.move("e4");
+    checkPos.move("e5");
+    checkPos.move("Bc4");
+    checkPos.move("Nc6");
+    checkPos.move("Qh5");
+    checkPos.move("Nf6");
+    checkPos.move("Qxf7+");
+    // Black king is in check and plays Kxf7 / Ke7
+    expect(isCheckEvasionOrProphylacticKingMove(checkPos.fen(), "Ke7")).toBe(
+      true
+    );
+
+    const quietCorner = new Chess();
+    quietCorner.move("e4");
+    quietCorner.move("e5");
+    expect(
+      isCheckEvasionOrProphylacticKingMove(quietCorner.fen(), "Kf1")
+    ).toBe(true);
+    expect(
+      isCheckEvasionOrProphylacticKingMove(quietCorner.fen(), "Kh1")
+    ).toBe(true);
+
+    // A short game with prophylactic Kf1 should NOT fabricate a 220cp blunder on Kf1
+    const kingQuietGame = makeLinkedGame({
+      id: "kingquiet",
+      userColor: "w",
+      userOutcome: "loss",
+      resultLabel: "0-1",
+      pgn: "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. Kf1 b5 6. Bb3 Be7 0-1",
+    });
+    const scan = await scanBulkGamesStatistically([kingQuietGame]);
+    const finalized = finalizeCoachProfile({
+      sourcePlatform: "lichess",
+      lichessUsername: "tester",
+      chessComUsername: null,
+      targetGamesCount: 100,
+      scan,
+      phaseLosses: { opening: [], middlegame: [], endgame: [] },
+    });
+    const kf1Sample = finalized.worstSampleGames.find((g) => g.id === "kingquiet");
+    expect(kf1Sample).toBeUndefined();
   });
 });
 
@@ -286,6 +342,12 @@ describe("server coachChatHelper", () => {
     expect(sys).toContain("https://lichess.org/g99");
     expect(sys).toContain("Chessable");
     expect(sys).toContain("العربية");
+    expect(sys).toContain("-1.4 pawns");
+    expect(sys).toContain("2.4 pawns");
+    expect(sys).toContain("3.1 pawns");
+    expect(sys).not.toContain("-135 cp");
+    expect(sys).not.toContain("240 cp");
+    expect(sys).not.toContain("310 cp");
   });
 
   it("formats interaction history turns and extracts deduplicated http/https url citations", () => {
@@ -332,4 +394,46 @@ describe("server coachChatHelper", () => {
       { title: "Lichess Study", url: "https://lichess.org/study/xyz" },
     ]);
   });
+
+  it("isolates chess moves, ECO codes, and negative pawn numbers for Arabic RTL BiDi and detects cited sample games", () => {
+    const segments = splitBidiChessSegments(
+      "في مباراة C50 كانت النقلة 12...Nc6 تقييمها -2.2، وأيضاً (-2.6) أفضل من 12. ...Nc6 أو O-O بعد e4."
+    );
+    const ltrTokens = segments.filter((s) => s.ltr).map((s) => s.text);
+    expect(ltrTokens).toContain("C50");
+    expect(ltrTokens).toContain("12...Nc6");
+    expect(ltrTokens).toContain("-2.2");
+    expect(ltrTokens).toContain("-2.6");
+    expect(ltrTokens).toContain("12. ...Nc6");
+    expect(ltrTokens).toContain("O-O");
+    expect(ltrTokens).toContain("e4");
+
+    expect(formatCpAsPawns(-220, true)).toBe("-2.2");
+    expect(formatCpAsPawns(140, true)).toBe("+1.4");
+
+    const samples: CoachPlayerProfile["worstSampleGames"] = [
+      {
+        id: "lichess:abc12345",
+        platform: "lichess",
+        url: "https://lichess.org/abc12345",
+        pgn: "1. e4 e5 *",
+        openingName: "Italian Game",
+        eco: "C50",
+        userColor: "b",
+        userOutcome: "loss",
+        playedAt: "2026-06-01T12:00:00Z",
+        worstBlunderMove: "12...Nc6",
+        worstBlunderPly: 24,
+        worstCpLoss: 220,
+        reasonTag: "tactical_oversight",
+      },
+    ];
+    const citedByUrl = findCitedSampleGames(
+      "Review https://lichess.org/abc12345 to fix your dark squares.",
+      samples
+    );
+    expect(citedByUrl).toHaveLength(1);
+    expect(citedByUrl[0].worstBlunderPly).toBe(24);
+  });
 });
+

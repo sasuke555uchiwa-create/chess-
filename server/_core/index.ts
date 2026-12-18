@@ -34,6 +34,7 @@ import {
   DEFAULT_GEMINI_MODEL,
   generateCoachContentWithFallback,
   sanitizeGeminiModelName,
+  streamCoachContentWithFallback,
   testGeminiKeyWithFallback,
 } from "../coachChatHelper";
 import {
@@ -925,7 +926,7 @@ export function createApp() {
     }
   });
 
-  // Interactive Gemini AI Chess Coach Chat with Profile Context & Google Search Grounding
+  // Interactive Gemini AI Chess Coach Chat with Profile Context & Google Search Grounding (supports JSON or SSE streaming)
   app.post("/api/coach/chat", async (req, res) => {
     const body = (req.body || {}) as {
       message?: unknown;
@@ -933,6 +934,7 @@ export function createApp() {
       history?: unknown;
       language?: unknown;
       courseFilters?: unknown;
+      stream?: unknown;
     };
 
     const lang = normalizeCoachLanguage(body.language);
@@ -984,24 +986,107 @@ export function createApp() {
         ? (body.courseFilters as CoachCourseFilter)
         : undefined;
 
+    const wantsStream =
+      body.stream === true ||
+      String(req.header("accept") || "")
+        .toLowerCase()
+        .includes("text/event-stream");
+
     const model = extractGeminiModelFromRequest(req);
-    try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            "User-Agent": "aistudio-build",
-          },
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
         },
+      },
+    });
+
+    const systemInstruction = buildCoachChatSystemInstruction({
+      profile,
+      language: lang,
+      courseFilters,
+    });
+
+    const contents = buildCoachGenerateContents(history, message);
+
+    if (wantsStream) {
+      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders?.();
+
+      const streamAbort = new AbortController();
+      let closed = false;
+      req.on("close", () => {
+        closed = true;
+        streamAbort.abort();
       });
 
-      const systemInstruction = buildCoachChatSystemInstruction({
-        profile,
-        language: lang,
-        courseFilters,
-      });
+      const writeEvent = (payload: Record<string, unknown>) => {
+        if (closed || res.writableEnded) return;
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      };
 
-      const contents = buildCoachGenerateContents(history, message);
+      try {
+        const result = await streamCoachContentWithFallback({
+          ai,
+          model,
+          contents,
+          systemInstruction,
+          apiKey,
+          routeLabel: "/api/coach/chat",
+          abortSignal: streamAbort.signal,
+          onDelta: (chunkText) => {
+            writeEvent({ type: "delta", text: chunkText });
+          },
+        });
+
+        writeEvent({
+          type: "done",
+          configured: true,
+          source: "gemini",
+          model: result.modelUsed,
+          language: lang,
+          reply: result.text,
+          citations: result.citations,
+        });
+        if (!res.writableEnded) {
+          res.end();
+        }
+      } catch (error) {
+        if (closed) return;
+        const classified = classifyGeminiError(error, apiKey);
+        console.error("[Coach AI Error]", {
+          route: "/api/coach/chat",
+          stream: true,
+          model,
+          fromUserHeader: keyInfo.fromUserHeader,
+          errorCode: classified.errorCode,
+          status: classified.status,
+          code: classified.code,
+          message: classified.detail,
+        });
+
+        writeEvent({
+          type: "error",
+          configured: true,
+          errorCode: classified.errorCode,
+          error: buildLocalizedCoachErrorMessage(
+            classified.errorCode,
+            lang,
+            classified.errorCode === "UPSTREAM_ERROR" ? classified.detail : undefined
+          ),
+        });
+        if (!res.writableEnded) {
+          res.end();
+        }
+      }
+      return;
+    }
+
+    try {
       const { text: reply, citations, modelUsed } =
         await generateCoachContentWithFallback({
           ai,

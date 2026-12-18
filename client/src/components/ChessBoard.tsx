@@ -59,7 +59,7 @@ interface ChessBoardProps {
   lastMove?: { from: string; to: string } | null;
   moveClassification?: MoveClassification | null;
   bestMoveArrow?: { from: string; to: string } | null;
-  threatArrow?: { from: string; to: string } | null;
+  threatArrow?: { from: string; to: string; color?: "orange" | "red" } | null;
   hintSquare?: string | null;
   showCoordinates?: boolean;
   animationsEnabled?: boolean;
@@ -1119,6 +1119,7 @@ export const ChessBoard = memo(function ChessBoard({
             const len = Math.hypot(dx, dy) || 1;
             const endX = p2.x - (dx / len) * 24;
             const endY = p2.y - (dy / len) * 24;
+            const isRed = threatArrow.color === "red";
             return (
               <g>
                 <line
@@ -1127,7 +1128,7 @@ export const ChessBoard = memo(function ChessBoard({
                   x2={endX}
                   y2={endY}
                   stroke="#041E2E"
-                  strokeWidth="18"
+                  strokeWidth={isRed ? "20" : "18"}
                   strokeLinecap="round"
                   strokeOpacity="0.28"
                 />
@@ -1136,12 +1137,12 @@ export const ChessBoard = memo(function ChessBoard({
                   y1={p1.y}
                   x2={endX}
                   y2={endY}
-                  stroke="#F97316"
-                  strokeWidth="13"
+                  stroke={isRed ? "#EF4444" : "#F97316"}
+                  strokeWidth={isRed ? "15" : "13"}
                   strokeLinecap="round"
-                  strokeOpacity="0.88"
-                  strokeDasharray="18 10"
-                  markerEnd="url(#arrow-threat)"
+                  strokeOpacity={isRed ? "0.92" : "0.88"}
+                  strokeDasharray={isRed ? undefined : "18 10"}
+                  markerEnd={isRed ? "url(#arrow-red)" : "url(#arrow-threat)"}
                 />
               </g>
             );

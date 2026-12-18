@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Award,
   BookOpen,
+  CalendarClock,
   CheckCircle2,
   ChevronDown,
   Flame,
@@ -18,15 +19,18 @@ import {
   XCircle,
 } from "lucide-react";
 import type {
+  CoachOpeningStat,
   ExternalLinkedGame,
   LearningCourseProgress,
 } from "@shared/chess";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
   buildPersonalOpeningCourse,
+  computeOpeningDrillRefutation,
   COURSE_TIERS,
   createEmptyCourseProgress,
   CURATED_OPENING_COURSES,
+  getDueItemsAcrossCourses,
   getLocalizedCopy,
   replayOpeningMovesToFen,
   type CourseTierId,
@@ -70,6 +74,11 @@ interface LotusLearnViewProps {
   soundEnabled: boolean;
   animationsEnabled: boolean;
   showCoordinates: boolean;
+  preferredCourseId?: string | null;
+  preferredCourseTrigger?: number;
+  weakestOpenings?: CoachOpeningStat[];
+  focusWeakestThree?: boolean;
+  onToggleFocusWeakest?: (next: boolean) => void;
   onRecordDrillResult: (
     courseId: string,
     nodeId: string,
@@ -87,13 +96,22 @@ export function LotusLearnView({
   soundEnabled,
   animationsEnabled,
   showCoordinates,
+  preferredCourseId = null,
+  preferredCourseTrigger = 0,
+  weakestOpenings,
+  focusWeakestThree = false,
+  onToggleFocusWeakest,
   onRecordDrillResult,
   onGoToLinkedAccounts,
 }: LotusLearnViewProps) {
   const { language, isRtl, t } = useLanguage();
   const personalCourse = useMemo(
-    () => buildPersonalOpeningCourse(linkedGames),
-    [linkedGames]
+    () =>
+      buildPersonalOpeningCourse(linkedGames, {
+        weakestOpenings: focusWeakestThree ? weakestOpenings : undefined,
+        limitWeakest: 3,
+      }),
+    [linkedGames, focusWeakestThree, weakestOpenings]
   );
 
   const allCourses = useMemo<OpeningCourseDefinition[]>(
@@ -102,7 +120,7 @@ export function LotusLearnView({
   );
 
   const [selectedCourseId, setSelectedCourseId] = useState<string>(
-    CURATED_OPENING_COURSES[0].id
+    preferredCourseId || CURATED_OPENING_COURSES[0].id
   );
   const [coursePickerOpen, setCoursePickerOpen] = useState(false);
   const [subTab, setSubTab] = useState<LearnSubTab>("course");
@@ -121,6 +139,11 @@ export function LotusLearnView({
     from: string;
     to: string;
   } | null>(null);
+  const [refutationArrow, setRefutationArrow] = useState<{
+    from: string;
+    to: string;
+    color: "red";
+  } | null>(null);
   const [drillStatus, setDrillStatus] = useState<
     "playing" | "wrong" | "waiting_reply" | "completed"
   >("playing");
@@ -129,6 +152,14 @@ export function LotusLearnView({
 
   const timersRef = useRef<number[]>([]);
   const pickerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (preferredCourseId) {
+      setSelectedCourseId(preferredCourseId);
+      setSubTab("course");
+      setActiveDrill(null);
+    }
+  }, [preferredCourseId, preferredCourseTrigger]);
 
   const clearTimers = useCallback(() => {
     for (const id of timersRef.current) {
@@ -176,6 +207,11 @@ export function LotusLearnView({
     return Object.values(progressMap).reduce((sum, p) => sum + (p.xp || 0), 0);
   }, [progressMap]);
 
+  const dueItems = useMemo(
+    () => getDueItemsAcrossCourses(allCourses, progressMap),
+    [allCourses, progressMap]
+  );
+
   const completedSet = useMemo(
     () => new Set(courseProgress.completedNodes || []),
     [courseProgress.completedNodes]
@@ -210,6 +246,7 @@ export function LotusLearnView({
       setLastMove(initLastMove);
       setHintSquare(null);
       setBestMoveArrow(null);
+      setRefutationArrow(null);
       setDrillStatus("playing");
       setFeedback(null);
       setUsedHelpInDrill(false);
@@ -218,11 +255,12 @@ export function LotusLearnView({
   );
 
   const startNodeDrill = useCallback(
-    (node: OpeningCourseNode) => {
-      const idx = activeCourse.nodes.findIndex((n) => n.id === node.id);
+    (node: OpeningCourseNode, courseOverride?: OpeningCourseDefinition) => {
+      const targetCourse = courseOverride ?? activeCourse;
+      const idx = targetCourse.nodes.findIndex((n) => n.id === node.id);
       const nextNode =
-        idx >= 0 && idx + 1 < activeCourse.nodes.length
-          ? activeCourse.nodes[idx + 1]
+        idx >= 0 && idx + 1 < targetCourse.nodes.length
+          ? targetCourse.nodes[idx + 1]
           : null;
       const side: "w" | "b" =
         node.setupMovesSan.length % 2 === 0 ? "w" : "b";
@@ -242,8 +280,18 @@ export function LotusLearnView({
         nextNodeId: nextNode?.id ?? null,
       });
     },
-    [activeCourse.nodes, initializeDrillSession, language]
+    [activeCourse, initializeDrillSession, language]
   );
+
+  const handleStartDueReview = useCallback(() => {
+    const firstDue = dueItems[0];
+    if (!firstDue) return;
+    const targetCourse = allCourses.find((c) => c.id === firstDue.courseId);
+    if (!targetCourse) return;
+    setSelectedCourseId(targetCourse.id);
+    setSubTab("course");
+    startNodeDrill(firstDue.node, targetCourse);
+  }, [allCourses, dueItems, startNodeDrill]);
 
   const startTrapDrill = useCallback(
     (trap: OpeningCriticalTrap) => {
@@ -336,29 +384,38 @@ export function LotusLearnView({
       const isExpected = played.san === currentStep.expectedSan;
 
       if (!isExpected) {
+        const refutation = computeOpeningDrillRefutation({
+          fenBeforeWrong: boardFen,
+          playedSan: played.san,
+          expectedSan: currentStep.expectedSan,
+          blunderSan: currentStep.blunderSan,
+          opponentPunishmentSan: currentStep.opponentReplySan,
+          explanation: currentStep.explanation,
+          language,
+        });
+
         setBoardFen(chess.fen());
         setLastMove({ from: played.from, to: played.to });
+        setRefutationArrow(refutation.arrow);
         setDrillStatus("wrong");
         setUsedHelpInDrill(true);
         playChessSound("blunder", soundEnabled, soundPack);
 
-        if (
-          currentStep.blunderSan &&
-          played.san === currentStep.blunderSan
-        ) {
-          setFeedback(
-            `${t("learn.trapFell", { san: played.san })} ${currentStep.explanation}`
-          );
-        } else {
-          setFeedback(t("learn.wrongMove", { san: played.san }));
-        }
+        const baseWrong =
+          currentStep.blunderSan && played.san === currentStep.blunderSan
+            ? `${t("learn.trapFell", { san: played.san })} ${currentStep.explanation}`
+            : t("learn.wrongMove", { san: played.san });
+        setFeedback(
+          `${baseWrong} ${t("learn.whyFailsPrefix")} ${refutation.whyFails}`
+        );
 
         const revertFen = boardFen;
         const timer = window.setTimeout(() => {
           setBoardFen(revertFen);
           setLastMove(null);
+          setRefutationArrow(null);
           setDrillStatus("playing");
-        }, 650);
+        }, 1400);
         timersRef.current.push(timer);
         return true;
       }
@@ -366,6 +423,7 @@ export function LotusLearnView({
       // Exact repertoire move!
       setHintSquare(null);
       setBestMoveArrow(null);
+      setRefutationArrow(null);
       setBoardFen(chess.fen());
       setLastMove({ from: played.from, to: played.to });
       playChessSound(
@@ -446,6 +504,7 @@ export function LotusLearnView({
       activeDrill,
       boardFen,
       drillStatus,
+      language,
       onRecordDrillResult,
       soundEnabled,
       soundPack,
@@ -573,20 +632,45 @@ export function LotusLearnView({
           )}
         </div>
 
-        {/* Streak & XP Unboxed Stats */}
-        <div className="flex items-center gap-3 font-mono tabular-nums text-xs">
+        {/* Streak, Due Today & XP Unboxed Stats */}
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 font-mono tabular-nums text-xs">
           <span
             data-testid="learn-streak-badge"
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F97316]/15 border border-[#F97316]/35 text-[#FDBA74] font-bold"
           >
-            <Flame className="w-3.5 h-3.5" />
+            <Flame className="w-3.5 h-3.5 shrink-0" />
             <span>{t("learn.streak", { count: totalStreak })}</span>
           </span>
+          <span
+            data-testid="learn-due-badge"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-bold ${
+              dueItems.length > 0
+                ? "bg-[#F7C631]/15 border-[#F7C631]/40 text-[#FDE68A]"
+                : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-muted)]"
+            }`}
+          >
+            <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {dueItems.length > 0
+                ? t("learn.dueBadge", { count: dueItems.length })
+                : t("learn.dueZero")}
+            </span>
+          </span>
+          {dueItems.length > 0 && (
+            <button
+              type="button"
+              onClick={handleStartDueReview}
+              data-testid="learn-review-due-btn"
+              className="btn-chess-primary px-3 py-1.5 text-xs font-sans font-bold whitespace-nowrap"
+            >
+              {t("learn.reviewDueCta", { count: dueItems.length })}
+            </button>
+          )}
           <span
             data-testid="learn-xp-badge"
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#81B64C]/15 border border-[#81B64C]/35 text-[#A7E16C] font-bold"
           >
-            <Trophy className="w-3.5 h-3.5" />
+            <Trophy className="w-3.5 h-3.5 shrink-0" />
             <span>{t("learn.xp", { xp: totalXp })}</span>
           </span>
         </div>
@@ -642,6 +726,7 @@ export function LotusLearnView({
                 }
                 hintSquare={hintSquare}
                 bestMoveArrow={bestMoveArrow}
+                threatArrow={refutationArrow}
                 animationsEnabled={animationsEnabled}
                 showCoordinates={showCoordinates}
                 animationKey={`${activeDrill.id}-${stepIdx}`}
@@ -767,6 +852,35 @@ export function LotusLearnView({
           {subTab === "course" && (
             <div className="space-y-5">
               {activeCourse.isDynamicPersonal &&
+                focusWeakestThree &&
+                weakestOpenings &&
+                weakestOpenings.length > 0 && (
+                  <div
+                    data-testid="learn-weakest-filter-banner"
+                    className="rounded-xl bg-[#81B64C]/12 border border-[#81B64C]/35 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#DCFCE7]">
+                      <Sparkles className="w-4 h-4 text-[#A7E16C] shrink-0" />
+                      <span>
+                        {t("learn.weakestFilterBadge", {
+                          count: Math.min(3, weakestOpenings.length),
+                        })}
+                      </span>
+                    </div>
+                    {onToggleFocusWeakest && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleFocusWeakest(false)}
+                        data-testid="learn-show-all-personal"
+                        className="px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/15 text-[11px] font-semibold text-white transition-colors"
+                      >
+                        {t("learn.showAllPersonalBtn")}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+              {activeCourse.isDynamicPersonal &&
               activeCourse.nodes.length === 0 ? (
                 <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-8 text-center space-y-3">
                   <Sparkles className="w-7 h-7 text-[var(--accent-primary)] mx-auto" />
@@ -818,7 +932,34 @@ export function LotusLearnView({
                           const stat = courseProgress.nodeStats?.[node.id];
                           const mastery = stat?.mastery ?? 0;
                           const isDone = completedSet.has(node.id);
+                          const isMasteredGold = mastery >= 70;
                           const isNext = node.id === nextRecommendedNodeId;
+                          const totalSteps = Math.max(1, node.steps.length);
+                          const doneSteps = isMasteredGold
+                            ? totalSteps
+                            : isDone
+                              ? Math.max(
+                                  1,
+                                  Math.min(
+                                    totalSteps,
+                                    Math.round(
+                                      (Math.max(50, mastery) / 100) * totalSteps
+                                    )
+                                  )
+                                )
+                              : Math.min(
+                                  totalSteps,
+                                  Math.round((mastery / 100) * totalSteps)
+                                );
+                          const ringFillPct =
+                            mastery > 0
+                              ? mastery
+                              : isDone
+                                ? Math.round((doneSteps / totalSteps) * 100)
+                                : 0;
+                          const ringStrokeColor = isMasteredGold
+                            ? "#F7C631"
+                            : "#81B64C";
                           const offsetPx =
                             idx % 2 === 0 ? -32 : 32;
                           const nextOffsetPx =
@@ -830,7 +971,7 @@ export function LotusLearnView({
                           const ringR = 30;
                           const circumference = 2 * Math.PI * ringR;
                           const dashOffset =
-                            circumference - (circumference * mastery) / 100;
+                            circumference - (circumference * ringFillPct) / 100;
 
                           return (
                             <React.Fragment key={node.id}>
@@ -857,16 +998,19 @@ export function LotusLearnView({
                                   type="button"
                                   onClick={() => startNodeDrill(node)}
                                   data-testid={`learn-node-${node.id}`}
+                                  data-mastered={isMasteredGold ? "true" : "false"}
                                   aria-label={getLocalizedCopy(
                                     node.title,
                                     language
                                   )}
                                   className={`relative w-18 h-18 rounded-full flex items-center justify-center transition-transform hover:scale-105 active:scale-95 ${
-                                    isDone
-                                      ? "bg-[#203324] text-[#A7E16C]"
-                                      : isNext
-                                        ? "bg-[#2A3F23] text-white"
-                                        : "bg-[var(--surface-2)] text-[var(--text-secondary)]"
+                                    isMasteredGold
+                                      ? "bg-[#2C2512] text-[#F7C631]"
+                                      : isDone
+                                        ? "bg-[#203324] text-[#A7E16C]"
+                                        : isNext
+                                          ? "bg-[#2A3F23] text-white"
+                                          : "bg-[var(--surface-2)] text-[var(--text-secondary)]"
                                   }`}
                                 >
                                   <svg
@@ -882,13 +1026,13 @@ export function LotusLearnView({
                                       stroke="rgba(255,255,255,0.12)"
                                       strokeWidth="5"
                                     />
-                                    {mastery > 0 && (
+                                    {ringFillPct > 0 && (
                                       <circle
                                         cx="36"
                                         cy="36"
                                         r={ringR}
                                         fill="none"
-                                        stroke="#81B64C"
+                                        stroke={ringStrokeColor}
                                         strokeWidth="5"
                                         strokeLinecap="round"
                                         strokeDasharray={circumference}
@@ -898,7 +1042,13 @@ export function LotusLearnView({
                                   </svg>
 
                                   {isDone ? (
-                                    <CheckCircle2 className="w-7 h-7 text-[#81B64C]" />
+                                    <CheckCircle2
+                                      className={`w-7 h-7 ${
+                                        isMasteredGold
+                                          ? "text-[#F7C631]"
+                                          : "text-[#81B64C]"
+                                      }`}
+                                    />
                                   ) : isNext ? (
                                     <Play className="w-6 h-6 text-[#A7E16C] fill-[#A7E16C]" />
                                   ) : (
@@ -913,11 +1063,31 @@ export function LotusLearnView({
                                   <div className="text-[11px] text-[var(--text-muted)] leading-snug">
                                     {getLocalizedCopy(node.subtitle, language)}
                                   </div>
-                                  {mastery > 0 && (
-                                    <div className="font-mono tabular-nums text-[10px] text-[#A7E16C]">
-                                      {t("learn.masteryPct", { pct: mastery })}
-                                    </div>
-                                  )}
+                                  <div
+                                    data-testid={`learn-node-ratio-${node.id}`}
+                                    className={`inline-flex items-center gap-1.5 font-mono tabular-nums text-[10px] ${
+                                      isMasteredGold
+                                        ? "text-[#F7C631] font-bold"
+                                        : isDone || mastery > 0
+                                          ? "text-[#A7E16C]"
+                                          : "text-[var(--text-muted)]"
+                                    }`}
+                                  >
+                                    <span>
+                                      {t("learn.nodeProgressRatio", {
+                                        done: doneSteps,
+                                        total: totalSteps,
+                                      })}
+                                    </span>
+                                    {mastery > 0 && (
+                                      <>
+                                        <span>·</span>
+                                        <span>
+                                          {t("learn.masteryPct", { pct: mastery })}
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
 

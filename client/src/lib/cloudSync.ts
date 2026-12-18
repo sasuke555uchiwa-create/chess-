@@ -846,23 +846,31 @@ export function sanitizeCoachProfileForCloud(
           .slice(0, 5)
           .map((s) => s.slice(0, 60)),
       })),
-    worstSampleGames: (profile.worstSampleGames || []).slice(0, 10).map((g) => ({
-      id: String(g.id || "").slice(0, 100),
-      platform: g.platform === "chesscom" ? ("chesscom" as const) : ("lichess" as const),
-      url: String(g.url || "").slice(0, 240),
-      pgn: String(g.pgn || "*").slice(0, 12000),
-      openingName: String(g.openingName || "Custom Opening").slice(0, 160),
-      eco: String(g.eco || "—").slice(0, 12),
-      userColor: g.userColor === "b" ? ("b" as const) : ("w" as const),
-      userOutcome:
-        g.userOutcome === "win" || g.userOutcome === "draw"
-          ? g.userOutcome
-          : ("loss" as const),
-      playedAt: String(g.playedAt || new Date().toISOString()).slice(0, 64),
-      worstBlunderMove: String(g.worstBlunderMove || "—").slice(0, 40),
-      worstCpLoss: Math.max(0, Math.round(g.worstCpLoss || 0)),
-      reasonTag: g.reasonTag,
-    })),
+    worstSampleGames: (profile.worstSampleGames || []).slice(0, 10).map((g) =>
+      stripUndefined({
+        id: String(g.id || "").slice(0, 100),
+        platform: g.platform === "chesscom" ? ("chesscom" as const) : ("lichess" as const),
+        url: String(g.url || "").slice(0, 240),
+        pgn: String(g.pgn || "*").slice(0, 12000),
+        openingName: String(g.openingName || "Custom Opening").slice(0, 160),
+        eco: String(g.eco || "—").slice(0, 12),
+        userColor: g.userColor === "b" ? ("b" as const) : ("w" as const),
+        userOutcome:
+          g.userOutcome === "win" || g.userOutcome === "draw"
+            ? g.userOutcome
+            : ("loss" as const),
+        playedAt: String(g.playedAt || new Date().toISOString()).slice(0, 64),
+        worstBlunderMove: String(g.worstBlunderMove || "—").slice(0, 40),
+        worstBlunderPly:
+          typeof g.worstBlunderPly === "number" &&
+          Number.isFinite(g.worstBlunderPly) &&
+          g.worstBlunderPly > 0
+            ? Math.min(600, Math.round(g.worstBlunderPly))
+            : undefined,
+        worstCpLoss: Math.max(0, Math.round(g.worstCpLoss || 0)),
+        reasonTag: g.reasonTag,
+      })
+    ),
     analyzedAt: String(profile.analyzedAt || new Date().toISOString()).slice(
       0,
       64
