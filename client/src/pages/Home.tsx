@@ -153,6 +153,7 @@ import { SettingsModal } from "@/components/modals/SettingsModal";
 import { MirqabLogo } from "@/components/MirqabLogo";
 import { PlayerCrest, PlayerTitleBadge } from "@/components/PlayerCrest";
 import { PuzzleTrainerModal } from "@/components/PuzzleTrainerModal";
+import { PuzzlesView } from "@/components/puzzles/PuzzlesView";
 import { ReviewPanel, type RetryState } from "@/components/ReviewPanel";
 
 type ActiveModal = "import" | "history" | "settings" | "puzzles" | null;
@@ -204,6 +205,12 @@ export default function Home() {
   >(null);
   const [learnPreferredTrigger, setLearnPreferredTrigger] = useState(0);
   const [learnFocusWeakest, setLearnFocusWeakest] = useState(false);
+  const [learnDrillFocused, setLearnDrillFocused] = useState(false);
+  useEffect(() => {
+    if (activeSection !== "learn" && learnDrillFocused) {
+      setLearnDrillFocused(false);
+    }
+  }, [activeSection, learnDrillFocused]);
   const [linkedLoading, setLinkedLoading] = useState({
     lichess: false,
     chesscom: false,
@@ -3001,7 +3008,9 @@ export default function Home() {
         className={`flex-1 min-h-0 flex flex-col w-full max-w-[1440px] mx-auto px-2.5 sm:px-6 ${
           activeSection === "coach"
             ? "md:py-3 overflow-hidden"
-            : "pt-3 pb-16 md:pb-4 space-y-3"
+            : activeSection === "learn" && learnDrillFocused
+              ? "pt-1.5 pb-2 sm:pt-3 sm:pb-4 space-y-2 sm:space-y-3"
+              : "pt-1.5 sm:pt-3 pb-16 md:pb-4 space-y-1.5 sm:space-y-3"
         }`}
       >
         {activeSection === "analyze" && (
@@ -3009,7 +3018,7 @@ export default function Home() {
             <div
               role="tablist"
               aria-label={t("section.analyze")}
-              className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+              className="inline-flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
             >
               <button
                 type="button"
@@ -3017,7 +3026,7 @@ export default function Home() {
                 aria-selected={analyzeSubTab === "board"}
                 data-testid="analyze-subtab-board"
                 onClick={() => setAnalyzeSubTab("board")}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                className={`px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                   analyzeSubTab === "board"
                     ? "bg-[var(--accent-primary)] text-white font-bold shadow-xs"
                     : "text-[var(--text-muted)] hover:text-white"
@@ -3033,7 +3042,7 @@ export default function Home() {
                 aria-selected={analyzeSubTab === "linked"}
                 data-testid="analyze-subtab-linked"
                 onClick={() => setAnalyzeSubTab("linked")}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                className={`px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                   analyzeSubTab === "linked"
                     ? "bg-[var(--accent-primary)] text-white font-bold shadow-xs"
                     : "text-[var(--text-muted)] hover:text-white"
@@ -3088,12 +3097,12 @@ export default function Home() {
               setActiveSection("analyze");
               setAnalyzeSubTab("linked");
             }}
+            onDrillFocusChange={setLearnDrillFocused}
           />
         ) : activeSection === "puzzles" ? (
-          <PuzzleTrainerModal
-            open={true}
-            embedded={true}
+          <PuzzlesView
             puzzles={puzzles}
+            coachProfile={coachProfile}
             themeKey={prefs.boardTheme}
             pieceStyle={prefs.pieceStyle}
             soundPack={prefs.soundPack}
@@ -3101,7 +3110,6 @@ export default function Home() {
             animationsEnabled={prefs.animationsEnabled}
             showCoordinates={prefs.showCoordinates}
             isSignedIn={Boolean(user)}
-            onClose={() => setActiveSection("analyze")}
             onUpdatePuzzle={handleUpdatePuzzle}
             onDeletePuzzle={handleDeletePuzzle}
           />
@@ -3144,7 +3152,7 @@ export default function Home() {
                   } as React.CSSProperties)
                 : undefined
             }
-            className={`w-full mx-auto flex flex-col gap-2 ${
+            className={`w-full mx-auto flex flex-col gap-1.5 sm:gap-2 ${
               prefs.boardSizePx
                 ? "lg:w-[var(--board-stage-w)] lg:max-w-[calc(100vw-410px)]"
                 : "lg:w-[min(856px,calc(100vh-250px))] lg:max-w-[calc(100vw-410px)]"
@@ -3162,7 +3170,7 @@ export default function Home() {
             {/* Top Player Bar */}
             <div
               data-testid="top-player-bar"
-              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <PlayerCrest
@@ -3185,7 +3193,7 @@ export default function Home() {
                   </div>
                   <div
                     data-testid="top-captured-row"
-                    className="h-5 min-h-[20px] flex items-center gap-0.5 mt-0.5 overflow-hidden whitespace-nowrap"
+                    className="h-4 min-h-[16px] sm:h-5 sm:min-h-[20px] flex items-center gap-0.5 mt-0.5 overflow-hidden whitespace-nowrap"
                     dir="ltr"
                   >
                     {topCaptured.map((piece, idx) => (
@@ -3268,7 +3276,7 @@ export default function Home() {
             {/* Bottom Player Bar */}
             <div
               data-testid="bottom-player-bar"
-              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <PlayerCrest
@@ -3291,7 +3299,7 @@ export default function Home() {
                   </div>
                   <div
                     data-testid="bottom-captured-row"
-                    className="h-5 min-h-[20px] flex items-center gap-0.5 mt-0.5 overflow-hidden whitespace-nowrap"
+                    className="h-4 min-h-[16px] sm:h-5 sm:min-h-[20px] flex items-center gap-0.5 mt-0.5 overflow-hidden whitespace-nowrap"
                     dir="ltr"
                   >
                     {bottomCaptured.map((piece, idx) => (
@@ -3570,57 +3578,59 @@ export default function Home() {
         )}
       </div>
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav
-        aria-label={t("app.name")}
-        data-testid="mobile-bottom-nav"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-14 bg-[var(--surface-1)]/95 backdrop-blur-xs border-t border-[var(--border-subtle)] grid grid-cols-4 px-1"
-      >
-        {(
-          [
-            {
-              id: "analyze" as const,
-              label: t("section.analyze"),
-              icon: Sparkles,
-            },
-            {
-              id: "learn" as const,
-              label: t("section.learn"),
-              icon: BookOpen,
-            },
-            {
-              id: "puzzles" as const,
-              label: t("section.puzzles"),
-              icon: Puzzle,
-            },
-            {
-              id: "coach" as const,
-              label: t("section.coach"),
-              icon: Bot,
-            },
-          ] as const
-        ).map((item) => {
-          const Icon = item.icon;
-          const active = activeSection === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveSection(item.id)}
-              aria-current={active ? "page" : undefined}
-              data-testid={`mobile-nav-${item.id}`}
-              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
-                active
-                  ? "text-[#A7E16C]"
-                  : "text-[var(--text-muted)] hover:text-white"
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* Mobile Bottom Navigation Bar (hidden in distraction-free Learn Focus Mode) */}
+      {!(activeSection === "learn" && learnDrillFocused) && (
+        <nav
+          aria-label={t("app.name")}
+          data-testid="mobile-bottom-nav"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 h-14 bg-[var(--surface-1)]/95 backdrop-blur-xs border-t border-[var(--border-subtle)] grid grid-cols-4 px-1"
+        >
+          {(
+            [
+              {
+                id: "analyze" as const,
+                label: t("section.analyze"),
+                icon: Sparkles,
+              },
+              {
+                id: "learn" as const,
+                label: t("section.learn"),
+                icon: BookOpen,
+              },
+              {
+                id: "puzzles" as const,
+                label: t("section.puzzles"),
+                icon: Puzzle,
+              },
+              {
+                id: "coach" as const,
+                label: t("section.coach"),
+                icon: Bot,
+              },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = activeSection === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveSection(item.id)}
+                aria-current={active ? "page" : undefined}
+                data-testid={`mobile-nav-${item.id}`}
+                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                  active
+                    ? "text-[#A7E16C]"
+                    : "text-[var(--text-muted)] hover:text-white"
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       {/* Modal Overlay for Import / History / Settings */}
       {activeModal && activeModal !== "puzzles" && (

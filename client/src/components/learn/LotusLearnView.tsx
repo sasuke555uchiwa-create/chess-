@@ -8,15 +8,15 @@ import {
   BookOpen,
   CalendarClock,
   CheckCircle2,
-  ChevronDown,
   Flame,
   Lightbulb,
   Play,
   RotateCcw,
+  Search,
+  Shield,
   ShieldAlert,
   Sparkles,
   Trophy,
-  XCircle,
 } from "lucide-react";
 import type {
   CoachOpeningStat,
@@ -30,15 +30,27 @@ import {
   COURSE_TIERS,
   createEmptyCourseProgress,
   CURATED_OPENING_COURSES,
+  estimatePositionEvalPawns,
+  formatEvalPawns,
+  getCoursePreviewFen,
+  getDailyWorkoutTarget,
   getDueItemsAcrossCourses,
   getLocalizedCopy,
+  loadDailyWorkoutState,
+  recordDailyWorkoutCompletion,
   replayOpeningMovesToFen,
   type CourseTierId,
+  type LearnCourseCategory,
   type OpeningCourseDefinition,
   type OpeningCourseLine,
   type OpeningCourseNode,
   type OpeningCriticalTrap,
 } from "@/lib/openingCourses";
+import {
+  ENDGAME_COURSES,
+  EXTRA_OPENING_COURSES,
+  FUNDAMENTALS_COURSES,
+} from "@/lib/extraLearnCourses";
 import {
   playChessSound,
   type BoardThemeKey,
@@ -46,8 +58,23 @@ import {
   type SoundPackKey,
 } from "@/lib/preferences";
 import { ChessBoard } from "@/components/ChessBoard";
+import { MiniChessBoard } from "@/components/MiniChessBoard";
 
 type LearnSubTab = "course" | "critical" | "lines";
+type CompareViewMode = "both" | "best" | "played";
+
+interface WrongMoveComparison {
+  fenBefore: string;
+  fenAfterBest: string;
+  fenAfterPlayed: string;
+  bestSan: string;
+  playedSan: string;
+  bestArrow: { from: string; to: string };
+  playedArrow: { from: string; to: string; color: "red" };
+  bestEval: number;
+  playedEval: number;
+  explanation: string;
+}
 
 interface ActiveDrillSession {
   id: string;
@@ -55,6 +82,7 @@ interface ActiveDrillSession {
   title: string;
   eco: string;
   playerColor: "w" | "b";
+  setupFen?: string;
   setupMovesSan: string[];
   steps: Array<{
     expectedSan: string;
@@ -85,7 +113,19 @@ interface LotusLearnViewProps {
     cleanSolve: boolean
   ) => void;
   onGoToLinkedAccounts: () => void;
+  onDrillFocusChange?: (focused: boolean) => void;
 }
+
+const OPENING_HUB_COURSES: OpeningCourseDefinition[] = [
+  ...CURATED_OPENING_COURSES,
+  ...EXTRA_OPENING_COURSES,
+];
+
+const ALL_STATIC_COURSES: OpeningCourseDefinition[] = [
+  ...OPENING_HUB_COURSES,
+  ...FUNDAMENTALS_COURSES,
+  ...ENDGAME_COURSES,
+];
 
 export function LotusLearnView({
   linkedGames,
@@ -103,8 +143,10 @@ export function LotusLearnView({
   onToggleFocusWeakest,
   onRecordDrillResult,
   onGoToLinkedAccounts,
+  onDrillFocusChange,
 }: LotusLearnViewProps) {
   const { language, isRtl, t } = useLanguage();
+
   const personalCourse = useMemo(
     () =>
       buildPersonalOpeningCourse(linkedGames, {
@@ -115,35 +157,33 @@ export function LotusLearnView({
   );
 
   const allCourses = useMemo<OpeningCourseDefinition[]>(
-    () => [...CURATED_OPENING_COURSES, personalCourse],
+    () => [...ALL_STATIC_COURSES, personalCourse],
     [personalCourse]
   );
 
+  const [hubLevel, setHubLevel] = useState<"hub" | "course">(
+    preferredCourseId ? "course" : "hub"
+  );
+  const [hubCategory, setHubCategory] = useState<LearnCourseCategory>("openings");
   const [selectedCourseId, setSelectedCourseId] = useState<string>(
-    preferredCourseId || CURATED_OPENING_COURSES[0].id
+    preferredCourseId || OPENING_HUB_COURSES[0].id
   );
-  const [coursePickerOpen, setCoursePickerOpen] = useState(false);
   const [subTab, setSubTab] = useState<LearnSubTab>("course");
-  const [activeDrill, setActiveDrill] = useState<ActiveDrillSession | null>(
-    null
-  );
+  const [selectedTierFilter, setSelectedTierFilter] = useState<CourseTierId | "all">("all");
+  const [activeDrill, setActiveDrill] = useState<ActiveDrillSession | null>(null);
+  const [dailyWorkout, setDailyWorkout] = useState(() => loadDailyWorkoutState());
 
-  // Drill playback state
+  // Drill playback & mistake comparison state
   const [boardFen, setBoardFen] = useState<string>("");
   const [stepIdx, setStepIdx] = useState(0);
-  const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(
-    null
-  );
+  const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
   const [hintSquare, setHintSquare] = useState<string | null>(null);
   const [bestMoveArrow, setBestMoveArrow] = useState<{
     from: string;
     to: string;
   } | null>(null);
-  const [refutationArrow, setRefutationArrow] = useState<{
-    from: string;
-    to: string;
-    color: "red";
-  } | null>(null);
+  const [wrongComparison, setWrongComparison] = useState<WrongMoveComparison | null>(null);
+  const [compareView, setCompareView] = useState<CompareViewMode>("both");
   const [drillStatus, setDrillStatus] = useState<
     "playing" | "wrong" | "waiting_reply" | "completed"
   >("playing");
@@ -151,12 +191,23 @@ export function LotusLearnView({
   const [usedHelpInDrill, setUsedHelpInDrill] = useState(false);
 
   const timersRef = useRef<number[]>([]);
-  const pickerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    onDrillFocusChange?.(Boolean(activeDrill));
+  }, [activeDrill, onDrillFocusChange]);
+
+  useEffect(() => {
+    return () => {
+      onDrillFocusChange?.(false);
+    };
+  }, [onDrillFocusChange]);
 
   useEffect(() => {
     if (preferredCourseId) {
       setSelectedCourseId(preferredCourseId);
+      setHubLevel("course");
       setSubTab("course");
+      setSelectedTierFilter("all");
       setActiveDrill(null);
     }
   }, [preferredCourseId, preferredCourseTrigger]);
@@ -170,21 +221,10 @@ export function LotusLearnView({
 
   useEffect(() => clearTimers, [clearTimers]);
 
-  useEffect(() => {
-    if (!coursePickerOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
-        setCoursePickerOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [coursePickerOpen]);
-
   const activeCourse = useMemo(
     () =>
       allCourses.find((c) => c.id === selectedCourseId) ??
-      CURATED_OPENING_COURSES[0],
+      OPENING_HUB_COURSES[0],
     [allCourses, selectedCourseId]
   );
 
@@ -222,13 +262,40 @@ export function LotusLearnView({
     return firstPending?.id ?? activeCourse.nodes[0]?.id ?? null;
   }, [activeCourse.nodes, completedSet]);
 
+  const categoryCourses = useMemo(() => {
+    if (hubCategory === "fundamentals") return FUNDAMENTALS_COURSES;
+    if (hubCategory === "endgames") return ENDGAME_COURSES;
+    return OPENING_HUB_COURSES;
+  }, [hubCategory]);
+
+  const whiteCourses = useMemo(
+    () => categoryCourses.filter((c) => c.playerColor === "w"),
+    [categoryCourses]
+  );
+
+  const blackCourses = useMemo(
+    () => categoryCourses.filter((c) => c.playerColor === "b"),
+    [categoryCourses]
+  );
+
+  const dailyTarget = useMemo(
+    () =>
+      getDailyWorkoutTarget(weakestOpenings, OPENING_HUB_COURSES, progressMap),
+    [weakestOpenings, progressMap]
+  );
+
+  const liveEvalPawns = useMemo(() => {
+    if (!boardFen) return 0;
+    return estimatePositionEvalPawns(boardFen);
+  }, [boardFen]);
+
   const initializeDrillSession = useCallback(
     (session: ActiveDrillSession) => {
       clearTimers();
       let startFen: string;
       let initLastMove: { from: string; to: string } | null = null;
       try {
-        const chess = new Chess();
+        const chess = session.setupFen ? new Chess(session.setupFen) : new Chess();
         for (const san of session.setupMovesSan) {
           const played = chess.move(san);
           if (played) {
@@ -237,7 +304,7 @@ export function LotusLearnView({
         }
         startFen = chess.fen();
       } catch {
-        startFen = replayOpeningMovesToFen([]);
+        startFen = replayOpeningMovesToFen([], session.setupFen);
       }
 
       setActiveDrill(session);
@@ -246,7 +313,8 @@ export function LotusLearnView({
       setLastMove(initLastMove);
       setHintSquare(null);
       setBestMoveArrow(null);
-      setRefutationArrow(null);
+      setWrongComparison(null);
+      setCompareView("both");
       setDrillStatus("playing");
       setFeedback(null);
       setUsedHelpInDrill(false);
@@ -262,8 +330,14 @@ export function LotusLearnView({
         idx >= 0 && idx + 1 < targetCourse.nodes.length
           ? targetCourse.nodes[idx + 1]
           : null;
-      const side: "w" | "b" =
-        node.setupMovesSan.length % 2 === 0 ? "w" : "b";
+
+      let side: "w" | "b";
+      try {
+        const fen = replayOpeningMovesToFen(node.setupMovesSan, node.setupFen);
+        side = new Chess(fen).turn();
+      } catch {
+        side = node.setupMovesSan.length % 2 === 0 ? "w" : "b";
+      }
 
       initializeDrillSession({
         id: node.id,
@@ -271,6 +345,7 @@ export function LotusLearnView({
         title: getLocalizedCopy(node.title, language),
         eco: node.eco,
         playerColor: side,
+        setupFen: node.setupFen,
         setupMovesSan: node.setupMovesSan,
         steps: node.steps.map((s) => ({
           expectedSan: s.expectedSan,
@@ -283,26 +358,41 @@ export function LotusLearnView({
     [activeCourse, initializeDrillSession, language]
   );
 
+  const handleStartDailyWorkout = useCallback(() => {
+    setSelectedCourseId(dailyTarget.course.id);
+    setHubLevel("course");
+    setSubTab("course");
+    startNodeDrill(dailyTarget.node, dailyTarget.course);
+  }, [dailyTarget, startNodeDrill]);
+
   const handleStartDueReview = useCallback(() => {
     const firstDue = dueItems[0];
     if (!firstDue) return;
     const targetCourse = allCourses.find((c) => c.id === firstDue.courseId);
     if (!targetCourse) return;
     setSelectedCourseId(targetCourse.id);
+    setHubLevel("course");
     setSubTab("course");
     startNodeDrill(firstDue.node, targetCourse);
   }, [allCourses, dueItems, startNodeDrill]);
 
   const startTrapDrill = useCallback(
     (trap: OpeningCriticalTrap) => {
-      const side: "w" | "b" =
-        trap.setupMovesSan.length % 2 === 0 ? "w" : "b";
+      let side: "w" | "b";
+      try {
+        const fen = replayOpeningMovesToFen(trap.setupMovesSan, trap.setupFen);
+        side = new Chess(fen).turn();
+      } catch {
+        side = trap.setupMovesSan.length % 2 === 0 ? "w" : "b";
+      }
+
       initializeDrillSession({
         id: trap.id,
         kind: "trap",
         title: getLocalizedCopy(trap.title, language),
         eco: trap.eco,
         playerColor: side,
+        setupFen: trap.setupFen,
         setupMovesSan: trap.setupMovesSan,
         steps: [
           {
@@ -314,7 +404,7 @@ export function LotusLearnView({
         ],
       });
     },
-    [initializeDrillSession, language]
+    [activeCourse.playerColor, initializeDrillSession, language]
   );
 
   const startLineDrill = useCallback(
@@ -323,8 +413,18 @@ export function LotusLearnView({
       const setupMovesSan: string[] = [];
       const steps: ActiveDrillSession["steps"] = [];
 
+      let startTurn: "w" | "b" = "w";
+      if (line.setupFen) {
+        try {
+          startTurn = new Chess(line.setupFen).turn();
+        } catch {
+          startTurn = color;
+        }
+      }
+
       for (let i = 0; i < line.lineMovesSan.length; i++) {
-        const moveColor = i % 2 === 0 ? "w" : "b";
+        const moveColor =
+          i % 2 === 0 ? startTurn : startTurn === "w" ? "b" : "w";
         if (steps.length === 0 && moveColor !== color) {
           setupMovesSan.push(line.lineMovesSan[i]);
           continue;
@@ -353,6 +453,7 @@ export function LotusLearnView({
         title: getLocalizedCopy(line.name, language),
         eco: line.eco,
         playerColor: color,
+        setupFen: line.setupFen,
         setupMovesSan,
         steps,
       });
@@ -360,15 +461,32 @@ export function LotusLearnView({
     [activeCourse.playerColor, initializeDrillSession, language]
   );
 
+  const handleExitWrongComparison = useCallback(() => {
+    if (!wrongComparison) return;
+    setBoardFen(wrongComparison.fenBefore);
+    setLastMove(null);
+    setBestMoveArrow(null);
+    setWrongComparison(null);
+    setCompareView("both");
+    setDrillStatus("playing");
+    setFeedback(null);
+  }, [wrongComparison]);
+
   const handleDrillMove = useCallback(
     (from: string, to: string, promotion?: string): boolean => {
-      if (!activeDrill || drillStatus !== "playing") return false;
+      if (!activeDrill) return false;
+      if (drillStatus !== "playing" && drillStatus !== "wrong") return false;
       const currentStep = activeDrill.steps[stepIdx];
       if (!currentStep) return false;
 
+      const baseFen =
+        drillStatus === "wrong" && wrongComparison
+          ? wrongComparison.fenBefore
+          : boardFen;
+
       let chess: Chess;
       try {
-        chess = new Chess(boardFen);
+        chess = new Chess(baseFen);
       } catch {
         return false;
       }
@@ -384,8 +502,22 @@ export function LotusLearnView({
       const isExpected = played.san === currentStep.expectedSan;
 
       if (!isExpected) {
+        // Compute exact best move arrow & fenAfterBest for interactive comparison
+        let bestArrow = { from: played.from, to: played.to };
+        let fenAfterBest = baseFen;
+        try {
+          const bestChess = new Chess(baseFen);
+          const bestMove = bestChess.move(currentStep.expectedSan);
+          if (bestMove) {
+            bestArrow = { from: bestMove.from, to: bestMove.to };
+            fenAfterBest = bestChess.fen();
+          }
+        } catch {
+          // fallback
+        }
+
         const refutation = computeOpeningDrillRefutation({
-          fenBeforeWrong: boardFen,
+          fenBeforeWrong: baseFen,
           playedSan: played.san,
           expectedSan: currentStep.expectedSan,
           blunderSan: currentStep.blunderSan,
@@ -394,36 +526,46 @@ export function LotusLearnView({
           language,
         });
 
-        setBoardFen(chess.fen());
-        setLastMove({ from: played.from, to: played.to });
-        setRefutationArrow(refutation.arrow);
+        const playedFen = chess.fen();
+        const comparison: WrongMoveComparison = {
+          fenBefore: baseFen,
+          fenAfterBest,
+          fenAfterPlayed: playedFen,
+          bestSan: currentStep.expectedSan,
+          playedSan: played.san,
+          bestArrow,
+          playedArrow: { from: played.from, to: played.to, color: "red" },
+          bestEval: estimatePositionEvalPawns(fenAfterBest),
+          playedEval: estimatePositionEvalPawns(playedFen),
+          explanation:
+            currentStep.blunderSan && played.san === currentStep.blunderSan
+              ? currentStep.explanation
+              : refutation.whyFails,
+        };
+
+        setWrongComparison(comparison);
+        setCompareView("both");
+        setBoardFen(baseFen);
+        setLastMove(null);
+        setHintSquare(null);
+        setBestMoveArrow(bestArrow);
         setDrillStatus("wrong");
         setUsedHelpInDrill(true);
-        playChessSound("blunder", soundEnabled, soundPack);
-
-        const baseWrong =
-          currentStep.blunderSan && played.san === currentStep.blunderSan
-            ? `${t("learn.trapFell", { san: played.san })} ${currentStep.explanation}`
-            : t("learn.wrongMove", { san: played.san });
         setFeedback(
-          `${baseWrong} ${t("learn.whyFailsPrefix")} ${refutation.whyFails}`
+          t("learn.focus.mistakeBetter", {
+            played: played.san,
+            best: currentStep.expectedSan,
+          })
         );
-
-        const revertFen = boardFen;
-        const timer = window.setTimeout(() => {
-          setBoardFen(revertFen);
-          setLastMove(null);
-          setRefutationArrow(null);
-          setDrillStatus("playing");
-        }, 1400);
-        timersRef.current.push(timer);
+        playChessSound("blunder", soundEnabled, soundPack);
         return true;
       }
 
       // Exact repertoire move!
+      setWrongComparison(null);
+      setCompareView("both");
       setHintSquare(null);
       setBestMoveArrow(null);
-      setRefutationArrow(null);
       setBoardFen(chess.fen());
       setLastMove({ from: played.from, to: played.to });
       playChessSound(
@@ -469,7 +611,6 @@ export function LotusLearnView({
         return true;
       }
 
-      // Completed all steps (optionally show final opponent reply if present)
       if (currentStep.opponentReplySan) {
         const afterPlayerFen = chess.fen();
         const finalReplyTimer = window.setTimeout(() => {
@@ -497,6 +638,7 @@ export function LotusLearnView({
       );
       playChessSound("brilliant", soundEnabled, soundPack);
       onRecordDrillResult(activeCourse.id, activeDrill.id, !usedHelpInDrill);
+      setDailyWorkout(recordDailyWorkoutCompletion(`${activeCourse.id}:${activeDrill.id}`));
       return true;
     },
     [
@@ -511,19 +653,25 @@ export function LotusLearnView({
       stepIdx,
       t,
       usedHelpInDrill,
+      wrongComparison,
     ]
   );
 
   const handleDrillHint = useCallback(() => {
-    if (!activeDrill || drillStatus !== "playing") return;
+    if (!activeDrill) return;
     const step = activeDrill.steps[stepIdx];
     if (!step) return;
+    const targetFen =
+      drillStatus === "wrong" && wrongComparison
+        ? wrongComparison.fenBefore
+        : boardFen;
     try {
-      const chess = new Chess(boardFen);
+      const chess = new Chess(targetFen);
       const match = chess
         .moves({ verbose: true })
         .find((m) => m.san === step.expectedSan);
       if (match) {
+        setBoardFen(targetFen);
         setHintSquare(match.from);
         setBestMoveArrow({ from: match.from, to: match.to });
         setUsedHelpInDrill(true);
@@ -531,7 +679,35 @@ export function LotusLearnView({
     } catch {
       // ignore
     }
-  }, [activeDrill, boardFen, drillStatus, stepIdx]);
+  }, [activeDrill, boardFen, drillStatus, stepIdx, wrongComparison]);
+
+  const handleSelectComparePill = useCallback(
+    (mode: "best" | "played") => {
+      if (!wrongComparison) return;
+      if (compareView === mode) {
+        // Toggle back to dual-arrow comparison on the position before the move
+        setCompareView("both");
+        setBoardFen(wrongComparison.fenBefore);
+        setLastMove(null);
+      } else {
+        setCompareView(mode);
+        if (mode === "best") {
+          setBoardFen(wrongComparison.fenAfterBest);
+          setLastMove({
+            from: wrongComparison.bestArrow.from,
+            to: wrongComparison.bestArrow.to,
+          });
+        } else {
+          setBoardFen(wrongComparison.fenAfterPlayed);
+          setLastMove({
+            from: wrongComparison.playedArrow.from,
+            to: wrongComparison.playedArrow.to,
+          });
+        }
+      }
+    },
+    [compareView, wrongComparison]
+  );
 
   const nodesByTier = useMemo(() => {
     const grouped: Record<CourseTierId, OpeningCourseNode[]> = {
@@ -549,140 +725,111 @@ export function LotusLearnView({
   const BackIcon = isRtl ? ArrowRight : ArrowLeft;
   const ForwardIcon = isRtl ? ArrowLeft : ArrowRight;
 
-  return (
-    <section
-      data-testid="lotus-learn-view"
-      className="w-full max-w-[1160px] mx-auto space-y-4"
-    >
-      {/* LotusChess Course Selector Header + Streak & XP */}
-      <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-        <div ref={pickerRef} className="relative min-w-0">
-          <button
-            type="button"
-            onClick={() => setCoursePickerOpen((prev) => !prev)}
-            aria-expanded={coursePickerOpen}
-            data-testid="learn-course-switcher"
-            className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-strong)] text-start transition-colors"
-          >
-            <span className="px-2 py-0.5 rounded bg-[#81B64C]/20 text-[#A7E16C] font-mono text-[11px] font-bold shrink-0">
-              {activeCourse.eco}
-            </span>
-            <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-bold text-white truncate">
-                {getLocalizedCopy(activeCourse.title, language)}
-              </div>
-              <div className="text-[11px] text-[var(--text-muted)]">
-                {t("learn.mastered", {
-                  done: completedSet.size,
-                  total: Math.max(1, activeCourse.nodes.length),
-                })}
-              </div>
-            </div>
-            <ChevronDown className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-          </button>
+  // Render helper for a mini chessboard course preview card in Level 1 Hub
+  const renderCourseCard = (course: OpeningCourseDefinition) => {
+    const prog = progressMap[course.id];
+    const doneCount = prog?.completedNodes?.length ?? 0;
+    const totalCount = Math.max(1, course.nodes.length);
+    const hasStarted = doneCount > 0;
+    const isMastered = doneCount >= totalCount;
+    const previewFen = getCoursePreviewFen(course);
 
-          {coursePickerOpen && (
-            <div
-              role="menu"
-              data-testid="learn-course-menu"
-              className="absolute start-0 mt-2 w-[min(340px,90vw)] rounded-xl bg-[var(--surface-1)] border border-[var(--border-strong)] shadow-2xl p-2 z-50 space-y-1"
-            >
-              <div className="px-2 py-1 text-[11px] font-semibold text-[var(--text-muted)]">
-                {t("learn.selectCourseTitle")}
-              </div>
-              {allCourses.map((course) => {
-                const active = course.id === activeCourse.id;
-                const doneCount =
-                  progressMap[course.id]?.completedNodes?.length ?? 0;
-                return (
-                  <button
-                    key={course.id}
-                    type="button"
-                    role="menuitem"
-                    data-testid={`learn-course-option-${course.id}`}
-                    onClick={() => {
-                      setSelectedCourseId(course.id);
-                      setActiveDrill(null);
-                      setCoursePickerOpen(false);
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-lg text-start flex items-center justify-between gap-2 transition-colors ${
-                      active
-                        ? "bg-[#81B64C]/20 border border-[#81B64C]/50 text-white"
-                        : "hover:bg-white/[0.06] text-[var(--text-secondary)]"
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">
-                        {getLocalizedCopy(course.title, language)}
-                      </div>
-                      <div className="text-[11px] text-[var(--text-muted)] truncate">
-                        {course.eco} ·{" "}
-                        {course.playerColor === "w"
-                          ? t("board.white")
-                          : t("board.black")}
-                      </div>
-                    </div>
-                    <span className="font-mono tabular-nums text-[11px] text-[#A7E16C] shrink-0">
-                      {doneCount}/{course.nodes.length}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Streak, Due Today & XP Unboxed Stats */}
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 font-mono tabular-nums text-xs">
+    return (
+      <button
+        key={course.id}
+        type="button"
+        data-testid={`learn-course-card-${course.id}`}
+        onClick={() => {
+          setSelectedCourseId(course.id);
+          setSubTab("course");
+          setSelectedTierFilter("all");
+          setHubLevel("course");
+        }}
+        className="group relative rounded-xl bg-[var(--surface-1)] hover:bg-[#2E2D29] border border-[var(--border-subtle)] hover:border-[#81B64C]/55 p-2.5 sm:p-3 text-start flex flex-col gap-2 transition-colors active:scale-[0.98]"
+      >
+        {/* Mastery Shield Badge (only when started) */}
+        {hasStarted && (
           <span
-            data-testid="learn-streak-badge"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F97316]/15 border border-[#F97316]/35 text-[#FDBA74] font-bold"
-          >
-            <Flame className="w-3.5 h-3.5 shrink-0" />
-            <span>{t("learn.streak", { count: totalStreak })}</span>
-          </span>
-          <span
-            data-testid="learn-due-badge"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-bold ${
-              dueItems.length > 0
-                ? "bg-[#F7C631]/15 border-[#F7C631]/40 text-[#FDE68A]"
-                : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-muted)]"
+            data-testid={`learn-course-badge-${course.id}`}
+            className={`absolute top-1.5 end-1.5 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold shadow-md ${
+              isMastered
+                ? "bg-[#F7C631] text-[#1A160B]"
+                : "bg-[#81B64C] text-[#141711]"
             }`}
           >
-            <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+            <Shield className="w-2.5 h-2.5 fill-current" />
             <span>
-              {dueItems.length > 0
-                ? t("learn.dueBadge", { count: dueItems.length })
-                : t("learn.dueZero")}
+              {t("learn.hub.startedBadge", { done: doneCount, total: totalCount })}
             </span>
           </span>
-          {dueItems.length > 0 && (
-            <button
-              type="button"
-              onClick={handleStartDueReview}
-              data-testid="learn-review-due-btn"
-              className="btn-chess-primary px-3 py-1.5 text-xs font-sans font-bold whitespace-nowrap"
-            >
-              {t("learn.reviewDueCta", { count: dueItems.length })}
-            </button>
-          )}
-          <span
-            data-testid="learn-xp-badge"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#81B64C]/15 border border-[#81B64C]/35 text-[#A7E16C] font-bold"
-          >
-            <Trophy className="w-3.5 h-3.5 shrink-0" />
-            <span>{t("learn.xp", { xp: totalXp })}</span>
-          </span>
-        </div>
-      </div>
+        )}
 
-      {/* Interactive Drill Mode */}
-      {activeDrill ? (
-        <div
-          data-testid="learn-drill-stage"
-          className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-4 sm:p-5 space-y-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
+        <div className="min-w-0">
+          <div className="text-xs sm:text-sm font-bold text-white truncate group-hover:text-[#A7E16C] transition-colors">
+            {getLocalizedCopy(course.title, language)}
+          </div>
+          <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] font-mono tabular-nums mt-0.5">
+            <span>{course.eco}</span>
+            <span aria-hidden="true">·</span>
+            <span>{course.nodes.length}</span>
+          </div>
+        </div>
+
+        <MiniChessBoard
+          fen={previewFen}
+          orientation={course.playerColor}
+          themeKey={themeKey}
+          pieceStyle={pieceStyle}
+          arrows={
+            course.previewArrow
+              ? [{ ...course.previewArrow, color: "green" }]
+              : []
+          }
+          className="border border-black/35 shadow-inner"
+        />
+      </button>
+    );
+  };
+
+  // =========================================================================
+  // FULL-FOCUS DRILL MODE (Bottom Nav Hidden on Mobile!)
+  // =========================================================================
+  if (activeDrill) {
+    const progressPct = Math.round(
+      ((stepIdx + (drillStatus === "completed" ? 1 : 0)) /
+        Math.max(1, activeDrill.steps.length)) *
+        100
+    );
+
+    const activeBestArrow =
+      wrongComparison && compareView === "played"
+        ? null
+        : wrongComparison
+          ? wrongComparison.bestArrow
+          : bestMoveArrow;
+
+    const activePlayedRedArrow =
+      wrongComparison && (compareView === "both" || compareView === "played")
+        ? wrongComparison.playedArrow
+        : null;
+
+    const activeClassification =
+      drillStatus === "completed"
+        ? "best"
+        : wrongComparison && compareView === "played"
+          ? "mistake"
+          : wrongComparison && compareView === "best"
+            ? "best"
+            : null;
+
+    return (
+      <section
+        data-testid="learn-drill-focus"
+        className="w-full max-w-[540px] md:max-w-[920px] mx-auto space-y-2.5 sm:space-y-3 pb-4"
+      >
+        {/* Slim Focus Top Header + Progress Bar */}
+        <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-3 py-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => {
@@ -690,566 +837,1021 @@ export function LotusLearnView({
                 setActiveDrill(null);
               }}
               data-testid="learn-back-to-path"
-              className="btn-chess-secondary px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
+              aria-label={t("learn.backToPath")}
+              className="w-9 h-9 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-white flex items-center justify-center shrink-0"
             >
-              <BackIcon className="w-3.5 h-3.5" />
-              <span>{t("learn.backToPath")}</span>
+              <BackIcon className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-2 text-xs font-mono tabular-nums text-[var(--text-muted)]">
-              <span className="px-2 py-0.5 rounded bg-[var(--surface-2)] text-[var(--accent-primary)] font-bold">
-                {activeDrill.eco}
-              </span>
-              <span>
-                {t("learn.stepProgress", {
-                  current: Math.min(stepIdx + 1, activeDrill.steps.length),
-                  total: activeDrill.steps.length,
-                })}
-              </span>
+            <div className="min-w-0 flex-1 text-center">
+              <div className="text-xs sm:text-sm font-bold text-white truncate">
+                {getLocalizedCopy(activeCourse.title, language)}
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)] truncate">
+                {activeDrill.title} · {activeDrill.eco}
+              </div>
+            </div>
+
+            <div className="w-9 h-9 rounded-lg bg-[#81B64C]/15 border border-[#81B64C]/35 text-[#A7E16C] flex items-center justify-center shrink-0 font-mono tabular-nums text-[11px] font-bold">
+              {Math.min(stepIdx + 1, activeDrill.steps.length)}/{activeDrill.steps.length}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-[minmax(0,400px)_minmax(0,1fr)] gap-5 items-start">
-            <div className="w-full max-w-[400px] mx-auto">
-              <ChessBoard
-                fen={boardFen}
-                orientation={activeDrill.playerColor}
-                themeKey={themeKey}
-                pieceStyle={pieceStyle}
-                lastMove={lastMove}
-                moveClassification={
-                  drillStatus === "completed"
-                    ? "best"
-                    : drillStatus === "wrong"
-                      ? "miss"
-                      : null
-                }
-                hintSquare={hintSquare}
-                bestMoveArrow={bestMoveArrow}
-                threatArrow={refutationArrow}
-                animationsEnabled={animationsEnabled}
-                showCoordinates={showCoordinates}
-                animationKey={`${activeDrill.id}-${stepIdx}`}
-                onMoveAttempt={handleDrillMove}
+          {/* Slim Emerald Progress Bar */}
+          <div className="h-1.5 w-full rounded-full bg-[var(--surface-2)] overflow-hidden">
+            <div
+              className="h-full bg-[#81B64C] transition-all duration-300"
+              style={{ width: `${Math.max(8, progressPct)}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Live Eval Readout Bar */}
+        <div
+          dir="ltr"
+          data-testid="learn-focus-eval-bar"
+          className="flex items-center justify-between px-1 text-[11px] sm:text-xs font-mono tabular-nums"
+        >
+          {wrongComparison ? (
+            <>
+              <span className="text-[#A7E16C] font-bold">
+                {t("learn.focus.bestEval", {
+                  val: formatEvalPawns(wrongComparison.bestEval),
+                })}
+              </span>
+              <span className="text-[#FCA5A5] font-bold">
+                {t("learn.focus.playedEval", {
+                  val: formatEvalPawns(wrongComparison.playedEval),
+                })}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="text-[var(--text-muted)]">
+                {activeDrill.playerColor === "w"
+                  ? t("learn.playAsWhite")
+                  : t("learn.playAsBlack")}
+              </span>
+              <span
+                className="text-white font-bold"
+                style={{ unicodeBidi: "isolate" }}
+              >
+                {t("learn.focus.evalLabel", {
+                  val: `\u2066${formatEvalPawns(liveEvalPawns)}\u2069`,
+                })}
+              </span>
+            </>
+          )}
+        </div>
+
+        {/* Responsive Board + Controls Layout */}
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,440px)_minmax(0,1fr)] gap-3 md:gap-5 items-start">
+          {/* Interactive Board Column */}
+          <div className="w-full max-w-[440px] mx-auto space-y-2.5">
+            <ChessBoard
+              fen={boardFen}
+              orientation={activeDrill.playerColor}
+              themeKey={themeKey}
+              pieceStyle={pieceStyle}
+              lastMove={lastMove}
+              moveClassification={activeClassification}
+              hintSquare={hintSquare}
+              bestMoveArrow={activeBestArrow}
+              threatArrow={activePlayedRedArrow}
+              animationsEnabled={animationsEnabled}
+              showCoordinates={showCoordinates}
+              animationKey={`${activeDrill.id}-${stepIdx}-${compareView}`}
+              onMoveAttempt={handleDrillMove}
+            />
+
+            {/* Comparison Banner + Clickable Move Pills right below the board */}
+            {wrongComparison ? (
+              <div
+                data-testid="learn-wrong-comparison"
+                className="space-y-2.5"
+              >
+                <div className="rounded-xl bg-[#EF4444]/14 border border-[#EF4444]/40 px-3.5 py-2.5 text-center space-y-1">
+                  <p className="text-xs sm:text-sm font-bold text-[#FECACA]">
+                    {t("learn.focus.mistakeBetter", {
+                      played: wrongComparison.playedSan,
+                      best: wrongComparison.bestSan,
+                    })}
+                  </p>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    {wrongComparison.explanation}
+                  </p>
+                </div>
+
+                {/* 2 Clickable Comparison Pills + Hint Button */}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="learn-compare-best-pill"
+                    onClick={() => handleSelectComparePill("best")}
+                    aria-pressed={compareView === "best"}
+                    className={`flex-1 h-11 rounded-xl font-mono text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors ${
+                      compareView === "best" || compareView === "both"
+                        ? "bg-[#81B64C] text-[#11150F] shadow-[0_3px_0_#45753C]"
+                        : "bg-[var(--surface-2)] text-[#A7E16C] border border-[#81B64C]/45"
+                    }`}
+                  >
+                    <span dir="ltr">{wrongComparison.bestSan}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="learn-compare-played-pill"
+                    onClick={() => handleSelectComparePill("played")}
+                    aria-pressed={compareView === "played"}
+                    className={`flex-1 h-11 rounded-xl font-mono text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors ${
+                      compareView === "played"
+                        ? "bg-[#EF4444] text-white shadow-[0_3px_0_#991B1B]"
+                        : "bg-[var(--surface-2)] text-[#FCA5A5] border border-[#EF4444]/45"
+                    }`}
+                  >
+                    <span dir="ltr">{wrongComparison.playedSan}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDrillHint}
+                    data-testid="learn-hint-button"
+                    aria-label={t("learn.focus.hintAria")}
+                    className="w-11 h-11 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-strong)] text-[#F7C631] flex items-center justify-center shrink-0"
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Try Again / Continue Action */}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="learn-try-again-btn"
+                    onClick={handleExitWrongComparison}
+                    className="btn-chess-secondary flex-1 h-10 text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{t("learn.focus.tryAgainBtn")}</span>
+                  </button>
+                  {activeDrill.nextNodeId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextNode = activeCourse.nodes.find(
+                          (n) => n.id === activeDrill.nextNodeId
+                        );
+                        if (nextNode) startNodeDrill(nextNode);
+                      }}
+                      className="btn-chess-primary flex-1 h-10 text-xs font-bold flex items-center justify-center gap-1.5"
+                    >
+                      <span>{t("learn.focus.continueBtn")}</span>
+                      <ForwardIcon className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {feedback ? (
+                  <div
+                    role="status"
+                    data-testid="learn-drill-feedback"
+                    className="rounded-xl bg-[#22C55E]/15 border border-[#22C55E]/45 text-[#DCFCE7] px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#81B64C]" />
+                    <span>{feedback}</span>
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-center text-xs font-semibold text-[var(--text-secondary)]">
+                    {t("learn.yourTurn")}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={drillStatus !== "playing"}
+                    onClick={handleDrillHint}
+                    data-testid="learn-hint-button"
+                    aria-label={t("learn.focus.hintAria")}
+                    className="btn-chess-secondary h-10 px-4 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
+                  >
+                    <Lightbulb className="w-3.5 h-3.5 text-[#F7C631]" />
+                    <span>{t("learn.hintBtn")}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => initializeDrillSession(activeDrill)}
+                    data-testid="learn-reset-button"
+                    className="btn-chess-secondary h-10 px-4 text-xs font-semibold flex items-center justify-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    <span>{t("learn.retryBtn")}</span>
+                  </button>
+
+                  {drillStatus === "completed" && activeDrill.nextNodeId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextNode = activeCourse.nodes.find(
+                          (n) => n.id === activeDrill.nextNodeId
+                        );
+                        if (nextNode) startNodeDrill(nextNode);
+                      }}
+                      data-testid="learn-next-lesson-button"
+                      className="btn-chess-primary flex-1 h-10 px-4 text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <span>{t("learn.nextNodeBtn")}</span>
+                      <ForwardIcon className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Desktop Side Context Card */}
+          <aside className="hidden md:block rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#A7E16C]">
+                {activeCourse.eco}
+              </span>
+              <span className="text-xs text-[var(--text-muted)]">
+                {getLocalizedCopy(activeCourse.title, language)}
+              </span>
+            </div>
+            <h3 className="text-base font-bold text-white">{activeDrill.title}</h3>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              {wrongComparison
+                ? t("learn.focus.playBestPrompt", {
+                    best: wrongComparison.bestSan,
+                  })
+                : drillStatus === "completed"
+                  ? t("learn.completedNode")
+                  : t("learn.yourTurn")}
+            </p>
+            <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs font-mono tabular-nums text-[var(--text-muted)]">
+              <span>{t("learn.streak", { count: totalStreak })}</span>
+              <span>{t("learn.xp", { xp: totalXp })}</span>
+            </div>
+          </aside>
+        </div>
+      </section>
+    );
+  }
+
+  // =========================================================================
+  // LEVEL 1 — VISUAL COURSE HUB (Openings | Fundamentals | Endgames)
+  // =========================================================================
+  if (hubLevel === "hub") {
+    const workoutDone = Math.min(dailyWorkout.goal, dailyWorkout.completedIds.length);
+    const workoutPct = Math.round((workoutDone / dailyWorkout.goal) * 100);
+
+    return (
+      <section
+        data-testid="lotus-learn-hub"
+        className="w-full max-w-[1160px] mx-auto space-y-4 sm:space-y-5"
+      >
+        {/* 3 Main Category Tabs */}
+        <div
+          role="tablist"
+          aria-label={t("section.learn")}
+          className="grid grid-cols-3 gap-1 border-b border-[var(--border-subtle)]"
+        >
+          {(
+            [
+              { key: "openings" as const, label: t("learn.hub.openings") },
+              { key: "fundamentals" as const, label: t("learn.hub.fundamentals") },
+              { key: "endgames" as const, label: t("learn.hub.endgames") },
+            ] as const
+          ).map((tab) => {
+            const active = hubCategory === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`learn-hub-tab-${tab.key}`}
+                onClick={() => setHubCategory(tab.key)}
+                className={`relative py-2.5 px-2 text-xs sm:text-sm font-bold whitespace-nowrap transition-colors ${
+                  active
+                    ? "text-[#A7E16C]"
+                    : "text-[var(--text-muted)] hover:text-white"
+                }`}
+              >
+                {tab.label}
+                {active && (
+                  <span className="absolute bottom-0 inset-x-4 h-[3px] rounded-t-full bg-[#81B64C]" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Highlight Card: Daily Workout */}
+        <div
+          data-testid="learn-daily-workout-card"
+          className="rounded-2xl bg-gradient-to-br from-[#233522] via-[#1C2A1E] to-[#19231B] border border-[#81B64C]/40 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg"
+        >
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex items-center justify-between sm:justify-start gap-2.5">
+              <h2 className="text-base sm:text-lg font-extrabold text-white">
+                {t("learn.hub.dailyWorkout")}
+              </h2>
+              <span className="font-mono tabular-nums text-xs font-bold text-[#F7C631]">
+                {workoutDone}/{dailyWorkout.goal}
+              </span>
+            </div>
+
+            <p className="text-xs text-[#D5E6CE]">
+              {workoutDone >= dailyWorkout.goal
+                ? t("learn.hub.dailyDone")
+                : t("learn.hub.dailySub")}
+            </p>
+
+            {/* Progress bar */}
+            <div className="h-2 w-full max-w-sm rounded-full bg-black/35 overflow-hidden">
+              <div
+                className="h-full bg-[#81B64C] transition-all duration-300"
+                style={{ width: `${Math.max(4, workoutPct)}%` }}
               />
             </div>
 
-            <div className="space-y-3 min-w-0">
-              <div className="rounded-xl bg-[var(--surface-2)]/70 border border-[var(--border-subtle)] p-4 space-y-2">
-                <div className="text-[11px] font-semibold text-[var(--accent-primary)]">
-                  {activeDrill.playerColor === "w"
-                    ? t("learn.playAsWhite")
-                    : t("learn.playAsBlack")}
-                </div>
-                <h3 className="text-base font-bold text-white">
-                  {activeDrill.title}
-                </h3>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  {drillStatus === "completed"
-                    ? t("learn.completedNode")
-                    : t("learn.yourTurn")}
-                </p>
+            <div className="text-xs text-[#A7E16C] font-semibold">
+              {dailyTarget.isWeakestMatch
+                ? t("learn.hub.dailyTargetWeak", {
+                    name: getLocalizedCopy(dailyTarget.course.title, language),
+                  })
+                : t("learn.hub.dailyTargetDefault", {
+                    name: getLocalizedCopy(dailyTarget.course.title, language),
+                  })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              data-testid="learn-daily-start-btn"
+              onClick={handleStartDailyWorkout}
+              className="btn-chess-primary h-11 px-6 text-xs sm:text-sm flex items-center justify-center gap-2 whitespace-nowrap w-full sm:w-auto"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>{t("learn.startBtn")}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Unboxed compact stats row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-[var(--text-secondary)]">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1 text-[#FDBA74] font-bold">
+              <Flame className="w-3.5 h-3.5" />
+              {t("learn.streak", { count: totalStreak })}
+            </span>
+            <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
+            <span className="inline-flex items-center gap-1 text-[#A7E16C] font-bold">
+              <Trophy className="w-3.5 h-3.5" />
+              {t("learn.xp", { xp: totalXp })}
+            </span>
+          </div>
+          {dueItems.length > 0 && (
+            <button
+              type="button"
+              onClick={handleStartDueReview}
+              data-testid="learn-review-due-btn"
+              className="text-[#FDE68A] hover:underline font-sans font-bold text-xs flex items-center gap-1"
+            >
+              <CalendarClock className="w-3.5 h-3.5" />
+              <span>{t("learn.reviewDueCta", { count: dueItems.length })}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Grouped Miniature Chessboard Preview Cards: As White */}
+        <div className="space-y-2.5">
+          <h3 className="text-sm sm:text-base font-extrabold text-white">
+            {t("learn.hub.asWhite")}
+          </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+            {whiteCourses.map(renderCourseCard)}
+          </div>
+        </div>
+
+        {/* Grouped Miniature Chessboard Preview Cards: As Black */}
+        <div className="space-y-2.5">
+          <h3 className="text-sm sm:text-base font-extrabold text-white">
+            {t("learn.hub.asBlack")}
+          </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+            {blackCourses.map(renderCourseCard)}
+          </div>
+        </div>
+
+        {/* Personal "From My Games" Shortcut under Openings */}
+        {hubCategory === "openings" && (
+          <button
+            type="button"
+            data-testid="learn-course-card-from_my_games"
+            onClick={() => {
+              setSelectedCourseId("from_my_games");
+              setSubTab("course");
+              setHubLevel("course");
+            }}
+            className="w-full rounded-xl bg-[var(--surface-1)] hover:bg-[#2E2D29] border border-[var(--border-subtle)] hover:border-[#81B64C]/50 p-4 flex items-center justify-between gap-3 text-start transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-lg bg-[#81B64C]/18 text-[#A7E16C] flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5" />
               </div>
-
-              {feedback && (
-                <div
-                  role="status"
-                  data-testid="learn-drill-feedback"
-                  className={`rounded-xl border px-3.5 py-3 text-xs leading-relaxed flex items-start gap-2 ${
-                    drillStatus === "wrong"
-                      ? "bg-[#EF4444]/15 border-[#EF4444]/45 text-[#FECACA]"
-                      : "bg-[#22C55E]/15 border-[#22C55E]/45 text-[#DCFCE7]"
-                  }`}
-                >
-                  {drillStatus === "wrong" ? (
-                    <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  ) : (
-                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                  )}
-                  <span>{feedback}</span>
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-white truncate">
+                  {t("learn.hub.personalTitle")}
                 </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={drillStatus !== "playing"}
-                  onClick={handleDrillHint}
-                  data-testid="learn-hint-button"
-                  className="btn-chess-secondary px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40"
-                >
-                  <Lightbulb className="w-3.5 h-3.5 text-[#F7C631]" />
-                  <span>{t("learn.hintBtn")}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => initializeDrillSession(activeDrill)}
-                  data-testid="learn-reset-button"
-                  className="btn-chess-secondary px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                  <span>{t("learn.retryBtn")}</span>
-                </button>
-
-                {drillStatus === "completed" && activeDrill.nextNodeId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextNode = activeCourse.nodes.find(
-                        (n) => n.id === activeDrill.nextNodeId
-                      );
-                      if (nextNode) startNodeDrill(nextNode);
-                    }}
-                    data-testid="learn-next-lesson-button"
-                    className="btn-chess-primary flex-1 px-4 py-2 text-xs flex items-center justify-center gap-1.5 whitespace-nowrap"
-                  >
-                    <span>{t("learn.nextNodeBtn")}</span>
-                    <ForwardIcon className="w-3.5 h-3.5" />
-                  </button>
-                )}
+                <div className="text-xs text-[var(--text-muted)] truncate">
+                  {t("learn.hub.personalSub")}
+                </div>
               </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 text-xs font-mono tabular-nums text-[#A7E16C]">
+              <span>{personalCourse.nodes.length}</span>
+              <ForwardIcon className="w-4 h-4" />
+            </div>
+          </button>
+        )}
+      </section>
+    );
+  }
+
+  // =========================================================================
+  // LEVEL 2 — SELECTED COURSE PATH (Back Arrow + Tier Header + Winding Rings)
+  // =========================================================================
+  const visibleTiers =
+    selectedTierFilter === "all" ? COURSE_TIERS : [selectedTierFilter];
+
+  return (
+    <section
+      data-testid="lotus-learn-view"
+      className="w-full max-w-[1160px] mx-auto space-y-4"
+    >
+      {/* Level 2 Header: Back to Hub + Title + Unboxed Stats */}
+      <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-3.5 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            data-testid="learn-back-to-hub"
+            aria-label={t("learn.hub.backToHub")}
+            onClick={() => {
+              clearTimers();
+              setActiveDrill(null);
+              setHubLevel("hub");
+            }}
+            className="w-9 h-9 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-white flex items-center justify-center shrink-0"
+          >
+            <BackIcon className="w-4 h-4" />
+          </button>
+
+          <div className="min-w-0">
+            <div className="text-sm sm:text-base font-extrabold text-white truncate">
+              {getLocalizedCopy(activeCourse.title, language)}
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
+              {activeCourse.eco} ·{" "}
+              {t("learn.mastered", {
+                done: completedSet.size,
+                total: Math.max(1, activeCourse.nodes.length),
+              })}
             </div>
           </div>
         </div>
-      ) : (
-        <>
-          {/* 3 Sub-Tabs: Course | Critical | Lines */}
-          <div
-            role="tablist"
-            aria-label={getLocalizedCopy(activeCourse.title, language)}
-            className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] max-w-md"
+
+        <div className="flex items-center gap-2 font-mono tabular-nums text-xs shrink-0">
+          <span
+            data-testid="learn-streak-badge"
+            className="inline-flex items-center gap-1 text-[#FDBA74] font-bold"
           >
-            {(
-              [
-                { key: "course" as const, label: t("learn.tab.course") },
-                { key: "critical" as const, label: t("learn.tab.critical") },
-                { key: "lines" as const, label: t("learn.tab.lines") },
-              ] as const
-            ).map((tab) => {
-              const active = subTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  data-testid={`learn-tab-${tab.key}`}
-                  onClick={() => setSubTab(tab.key)}
-                  className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-                    active
-                      ? "bg-[var(--accent-primary)] text-white font-bold shadow-xs"
-                      : "text-[var(--text-muted)] hover:text-white"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
+            <Flame className="w-3.5 h-3.5" />
+            <span>{totalStreak}</span>
+          </span>
+          <span
+            data-testid="learn-xp-badge"
+            className="hidden sm:inline-flex items-center gap-1 text-[#A7E16C] font-bold"
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            <span>{t("learn.xp", { xp: totalXp })}</span>
+          </span>
+        </div>
+      </div>
 
-          {/* Sub-Tab 1: Winding Node Path */}
-          {subTab === "course" && (
-            <div className="space-y-5">
-              {activeCourse.isDynamicPersonal &&
-                focusWeakestThree &&
-                weakestOpenings &&
-                weakestOpenings.length > 0 && (
-                  <div
-                    data-testid="learn-weakest-filter-banner"
-                    className="rounded-xl bg-[#81B64C]/12 border border-[#81B64C]/35 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[#DCFCE7]">
-                      <Sparkles className="w-4 h-4 text-[#A7E16C] shrink-0" />
-                      <span>
-                        {t("learn.weakestFilterBadge", {
-                          count: Math.min(3, weakestOpenings.length),
-                        })}
-                      </span>
-                    </div>
-                    {onToggleFocusWeakest && (
-                      <button
-                        type="button"
-                        onClick={() => onToggleFocusWeakest(false)}
-                        data-testid="learn-show-all-personal"
-                        className="px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/15 text-[11px] font-semibold text-white transition-colors"
-                      >
-                        {t("learn.showAllPersonalBtn")}
-                      </button>
-                    )}
-                  </div>
-                )}
+      {/* 3 Sub-Tabs: Course | Critical | Lines */}
+      <div
+        role="tablist"
+        aria-label={getLocalizedCopy(activeCourse.title, language)}
+        className="grid grid-cols-3 gap-1 border-b border-[var(--border-subtle)] max-w-md"
+      >
+        {(
+          [
+            { key: "course" as const, label: t("learn.tab.course") },
+            { key: "critical" as const, label: t("learn.tab.critical") },
+            { key: "lines" as const, label: t("learn.tab.lines") },
+          ] as const
+        ).map((tab) => {
+          const active = subTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              data-testid={`learn-tab-${tab.key}`}
+              onClick={() => setSubTab(tab.key)}
+              className={`relative px-3 py-2 text-xs sm:text-sm font-bold whitespace-nowrap transition-colors ${
+                active
+                  ? "text-[#A7E16C]"
+                  : "text-[var(--text-muted)] hover:text-white"
+              }`}
+            >
+              {tab.label}
+              {active && (
+                <span className="absolute bottom-0 inset-x-3 h-[3px] rounded-t-full bg-[#81B64C]" />
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-              {activeCourse.isDynamicPersonal &&
-              activeCourse.nodes.length === 0 ? (
-                <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-8 text-center space-y-3">
-                  <Sparkles className="w-7 h-7 text-[var(--accent-primary)] mx-auto" />
-                  <h3 className="text-sm font-bold text-white">
-                    {t("learn.personalEmptyTitle")}
-                  </h3>
-                  <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
-                    {t("learn.personalEmptyBody")}
-                  </p>
+      {/* Sub-Tab 1: Tier Progression Header + Winding Node Path */}
+      {subTab === "course" && (
+        <div className="space-y-4">
+          {/* Sleek Tier Header Card: Beginner -> Amateur -> Club -> Master */}
+          {!activeCourse.isDynamicPersonal && (
+            <div
+              data-testid="learn-tier-stepper"
+              className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3.5 sm:p-4 space-y-2.5"
+            >
+              <div className="flex items-center justify-between text-xs font-bold text-[var(--text-muted)]">
+                <span>{t("learn.hub.tierProgression")}</span>
+                {selectedTierFilter !== "all" && (
                   <button
                     type="button"
-                    onClick={onGoToLinkedAccounts}
-                    data-testid="learn-go-link-button"
-                    className="btn-chess-primary px-4 py-2 text-xs inline-flex items-center gap-1.5"
+                    onClick={() => setSelectedTierFilter("all")}
+                    className="text-[#A7E16C] hover:underline"
                   >
-                    <span>{t("learn.goToLink")}</span>
+                    {t("learn.showAllPersonalBtn")}
                   </button>
-                </div>
-              ) : (
-                COURSE_TIERS.map((tier) => {
+                )}
+              </div>
+
+              <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+                {COURSE_TIERS.map((tier, idx) => {
                   const tierNodes = nodesByTier[tier];
-                  if (tierNodes.length === 0) return null;
+                  if (tierNodes.length === 0) {
+                    return (
+                      <div
+                        key={tier}
+                        className="flex flex-col items-center gap-1 opacity-35"
+                      >
+                        <div className="w-10 h-10 rounded-xl bg-[var(--surface-2)] flex items-center justify-center">
+                          <Shield className="w-5 h-5 text-[var(--text-muted)]" />
+                        </div>
+                        <span className="text-[10px] sm:text-[11px] font-semibold text-[var(--text-muted)] truncate max-w-full">
+                          {t(`learn.tier.${tier}`)}
+                        </span>
+                      </div>
+                    );
+                  }
+                  const tierDone = tierNodes.filter((n) =>
+                    completedSet.has(n.id)
+                  ).length;
+                  const allDone = tierDone >= tierNodes.length;
+                  const isActive = selectedTierFilter === tier;
 
                   return (
-                    <div
+                    <button
                       key={tier}
-                      data-testid={`learn-tier-${tier}`}
-                      className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] overflow-hidden"
-                    >
-                      {/* Highlighted Tier Banner */}
-                      <div className="px-4 py-3 bg-[#1E2A22] border-b border-[#81B64C]/25 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-[#A7E16C]">
-                            {t(`learn.tier.${tier}`)}
-                          </div>
-                          <div className="text-xs sm:text-sm font-bold text-white truncate">
-                            {getLocalizedCopy(
-                              activeCourse.tierBanners[tier],
-                              language
-                            )}
-                          </div>
-                        </div>
-                        <Award className="w-5 h-5 text-[#A7E16C] shrink-0" />
-                      </div>
-
-                      {/* Winding Circular Node Path */}
-                      <div className="p-5 sm:p-6 flex flex-col items-center gap-3">
-                        {tierNodes.map((node, idx) => {
-                          const stat = courseProgress.nodeStats?.[node.id];
-                          const mastery = stat?.mastery ?? 0;
-                          const isDone = completedSet.has(node.id);
-                          const isMasteredGold = mastery >= 70;
-                          const isNext = node.id === nextRecommendedNodeId;
-                          const totalSteps = Math.max(1, node.steps.length);
-                          const doneSteps = isMasteredGold
-                            ? totalSteps
-                            : isDone
-                              ? Math.max(
-                                  1,
-                                  Math.min(
-                                    totalSteps,
-                                    Math.round(
-                                      (Math.max(50, mastery) / 100) * totalSteps
-                                    )
-                                  )
-                                )
-                              : Math.min(
-                                  totalSteps,
-                                  Math.round((mastery / 100) * totalSteps)
-                                );
-                          const ringFillPct =
-                            mastery > 0
-                              ? mastery
-                              : isDone
-                                ? Math.round((doneSteps / totalSteps) * 100)
-                                : 0;
-                          const ringStrokeColor = isMasteredGold
-                            ? "#F7C631"
-                            : "#81B64C";
-                          const offsetPx =
-                            idx % 2 === 0 ? -32 : 32;
-                          const nextOffsetPx =
-                            (idx + 1) % 2 === 0 ? -32 : 32;
-                          const hasNext = idx < tierNodes.length - 1;
-                          const nextDone =
-                            hasNext &&
-                            completedSet.has(tierNodes[idx + 1].id);
-                          const ringR = 30;
-                          const circumference = 2 * Math.PI * ringR;
-                          const dashOffset =
-                            circumference - (circumference * ringFillPct) / 100;
-
-                          return (
-                            <React.Fragment key={node.id}>
-                              <div
-                                className="relative flex flex-col items-center text-center max-w-[230px]"
-                                style={{
-                                  transform: `translateX(${offsetPx}px)`,
-                                }}
-                              >
-                                {isNext && (
-                                  <button
-                                    type="button"
-                                    onClick={() => startNodeDrill(node)}
-                                    data-testid="learn-start-node-button"
-                                    className="mb-2 px-3 py-1 rounded-full bg-[#81B64C] text-[#141711] text-[11px] font-extrabold shadow-md hover:brightness-105 transition-transform active:scale-95"
-                                  >
-                                    {isDone
-                                      ? t("learn.reviewBtn")
-                                      : t("learn.startBtn")}
-                                  </button>
-                                )}
-
-                                <button
-                                  type="button"
-                                  onClick={() => startNodeDrill(node)}
-                                  data-testid={`learn-node-${node.id}`}
-                                  data-mastered={isMasteredGold ? "true" : "false"}
-                                  aria-label={getLocalizedCopy(
-                                    node.title,
-                                    language
-                                  )}
-                                  className={`relative w-18 h-18 rounded-full flex items-center justify-center transition-transform hover:scale-105 active:scale-95 ${
-                                    isMasteredGold
-                                      ? "bg-[#2C2512] text-[#F7C631]"
-                                      : isDone
-                                        ? "bg-[#203324] text-[#A7E16C]"
-                                        : isNext
-                                          ? "bg-[#2A3F23] text-white"
-                                          : "bg-[var(--surface-2)] text-[var(--text-secondary)]"
-                                  }`}
-                                >
-                                  <svg
-                                    viewBox="0 0 72 72"
-                                    className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
-                                    aria-hidden="true"
-                                  >
-                                    <circle
-                                      cx="36"
-                                      cy="36"
-                                      r={ringR}
-                                      fill="none"
-                                      stroke="rgba(255,255,255,0.12)"
-                                      strokeWidth="5"
-                                    />
-                                    {ringFillPct > 0 && (
-                                      <circle
-                                        cx="36"
-                                        cy="36"
-                                        r={ringR}
-                                        fill="none"
-                                        stroke={ringStrokeColor}
-                                        strokeWidth="5"
-                                        strokeLinecap="round"
-                                        strokeDasharray={circumference}
-                                        strokeDashoffset={dashOffset}
-                                      />
-                                    )}
-                                  </svg>
-
-                                  {isDone ? (
-                                    <CheckCircle2
-                                      className={`w-7 h-7 ${
-                                        isMasteredGold
-                                          ? "text-[#F7C631]"
-                                          : "text-[#81B64C]"
-                                      }`}
-                                    />
-                                  ) : isNext ? (
-                                    <Play className="w-6 h-6 text-[#A7E16C] fill-[#A7E16C]" />
-                                  ) : (
-                                    <BookOpen className="w-6 h-6" />
-                                  )}
-                                </button>
-
-                                <div className="mt-2 space-y-0.5">
-                                  <div className="text-xs font-bold text-white">
-                                    {getLocalizedCopy(node.title, language)}
-                                  </div>
-                                  <div className="text-[11px] text-[var(--text-muted)] leading-snug">
-                                    {getLocalizedCopy(node.subtitle, language)}
-                                  </div>
-                                  <div
-                                    data-testid={`learn-node-ratio-${node.id}`}
-                                    className={`inline-flex items-center gap-1.5 font-mono tabular-nums text-[10px] ${
-                                      isMasteredGold
-                                        ? "text-[#F7C631] font-bold"
-                                        : isDone || mastery > 0
-                                          ? "text-[#A7E16C]"
-                                          : "text-[var(--text-muted)]"
-                                    }`}
-                                  >
-                                    <span>
-                                      {t("learn.nodeProgressRatio", {
-                                        done: doneSteps,
-                                        total: totalSteps,
-                                      })}
-                                    </span>
-                                    {mastery > 0 && (
-                                      <>
-                                        <span>·</span>
-                                        <span>
-                                          {t("learn.masteryPct", { pct: mastery })}
-                                        </span>
-                                      </>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-
-                              {hasNext && (
-                                <svg
-                                  width="96"
-                                  height="26"
-                                  viewBox="0 0 96 26"
-                                  className="pointer-events-none shrink-0"
-                                  aria-hidden="true"
-                                >
-                                  <path
-                                    d={`M ${48 + offsetPx} 2 C ${48 + offsetPx} 14, ${48 + nextOffsetPx} 12, ${48 + nextOffsetPx} 24`}
-                                    fill="none"
-                                    stroke={
-                                      isDone && nextDone
-                                        ? "#81B64C"
-                                        : isDone
-                                          ? "rgba(129, 182, 76, 0.55)"
-                                          : "rgba(255, 255, 255, 0.14)"
-                                    }
-                                    strokeWidth="2.5"
-                                    strokeLinecap="round"
-                                    strokeDasharray={
-                                      isDone ? undefined : "4 5"
-                                    }
-                                  />
-                                </svg>
-                              )}
-                            </React.Fragment>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
-
-          {/* Sub-Tab 2: Critical Traps */}
-          {subTab === "critical" && (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {activeCourse.criticalTraps.length === 0 ? (
-                <div className="col-span-full rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-muted)]">
-                  {t("learn.personalEmptyBody")}
-                </div>
-              ) : (
-                activeCourse.criticalTraps.map((trap) => (
-                  <div
-                    key={trap.id}
-                    data-testid={`learn-trap-${trap.id}`}
-                    className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-4 flex flex-col justify-between gap-3"
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="px-2 py-0.5 rounded bg-[#EF4444]/15 border border-[#EF4444]/35 text-[#FCA5A5] text-[11px] font-bold inline-flex items-center gap-1">
-                          <ShieldAlert className="w-3 h-3" />
-                          <span>
-                            {t("learn.criticalWarning", {
-                              blunder: trap.blunderSan,
-                            })}
-                          </span>
-                        </span>
-                        <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                          {trap.eco}
-                        </span>
-                      </div>
-
-                      <h3 className="text-sm font-bold text-white">
-                        {getLocalizedCopy(trap.title, language)}
-                      </h3>
-
-                      <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                        {getLocalizedCopy(trap.explanation, language)}
-                      </p>
-                    </div>
-
-                    <button
                       type="button"
-                      onClick={() => startTrapDrill(trap)}
-                      className="btn-chess-primary w-full py-2 text-xs flex items-center justify-center gap-1.5"
+                      onClick={() =>
+                        setSelectedTierFilter((prev) =>
+                          prev === tier ? "all" : tier
+                        )
+                      }
+                      aria-pressed={isActive}
+                      className={`flex flex-col items-center gap-1 rounded-lg py-1.5 px-1 transition-colors ${
+                        isActive
+                          ? "bg-[#81B64C]/18 ring-1 ring-[#81B64C]/60"
+                          : "hover:bg-white/[0.04]"
+                      }`}
                     >
-                      <AlertTriangle className="w-3.5 h-3.5" />
-                      <span>{t("learn.practiceBtn")}</span>
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-
-          {/* Sub-Tab 3: ECO Lines + Master W/D/B Bars */}
-          {subTab === "lines" && (
-            <div className="space-y-2.5">
-              {activeCourse.lines.length === 0 ? (
-                <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-muted)]">
-                  {t("learn.personalEmptyBody")}
-                </div>
-              ) : (
-                activeCourse.lines.map((line) => (
-                  <div
-                    key={line.id}
-                    data-testid={`learn-line-${line.id}`}
-                    className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded bg-[var(--surface-2)] text-[var(--accent-primary)] font-mono text-[11px] font-bold shrink-0">
-                          {line.eco}
-                        </span>
-                        <h3 className="text-xs sm:text-sm font-bold text-white truncate">
-                          {getLocalizedCopy(line.name, language)}
-                        </h3>
-                      </div>
-
                       <div
-                        dir="ltr"
-                        className="font-mono text-[11px] text-[var(--text-secondary)] truncate"
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center border ${
+                          allDone
+                            ? "bg-[#F7C631]/20 border-[#F7C631]/55 text-[#F7C631]"
+                            : idx === 0 || tierDone > 0 || isActive
+                              ? "bg-[#81B64C]/20 border-[#81B64C]/55 text-[#A7E16C]"
+                              : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-muted)]"
+                        }`}
                       >
-                        {line.lineMovesSan.join(" ")}
+                        <Award className="w-5 h-5" />
                       </div>
-
-                      <div className="space-y-1 max-w-md">
-                        <div className="h-2 w-full rounded-full overflow-hidden flex bg-[var(--surface-2)]">
-                          <div
-                            className="bg-[#E5E7EB] h-full"
-                            style={{ width: `${line.masterStats.whitePct}%` }}
-                          />
-                          <div
-                            className="bg-[#78716C] h-full"
-                            style={{ width: `${line.masterStats.drawPct}%` }}
-                          />
-                          <div
-                            className="bg-[#1F2937] h-full"
-                            style={{ width: `${line.masterStats.blackPct}%` }}
-                          />
-                        </div>
-                        <div className="font-mono tabular-nums text-[10px] text-[var(--text-muted)]">
-                          {t("learn.wdlLabel", {
-                            w: line.masterStats.whitePct,
-                            d: line.masterStats.drawPct,
-                            b: line.masterStats.blackPct,
-                          })}
-                        </div>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => startLineDrill(line)}
-                      className="btn-chess-secondary px-4 py-2 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-                    >
-                      <Play className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                      <span>{t("learn.practiceBtn")}</span>
+                      <span className="text-[10px] sm:text-[11px] font-bold text-white truncate max-w-full">
+                        {t(`learn.tier.${tier}`)}
+                      </span>
+                      <span className="text-[9px] font-mono tabular-nums text-[var(--text-muted)]">
+                        {tierDone}/{tierNodes.length}
+                      </span>
                     </button>
-                  </div>
-                ))
-              )}
+                  );
+                })}
+              </div>
             </div>
           )}
-        </>
+
+          {activeCourse.isDynamicPersonal &&
+            focusWeakestThree &&
+            weakestOpenings &&
+            weakestOpenings.length > 0 && (
+              <div
+                data-testid="learn-weakest-filter-banner"
+                className="rounded-xl bg-[#81B64C]/12 border border-[#81B64C]/35 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#DCFCE7]">
+                  <Sparkles className="w-4 h-4 text-[#A7E16C] shrink-0" />
+                  <span>
+                    {t("learn.weakestFilterBadge", {
+                      count: Math.min(3, weakestOpenings.length),
+                    })}
+                  </span>
+                </div>
+                {onToggleFocusWeakest && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleFocusWeakest(false)}
+                    data-testid="learn-show-all-personal"
+                    className="px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/15 text-[11px] font-semibold text-white transition-colors"
+                  >
+                    {t("learn.showAllPersonalBtn")}
+                  </button>
+                )}
+              </div>
+            )}
+
+          {activeCourse.isDynamicPersonal && activeCourse.nodes.length === 0 ? (
+            <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-8 text-center space-y-3">
+              <Sparkles className="w-7 h-7 text-[var(--accent-primary)] mx-auto" />
+              <h3 className="text-sm font-bold text-white">
+                {t("learn.personalEmptyTitle")}
+              </h3>
+              <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
+                {t("learn.personalEmptyBody")}
+              </p>
+              <button
+                type="button"
+                onClick={onGoToLinkedAccounts}
+                data-testid="learn-go-link-button"
+                className="btn-chess-primary px-4 py-2 text-xs inline-flex items-center gap-1.5"
+              >
+                <span>{t("learn.goToLink")}</span>
+              </button>
+            </div>
+          ) : (
+            visibleTiers.map((tier) => {
+              const tierNodes = nodesByTier[tier];
+              if (tierNodes.length === 0) return null;
+
+              return (
+                <div
+                  key={tier}
+                  data-testid={`learn-tier-${tier}`}
+                  className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] overflow-hidden"
+                >
+                  {/* Highlighted Active Tier Banner */}
+                  <div className="px-4 py-3 bg-[#1E2E21] border-b border-[#81B64C]/30 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold text-[#A7E16C]">
+                        {t(`learn.tier.${tier}`)}
+                      </div>
+                      <div className="text-xs sm:text-sm font-bold text-white truncate">
+                        {getLocalizedCopy(activeCourse.tierBanners[tier], language)}
+                      </div>
+                    </div>
+                    <Award className="w-5 h-5 text-[#A7E16C] shrink-0" />
+                  </div>
+
+                  {/* Winding Circular Node Path */}
+                  <div className="p-5 sm:p-6 flex flex-col items-center gap-3">
+                    {tierNodes.map((node, idx) => {
+                      const stat = courseProgress.nodeStats?.[node.id];
+                      const mastery = stat?.mastery ?? 0;
+                      const isDone = completedSet.has(node.id);
+                      const isMasteredGold = mastery >= 70;
+                      const isNext = node.id === nextRecommendedNodeId;
+                      const totalSteps = Math.max(1, node.steps.length);
+                      const doneSteps = isMasteredGold
+                        ? totalSteps
+                        : isDone
+                          ? Math.max(
+                              1,
+                              Math.min(
+                                totalSteps,
+                                Math.round(
+                                  (Math.max(50, mastery) / 100) * totalSteps
+                                )
+                              )
+                            )
+                          : Math.min(
+                              totalSteps,
+                              Math.round((mastery / 100) * totalSteps)
+                            );
+                      const ringFillPct =
+                        mastery > 0
+                          ? mastery
+                          : isDone
+                            ? Math.round((doneSteps / totalSteps) * 100)
+                            : 0;
+                      const ringStrokeColor = isMasteredGold
+                        ? "#F7C631"
+                        : "#81B64C";
+                      const offsetPx = idx % 2 === 0 ? -32 : 32;
+                      const nextOffsetPx = (idx + 1) % 2 === 0 ? -32 : 32;
+                      const hasNext = idx < tierNodes.length - 1;
+                      const nextDone =
+                        hasNext && completedSet.has(tierNodes[idx + 1].id);
+                      const ringR = 30;
+                      const circumference = 2 * Math.PI * ringR;
+                      const dashOffset =
+                        circumference - (circumference * ringFillPct) / 100;
+
+                      return (
+                        <React.Fragment key={node.id}>
+                          <div
+                            className="relative flex flex-col items-center text-center max-w-[230px]"
+                            style={{ transform: `translateX(${offsetPx}px)` }}
+                          >
+                            {isNext && (
+                              <button
+                                type="button"
+                                onClick={() => startNodeDrill(node)}
+                                data-testid="learn-start-node-button"
+                                className="mb-2 px-3 py-1 rounded-full bg-[#81B64C] text-[#141711] text-[11px] font-extrabold shadow-md hover:brightness-105 transition-transform active:scale-95"
+                              >
+                                {isDone
+                                  ? t("learn.reviewBtn")
+                                  : t("learn.startBtn")}
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => startNodeDrill(node)}
+                              data-testid={`learn-node-${node.id}`}
+                              data-mastered={isMasteredGold ? "true" : "false"}
+                              aria-label={getLocalizedCopy(node.title, language)}
+                              className={`relative w-18 h-18 rounded-full flex items-center justify-center transition-transform hover:scale-105 active:scale-95 ${
+                                isMasteredGold
+                                  ? "bg-[#2C2512] text-[#F7C631]"
+                                  : isDone
+                                    ? "bg-[#203324] text-[#A7E16C]"
+                                    : isNext
+                                      ? "bg-[#2A3F23] text-white"
+                                      : "bg-[var(--surface-2)] text-[var(--text-secondary)]"
+                              }`}
+                            >
+                              <svg
+                                viewBox="0 0 72 72"
+                                className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
+                                aria-hidden="true"
+                              >
+                                <circle
+                                  cx="36"
+                                  cy="36"
+                                  r={ringR}
+                                  fill="none"
+                                  stroke="rgba(255,255,255,0.12)"
+                                  strokeWidth="5"
+                                />
+                                {ringFillPct > 0 && (
+                                  <circle
+                                    cx="36"
+                                    cy="36"
+                                    r={ringR}
+                                    fill="none"
+                                    stroke={ringStrokeColor}
+                                    strokeWidth="5"
+                                    strokeLinecap="round"
+                                    strokeDasharray={circumference}
+                                    strokeDashoffset={dashOffset}
+                                  />
+                                )}
+                              </svg>
+
+                              {isDone ? (
+                                <CheckCircle2
+                                  className={`w-7 h-7 ${
+                                    isMasteredGold
+                                      ? "text-[#F7C631]"
+                                      : "text-[#81B64C]"
+                                  }`}
+                                />
+                              ) : isNext ? (
+                                <Play className="w-6 h-6 text-[#A7E16C] fill-[#A7E16C]" />
+                              ) : (
+                                <BookOpen className="w-6 h-6" />
+                              )}
+                            </button>
+
+                            <div className="mt-2 space-y-0.5">
+                              <div className="text-xs font-bold text-white">
+                                {getLocalizedCopy(node.title, language)}
+                              </div>
+                              <div className="text-[11px] text-[var(--text-muted)] leading-snug">
+                                {getLocalizedCopy(node.subtitle, language)}
+                              </div>
+                              <div
+                                data-testid={`learn-node-ratio-${node.id}`}
+                                className={`inline-flex items-center gap-1.5 font-mono tabular-nums text-[10px] ${
+                                  isMasteredGold
+                                    ? "text-[#F7C631] font-bold"
+                                    : isDone || mastery > 0
+                                      ? "text-[#A7E16C]"
+                                      : "text-[var(--text-muted)]"
+                                }`}
+                              >
+                                <span>
+                                  {t("learn.nodeProgressRatio", {
+                                    done: doneSteps,
+                                    total: totalSteps,
+                                  })}
+                                </span>
+                                {mastery > 0 && (
+                                  <>
+                                    <span>·</span>
+                                    <span>
+                                      {t("learn.masteryPct", { pct: mastery })}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {hasNext && (
+                            <svg
+                              width="96"
+                              height="26"
+                              viewBox="0 0 96 26"
+                              className="pointer-events-none shrink-0"
+                              aria-hidden="true"
+                            >
+                              <path
+                                d={`M ${48 + offsetPx} 2 C ${48 + offsetPx} 14, ${48 + nextOffsetPx} 12, ${48 + nextOffsetPx} 24`}
+                                fill="none"
+                                stroke={
+                                  isDone && nextDone
+                                    ? "#81B64C"
+                                    : isDone
+                                      ? "rgba(129, 182, 76, 0.55)"
+                                      : "rgba(255, 255, 255, 0.14)"
+                                }
+                                strokeWidth="2.5"
+                                strokeLinecap="round"
+                                strokeDasharray={isDone ? undefined : "4 5"}
+                              />
+                            </svg>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* Sub-Tab 2: Critical Traps */}
+      {subTab === "critical" && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          {activeCourse.criticalTraps.length === 0 ? (
+            <div className="col-span-full rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-muted)]">
+              {t("learn.personalEmptyBody")}
+            </div>
+          ) : (
+            activeCourse.criticalTraps.map((trap) => (
+              <div
+                key={trap.id}
+                data-testid={`learn-trap-${trap.id}`}
+                className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-bold text-[#FCA5A5] inline-flex items-center gap-1">
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      <span>
+                        {t("learn.criticalWarning", { blunder: trap.blunderSan })}
+                      </span>
+                    </span>
+                    <span className="font-mono text-[var(--text-muted)]">
+                      {trap.eco}
+                    </span>
+                  </div>
+
+                  <h3 className="text-sm font-bold text-white">
+                    {getLocalizedCopy(trap.title, language)}
+                  </h3>
+
+                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                    {getLocalizedCopy(trap.explanation, language)}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => startTrapDrill(trap)}
+                  className="btn-chess-primary w-full py-2 text-xs flex items-center justify-center gap-1.5"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>{t("learn.practiceBtn")}</span>
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* Sub-Tab 3: ECO Lines + Master W/D/B Bars */}
+      {subTab === "lines" && (
+        <div className="space-y-2.5">
+          {activeCourse.lines.length === 0 ? (
+            <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-muted)]">
+              {t("learn.personalEmptyBody")}
+            </div>
+          ) : (
+            activeCourse.lines.map((line) => (
+              <div
+                key={line.id}
+                data-testid={`learn-line-${line.id}`}
+                className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] font-bold text-[#A7E16C] shrink-0">
+                      {line.eco}
+                    </span>
+                    <span aria-hidden="true" className="text-[var(--text-muted)]">
+                      ·
+                    </span>
+                    <h3 className="text-xs sm:text-sm font-bold text-white truncate">
+                      {getLocalizedCopy(line.name, language)}
+                    </h3>
+                  </div>
+
+                  <div
+                    dir="ltr"
+                    className="font-mono text-[11px] text-[var(--text-secondary)] truncate"
+                  >
+                    {line.lineMovesSan.join(" ")}
+                  </div>
+
+                  <div className="space-y-1 max-w-md">
+                    <div className="h-2 w-full rounded-full overflow-hidden flex bg-[var(--surface-2)]">
+                      <div
+                        className="bg-[#E5E7EB] h-full"
+                        style={{ width: `${line.masterStats.whitePct}%` }}
+                      />
+                      <div
+                        className="bg-[#78716C] h-full"
+                        style={{ width: `${line.masterStats.drawPct}%` }}
+                      />
+                      <div
+                        className="bg-[#1F2937] h-full"
+                        style={{ width: `${line.masterStats.blackPct}%` }}
+                      />
+                    </div>
+                    <div className="font-mono tabular-nums text-[10px] text-[var(--text-muted)]">
+                      {t("learn.wdlLabel", {
+                        w: line.masterStats.whitePct,
+                        d: line.masterStats.drawPct,
+                        b: line.masterStats.blackPct,
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => startLineDrill(line)}
+                  className="btn-chess-secondary px-4 py-2 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Play className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <span>{t("learn.practiceBtn")}</span>
+                </button>
+              </div>
+            ))
+          )}
+        </div>
       )}
     </section>
   );

@@ -10,6 +10,7 @@ import { parsePgnGame } from "@/lib/pgnUtils";
 import { summarizeOpeningProfileFromGames } from "@/lib/externalChessApi";
 
 export type CourseTierId = "beginner" | "amateur" | "club" | "master";
+export type LearnCourseCategory = "openings" | "fundamentals" | "endgames";
 
 export interface LocalizedCopy {
   en: string;
@@ -29,6 +30,7 @@ export interface OpeningCourseNode {
   eco: string;
   title: LocalizedCopy;
   subtitle: LocalizedCopy;
+  setupFen?: string;
   setupMovesSan: string[];
   steps: OpeningDrillStep[];
 }
@@ -37,6 +39,7 @@ export interface OpeningCriticalTrap {
   id: string;
   eco: string;
   title: LocalizedCopy;
+  setupFen?: string;
   setupMovesSan: string[];
   blunderSan: string;
   bestSan: string;
@@ -48,6 +51,7 @@ export interface OpeningCourseLine {
   id: string;
   eco: string;
   name: LocalizedCopy;
+  setupFen?: string;
   lineMovesSan: string[];
   masterStats: {
     whitePct: number;
@@ -60,6 +64,10 @@ export interface OpeningCourseDefinition {
   id: string;
   eco: string;
   playerColor: "w" | "b";
+  category?: LearnCourseCategory;
+  previewFen?: string;
+  previewMovesSan?: string[];
+  previewArrow?: { from: string; to: string };
   isDynamicPersonal?: boolean;
   title: LocalizedCopy;
   subtitle: LocalizedCopy;
@@ -2334,8 +2342,11 @@ export function buildPersonalOpeningCourse(
   };
 }
 
-export function replayOpeningMovesToFen(movesSan: string[]): string {
-  const chess = new Chess();
+export function replayOpeningMovesToFen(
+  movesSan: string[],
+  setupFen?: string
+): string {
+  const chess = setupFen ? new Chess(setupFen) : new Chess();
   for (const san of movesSan) {
     chess.move(san);
   }
@@ -2656,4 +2667,219 @@ export function computeOpeningDrillRefutation(params: {
     return { arrow: null, whyFails: fallbackNote };
   }
 }
+
+export function getCoursePreviewFen(course: OpeningCourseDefinition): string {
+  if (course.previewFen) return course.previewFen;
+  const moves =
+    course.previewMovesSan && course.previewMovesSan.length > 0
+      ? course.previewMovesSan
+      : course.lines[0]?.lineMovesSan?.slice(0, 6) ??
+        course.nodes[0]?.setupMovesSan ??
+        [];
+  const setupFen =
+    course.lines[0]?.setupFen ?? course.nodes[0]?.setupFen ?? undefined;
+  try {
+    return replayOpeningMovesToFen(moves, setupFen);
+  } catch {
+    return new Chess().fen();
+  }
+}
+
+const EVAL_PIECE_VALS: Record<string, number> = {
+  p: 1,
+  n: 3.1,
+  b: 3.25,
+  r: 5,
+  q: 9,
+  k: 0,
+};
+
+const CENTER_SQ = new Set(["d4", "e4", "d5", "e5"]);
+const EXTENDED_CENTER_SQ = new Set([
+  "c3",
+  "d3",
+  "e3",
+  "f3",
+  "c4",
+  "f4",
+  "c5",
+  "f5",
+  "c6",
+  "d6",
+  "e6",
+  "f6",
+]);
+
+/**
+ * Fast deterministic position evaluation in pawns from White's perspective
+ * for instant feedback during opening & endgame drills.
+ */
+export function estimatePositionEvalPawns(fen: string): number {
+  try {
+    const chess = new Chess(fen);
+    if (chess.isCheckmate()) {
+      return chess.turn() === "w" ? -10 : 10;
+    }
+    if (chess.isDraw()) return 0;
+
+    let score = 0;
+    const grid = chess.board();
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const p = grid[r][c];
+        if (!p) continue;
+        const sign = p.color === "w" ? 1 : -1;
+        let val = EVAL_PIECE_VALS[p.type] ?? 0;
+
+        // Subtle positional bonuses for pawns & minor pieces
+        const rankFromOwn = p.color === "w" ? 7 - r : r;
+        if (p.type === "p") {
+          if (CENTER_SQ.has(p.square)) val += 0.28;
+          else if (EXTENDED_CENTER_SQ.has(p.square)) val += 0.08;
+          val += Math.max(0, rankFromOwn - 2) * 0.06;
+        } else if (p.type === "n" || p.type === "b") {
+          if (CENTER_SQ.has(p.square)) val += 0.3;
+          else if (EXTENDED_CENTER_SQ.has(p.square)) val += 0.14;
+          if (rankFromOwn === 0) val -= 0.12;
+        } else if (p.type === "k") {
+          if (p.square === "g1" || p.square === "c1" || p.square === "g8" || p.square === "c8") {
+            val += 0.32;
+          }
+        }
+        score += sign * val;
+      }
+    }
+
+    // Mobility signal (small)
+    const mobility = chess.moves().length;
+    score += (chess.turn() === "w" ? 1 : -1) * Math.min(0.6, mobility * 0.012);
+
+    return Math.round(score * 100) / 100;
+  } catch {
+    return 0;
+  }
+}
+
+export function formatEvalPawns(val: number): string {
+  const rounded = Math.round(val * 100) / 100;
+  if (Math.abs(rounded) < 0.01) return "0.00";
+  return `${rounded > 0 ? "+" : ""}${rounded.toFixed(2)}`;
+}
+
+// Daily Workout state (persisted locally)
+const DAILY_WORKOUT_KEY = "mirqab_daily_workout_v1";
+export const DAILY_WORKOUT_GOAL = 3;
+
+export interface DailyWorkoutState {
+  date: string;
+  completedIds: string[];
+  goal: number;
+}
+
+export function loadDailyWorkoutState(now = new Date()): DailyWorkoutState {
+  const today = getTodayDateKey(now);
+  const empty: DailyWorkoutState = {
+    date: today,
+    completedIds: [],
+    goal: DAILY_WORKOUT_GOAL,
+  };
+  if (typeof localStorage === "undefined") return empty;
+  try {
+    const raw = localStorage.getItem(DAILY_WORKOUT_KEY);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<DailyWorkoutState>;
+    if (parsed.date !== today || !Array.isArray(parsed.completedIds)) {
+      return empty;
+    }
+    return {
+      date: today,
+      completedIds: parsed.completedIds.slice(0, 50),
+      goal: DAILY_WORKOUT_GOAL,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export function recordDailyWorkoutCompletion(
+  drillId: string,
+  now = new Date()
+): DailyWorkoutState {
+  const current = loadDailyWorkoutState(now);
+  const completedIds = current.completedIds.includes(drillId)
+    ? current.completedIds
+    : [...current.completedIds, drillId].slice(0, 50);
+  const next: DailyWorkoutState = {
+    date: current.date,
+    completedIds,
+    goal: DAILY_WORKOUT_GOAL,
+  };
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(DAILY_WORKOUT_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  return next;
+}
+
+export function matchCourseToWeakestOpening(
+  weakestOpening: CoachOpeningStat | undefined,
+  courses: OpeningCourseDefinition[]
+): OpeningCourseDefinition | null {
+  if (!weakestOpening) return null;
+  const eco = weakestOpening.eco.trim().toLowerCase();
+  const name = weakestOpening.openingName.trim().toLowerCase();
+
+  // Direct keyword/ECO match first
+  const byNameOrEco = courses.find((c) => {
+    if (c.isDynamicPersonal) return false;
+    const titleEn = c.title.en.toLowerCase();
+    const firstWord = titleEn.split(" ")[0];
+    if (c.eco.toLowerCase() === eco && eco.length > 0) return true;
+    if (name.includes(titleEn) || titleEn.includes(name)) return true;
+    if (firstWord.length >= 5 && name.includes(firstWord)) return true;
+    if (eco.startsWith("b2") || eco.startsWith("b3") || eco.startsWith("b9")) {
+      return c.id === "sicilian_defense";
+    }
+    if (eco.startsWith("b1")) return c.id === "caro_kann";
+    if (eco.startsWith("c0") || eco.startsWith("c1")) return c.id === "french_defense";
+    if (eco.startsWith("c3")) return c.id === "kings_gambit";
+    if (eco.startsWith("c46") || eco.startsWith("c47") || eco.startsWith("c48")) {
+      return c.id === "three_knights";
+    }
+    if (eco.startsWith("c5")) return c.id === "italian_game";
+    if (eco.startsWith("d02")) return c.id === "london_system";
+    if (eco.startsWith("d0") || eco.startsWith("d3") || eco.startsWith("d4")) {
+      return c.id === "queens_gambit";
+    }
+    return false;
+  });
+
+  return byNameOrEco ?? null;
+}
+
+export function getDailyWorkoutTarget(
+  weakestOpenings: CoachOpeningStat[] | undefined,
+  courses: OpeningCourseDefinition[],
+  progressMap: Record<string, LearningCourseProgress>
+): {
+  course: OpeningCourseDefinition;
+  node: OpeningCourseNode;
+  isWeakestMatch: boolean;
+} {
+  const matched = matchCourseToWeakestOpening(weakestOpenings?.[0], courses);
+  const chosenCourse = matched ?? courses[0];
+  const progress = progressMap[chosenCourse.id];
+  const doneSet = new Set(progress?.completedNodes ?? []);
+  const nextNode =
+    chosenCourse.nodes.find((n) => !doneSet.has(n.id)) ?? chosenCourse.nodes[0];
+  return {
+    course: chosenCourse,
+    node: nextNode,
+    isWeakestMatch: Boolean(matched),
+  };
+}
+
 
