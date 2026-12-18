@@ -205,7 +205,7 @@ export function AiCoachView({
       className={
         showSetup
           ? "w-full min-h-0 flex-1 flex flex-col overflow-y-auto pb-4"
-          : "w-full min-h-0 flex-1 flex flex-col overflow-hidden"
+          : "w-full min-h-0 flex-1 flex flex-col overflow-visible"
       }
     >
       {showSetup ? (

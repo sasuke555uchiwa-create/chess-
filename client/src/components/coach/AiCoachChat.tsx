@@ -243,6 +243,8 @@ export function AiCoachChat({
   const [chatError, setChatError] = useState<string | null>(null);
   const [chatErrorCode, setChatErrorCode] = useState<CoachErrorCode | null>(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const messagesScrollRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
   const latestAssistantMsgRef = useRef<HTMLDivElement | null>(null);
   const prevMsgCountRef = useRef(0);
@@ -255,6 +257,23 @@ export function AiCoachChat({
     () => dedupeConsecutiveUserMessages(chatSession.messages),
     [chatSession.messages]
   );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(min-width: 768px)");
+    const onChange = (e: MediaQueryListEvent) => {
+      setSummaryExpanded(e.matches);
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
+  }, [inputText]);
 
   useEffect(() => {
     if (dedupedMessages.length !== chatSession.messages.length) {
@@ -274,29 +293,34 @@ export function AiCoachChat({
     hadStreamingRef.current = Boolean(streamingReply);
     prevMsgCountRef.current = nextCount;
 
+    const container = messagesScrollRef.current;
+    if (!container) return;
+
+    const scrollChildTopInsideMessages = (target: HTMLElement | null) => {
+      if (!target) return;
+      const cRect = container.getBoundingClientRect();
+      const tRect = target.getBoundingClientRect();
+      const nextTop = container.scrollTop + (tRect.top - cRect.top) - 10;
+      container.scrollTo({ top: Math.max(0, nextTop), behavior: "smooth" });
+    };
+
     if (streamingJustStarted && latestAssistantMsgRef.current) {
-      latestAssistantMsgRef.current.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+      scrollChildTopInsideMessages(latestAssistantMsgRef.current);
       return;
     }
 
     if (nextCount > prevCount) {
       const lastMsg = dedupedMessages[nextCount - 1];
       if (lastMsg?.role === "assistant" && latestAssistantMsgRef.current) {
-        latestAssistantMsgRef.current.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
+        scrollChildTopInsideMessages(latestAssistantMsgRef.current);
         return;
       }
     }
 
     if (nextCount > prevCount || chatError) {
-      scrollAnchorRef.current?.scrollIntoView({
+      container.scrollTo({
+        top: container.scrollHeight,
         behavior: "smooth",
-        block: "end",
       });
     }
   }, [dedupedMessages, streamingReply, chatError]);
@@ -584,12 +608,10 @@ export function AiCoachChat({
     void sendMessage(prompt);
   };
 
-  const handlesDisplay = [
+  const handleEntries = [
     profile.lichessUsername ? `Lichess: ${profile.lichessUsername}` : null,
     profile.chessComUsername ? `Chess.com: ${profile.chessComUsername}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ].filter((v): v is string => Boolean(v));
 
   const phaseBars = [
     {
@@ -620,54 +642,87 @@ export function AiCoachChat({
   return (
     <section
       data-testid="ai-coach-chat"
-      className="w-full max-w-[1040px] mx-auto flex-1 h-full flex flex-col min-h-0 overflow-hidden gap-2.5 sm:gap-4"
+      className="w-full max-w-[1040px] mx-auto flex-1 min-h-0 flex flex-col overflow-visible gap-1.5 sm:gap-3"
     >
-      {/* Coach Header Strip */}
-      <div className="shrink-0 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-3.5 py-2.5 sm:px-5 sm:py-3.5 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="w-9 h-9 rounded-lg bg-[#81B64C]/20 border border-[#81B64C]/40 flex items-center justify-center text-[#A7E16C] shrink-0">
-            <Bot className="w-5 h-5" />
+      {/* Coach Header Strip — sleek single-row toolbar (~46px) on mobile */}
+      <div
+        data-testid="coach-header-bar"
+        className="shrink-0 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-2.5 py-1.5 sm:px-5 sm:py-3 flex items-center justify-between gap-2"
+      >
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          <span className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-[#81B64C]/20 border border-[#81B64C]/40 flex items-center justify-center text-[#A7E16C] shrink-0">
+            <Bot className="w-4 h-4 sm:w-5 sm:h-5" />
           </span>
-          <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-bold text-white truncate">
-              {t("coachView.title")}
-            </h2>
-            <p className="text-xs text-[var(--text-secondary)] truncate tabular-nums">
-              <span>
-                {t("coach2.chat.headerMeta", {
-                  games: profile.totalGamesAnalyzed,
-                  winRate: profile.overallRecord.winRatePct,
-                })}
+          <div className="min-w-0 flex-1">
+            {/* Mobile compact single-line title + stat badge */}
+            <div className="flex sm:hidden items-center gap-1.5 min-w-0">
+              <h2 className="text-[13px] font-bold text-white truncate">
+                {t("section.coach")}
+              </h2>
+              <span
+                dir="ltr"
+                data-testid="coach-mobile-stat-badge"
+                className="px-1.5 py-0.5 rounded bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[10px] font-mono tabular-nums text-[var(--text-secondary)] shrink-0 whitespace-nowrap"
+              >
+                {profile.totalGamesAnalyzed} • {profile.overallRecord.winRatePct}%
               </span>
-              {handlesDisplay ? (
-                <span className="text-[var(--text-muted)]">
-                  {" "}
-                  · <span dir="ltr">{handlesDisplay}</span>
+            </div>
+
+            {/* Desktop full title + metadata + non-clipped LTR handle */}
+            <div className="hidden sm:block min-w-0">
+              <h2 className="text-base font-bold text-white truncate">
+                {t("coachView.title")}
+              </h2>
+              <div className="text-xs text-[var(--text-secondary)] tabular-nums flex flex-wrap items-center gap-x-1.5 min-w-0">
+                <span className="shrink-0">
+                  {t("coach2.chat.headerMeta", {
+                    games: profile.totalGamesAnalyzed,
+                    winRate: profile.overallRecord.winRatePct,
+                  })}
                 </span>
-              ) : null}
-            </p>
+                {handleEntries.map((entry) => (
+                  <span
+                    key={entry}
+                    className="inline-flex items-center gap-1.5 text-[var(--text-muted)] min-w-0 max-w-full"
+                  >
+                    <span aria-hidden="true">·</span>
+                    <span dir="ltr" className="truncate">
+                      {entry}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 max-w-full">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={onOpenLearn}
             data-testid="coach-open-learn"
-            className="btn-chess-secondary px-2.5 sm:px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            aria-label={t("coach2.chat.openLearnBtn")}
+            title={t("coach2.chat.openLearnBtn")}
+            className="btn-chess-secondary w-8 h-8 sm:w-auto sm:h-auto p-0 sm:px-3 sm:py-1.5 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <BookOpen className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-            <span>{t("coach2.chat.openLearnBtn")}</span>
+            <span className="hidden sm:inline">
+              {t("coach2.chat.openLearnBtn")}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={onRequestReanalyze}
             data-testid="coach-reanalyze-button"
-            className="btn-chess-secondary px-2.5 sm:px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
+            aria-label={t("coach2.chat.reanalyzeBtn")}
+            title={t("coach2.chat.reanalyzeBtn")}
+            className="btn-chess-secondary w-8 h-8 sm:w-auto sm:h-auto p-0 sm:px-3 sm:py-1.5 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <RefreshCw className="w-3.5 h-3.5 text-[#A7E16C] shrink-0" />
-            <span>{t("coach2.chat.reanalyzeBtn")}</span>
+            <span className="hidden sm:inline">
+              {t("coach2.chat.reanalyzeBtn")}
+            </span>
           </button>
 
           {dedupedMessages.length > 0 && (
@@ -675,10 +730,11 @@ export function AiCoachChat({
               type="button"
               onClick={handleClearChat}
               data-testid="coach-clear-chat-button"
+              aria-label={t("coach2.chat.clearChatBtn")}
               title={t("coach2.chat.clearChatBtn")}
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[#EF4444]/20 border border-[var(--border-subtle)] text-xs text-[var(--text-muted)] hover:text-[#FECACA] flex items-center gap-1 whitespace-nowrap shrink-0"
+              className="w-8 h-8 sm:w-auto sm:h-auto p-0 sm:px-2.5 sm:py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[#EF4444]/20 border border-[var(--border-subtle)] text-xs text-[var(--text-muted)] hover:text-[#FECACA] flex items-center justify-center gap-1 whitespace-nowrap shrink-0"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">
                 {t("coach2.chat.clearChatBtn")}
               </span>
@@ -687,26 +743,26 @@ export function AiCoachChat({
         </div>
       </div>
 
-      {/* Collapsible Pinned Weakness Summary Card */}
+      {/* Collapsible Pinned Weakness Summary Card — strict 1-row ~36px when collapsed on mobile */}
       <div
         data-testid="coach-summary-card"
-        className="shrink-0 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] overflow-hidden"
+        className="shrink-0 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] overflow-visible"
       >
         <button
           type="button"
           onClick={() => setSummaryExpanded((prev) => !prev)}
           data-testid="coach-summary-toggle"
           aria-expanded={summaryExpanded}
-          className="w-full px-3.5 py-2.5 sm:px-5 sm:py-3 flex items-center justify-between gap-2 text-start hover:bg-[var(--surface-2)]/40 transition-colors"
+          className="w-full px-3 py-1.5 sm:px-5 sm:py-2.5 min-h-[36px] flex items-center justify-between gap-2 text-start rounded-xl hover:bg-[var(--surface-2)]/40 transition-colors"
         >
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 min-w-0 flex-1">
-            <span className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5 shrink-0">
-              <Sparkles className="w-4 h-4 text-[#F7C631] shrink-0" />
-              <span>{t("coach2.summary.title")}</span>
+          <div className="flex items-center gap-x-2.5 min-w-0 flex-1">
+            <span className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5 min-w-0 truncate">
+              <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#F7C631] shrink-0" />
+              <span className="truncate">{t("coach2.summary.title")}</span>
             </span>
 
             {summaryExpanded ? (
-              <span className="text-xs tabular-nums text-[var(--text-secondary)]">
+              <span className="hidden sm:inline text-xs tabular-nums text-[var(--text-secondary)] shrink-0">
                 {t("coach2.summary.overallRecord", {
                   w: profile.overallRecord.wins,
                   d: profile.overallRecord.draws,
@@ -716,7 +772,7 @@ export function AiCoachChat({
             ) : (
               <div
                 data-testid="coach-collapsed-kpis"
-                className="flex flex-wrap items-center gap-1.5 min-w-0"
+                className="hidden sm:flex flex-wrap items-center gap-1.5 min-w-0"
               >
                 <span className="px-2 py-0.5 rounded-md bg-[#81B64C]/15 border border-[#81B64C]/35 text-[11px] font-semibold tabular-nums text-[#A7E16C] shrink-0">
                   {t("coach2.summary.kpiWinRate", {
@@ -758,9 +814,53 @@ export function AiCoachChat({
         </button>
 
         {summaryExpanded && (
-          <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-2 border-t border-[var(--border-subtle)] space-y-4 max-h-[28dvh] sm:max-h-[34dvh] overflow-y-auto">
+          <div className="px-3.5 pb-3.5 sm:px-5 sm:pb-4 pt-2 border-t border-[var(--border-subtle)] space-y-3 max-h-[25dvh] sm:max-h-[30dvh] overflow-y-auto">
+            {/* Mobile-only KPI pills + linked account handles inside expanded panel */}
+            <div className="sm:hidden space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="px-2 py-0.5 rounded-md bg-[#81B64C]/15 border border-[#81B64C]/35 text-[11px] font-semibold tabular-nums text-[#A7E16C] shrink-0">
+                  {t("coach2.summary.kpiWinRate", {
+                    pct: profile.overallRecord.winRatePct,
+                  })}
+                </span>
+                {profile.topMistakePatterns[0] && (
+                  <span className="px-2 py-0.5 rounded-md bg-[#F7C631]/12 border border-[#F7C631]/30 text-[11px] font-medium text-[#FDE68A] truncate max-w-[180px]">
+                    {t("coach2.summary.kpiTopWeakness", {
+                      label: t(
+                        `coach2.pattern.${profile.topMistakePatterns[0].patternKey}` as TranslationKey
+                      ),
+                    })}
+                  </span>
+                )}
+                {profile.weakestOpenings[0] && (
+                  <span className="inline-flex px-2 py-0.5 rounded-md bg-[#EF4444]/12 border border-[#EF4444]/30 text-[11px] font-medium text-[#FECACA] truncate max-w-[200px]">
+                    <span dir="ltr" className="truncate">
+                      {profile.weakestOpenings[0].eco}{" "}
+                      {profile.weakestOpenings[0].openingName}
+                    </span>
+                  </span>
+                )}
+              </div>
+              {handleEntries.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                  {handleEntries.map((entry) => (
+                    <span key={entry} dir="ltr" className="truncate font-mono">
+                      {entry}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Compact key metrics strip */}
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs tabular-nums text-[var(--text-secondary)]">
+              <span className="sm:hidden">
+                {t("coach2.summary.overallRecord", {
+                  w: profile.overallRecord.wins,
+                  d: profile.overallRecord.draws,
+                  l: profile.overallRecord.losses,
+                })}
+              </span>
               <span>
                 {t("coach2.summary.avgLength", {
                   moves: profile.avgGameLengthMoves,
@@ -1007,9 +1107,12 @@ export function AiCoachChat({
       </div>
 
       {/* Main Interactive Chat Container */}
-      <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] min-h-0 flex-1 flex flex-col overflow-hidden">
+      <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] min-h-0 flex-1 flex flex-col overflow-visible">
         {/* Course Filters Drawer / Bar */}
-        <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--surface-2)]/30 shrink-0 flex flex-wrap items-center justify-between gap-2">
+        <div
+          data-testid="coach-course-filters-bar"
+          className="px-3 py-1.5 sm:px-4 sm:py-2.5 border-b border-[var(--border-subtle)] bg-[var(--surface-2)]/30 shrink-0 overflow-visible rounded-t-xl flex flex-wrap items-center justify-between gap-2"
+        >
           <button
             type="button"
             onClick={() => setFiltersOpen((prev) => !prev)}
@@ -1112,8 +1215,11 @@ export function AiCoachChat({
 
         {/* Message List */}
         <div
+          ref={messagesScrollRef}
           data-testid="coach-chat-messages"
-          className="p-3.5 sm:p-5 space-y-4 flex-1 min-h-0 overflow-y-auto"
+          className={`p-3 sm:p-5 space-y-3.5 sm:space-y-4 flex-1 ${
+            summaryExpanded ? "min-h-[180px] sm:min-h-[300px]" : "min-h-[300px]"
+          } overflow-y-auto`}
         >
           {dedupedMessages.length === 0 && !streamingReply ? (
             <div className="py-6 text-center max-w-lg mx-auto space-y-2">
@@ -1342,8 +1448,11 @@ export function AiCoachChat({
         </div>
 
         {/* 4 Quick-Action Chips + Composer */}
-        <div className="p-3 sm:p-4 border-t border-[var(--border-subtle)] bg-[var(--surface-2)]/25 space-y-2 shrink-0">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div className="p-2 sm:p-3.5 border-t border-[var(--border-subtle)] bg-[var(--surface-2)]/25 space-y-1.5 sm:space-y-2 shrink-0 rounded-b-xl">
+          <div
+            data-testid="coach-chips-row"
+            className="flex flex-nowrap items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5"
+          >
             {(["weaknesses", "openings", "course", "plan"] as const).map(
               (chip) => (
                 <button
@@ -1352,7 +1461,7 @@ export function AiCoachChat({
                   disabled={isSending}
                   onClick={() => handleChipClick(chip)}
                   data-testid={`coach-chip-${chip}`}
-                  className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[11px] sm:text-xs font-medium text-[var(--text-primary)] disabled:opacity-50 transition-colors"
+                  className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[11px] sm:text-xs font-medium text-[var(--text-primary)] disabled:opacity-50 transition-colors shrink-0 whitespace-nowrap"
                 >
                   {t(`coach2.chip.${chip}` as TranslationKey)}
                 </button>
@@ -1362,7 +1471,8 @@ export function AiCoachChat({
 
           <form onSubmit={handleFormSubmit} className="flex items-end gap-2">
             <textarea
-              rows={2}
+              ref={textareaRef}
+              rows={1}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               onKeyDown={(e) => {
@@ -1374,16 +1484,17 @@ export function AiCoachChat({
               disabled={isSending}
               placeholder={t("coach2.chat.inputPlaceholder")}
               data-testid="coach-chat-input"
-              className="flex-1 resize-none rounded-xl bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none px-3.5 py-2 text-xs sm:text-sm text-white placeholder:text-[var(--text-muted)] disabled:opacity-60"
+              className="flex-1 min-h-[40px] max-h-24 resize-none overflow-y-auto rounded-xl bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none px-3 py-2 text-xs sm:text-sm leading-5 text-white placeholder:text-[var(--text-muted)] disabled:opacity-60"
             />
 
             <button
               type="submit"
               disabled={isSending || !inputText.trim()}
               data-testid="coach-chat-send"
-              className="btn-chess-primary px-4 py-2.5 h-[44px] text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 shrink-0 whitespace-nowrap"
+              aria-label={t("coach2.chat.sendBtn")}
+              className="btn-chess-primary h-10 w-10 sm:w-auto sm:px-4 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0 whitespace-nowrap"
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">
                 {t("coach2.chat.sendBtn")}
               </span>

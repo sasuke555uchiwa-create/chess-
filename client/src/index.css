@@ -196,6 +196,15 @@
   background: rgba(129, 182, 76, 0.5);
 }
 
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 /* Chess.com Game Review signature move badge & square animations */
 @keyframes badge-pop {
   0% {

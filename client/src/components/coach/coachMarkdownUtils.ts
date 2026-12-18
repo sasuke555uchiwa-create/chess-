@@ -12,7 +12,7 @@ export interface BidiSegment {
  * rendered in Arabic RTL.
  */
 const LTR_TOKEN_REGEX =
-  /(\b\d+(?:\.\.\.|\.\s*\.\.\.|…|\.)\s*(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#!?]*)|\b(?:O-O-O|O-O)\b|\b[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#!?]*\b|\b[a-h]x[a-h][1-8](?:=[QRBN])?[+#!?]*\b|\b[a-h][1-8](?:=[QRBN])?[+#!?]*\b|\b[A-E]\d{2}\b|(?:^|(?<=[\s({:,"'«/\u060C\u061B—–[]))[-+]\d+(?:\.\d+)?%?(?=$|[\s).,;:\]}»"'/\u060C\u061B\u061F!?—–]))/g;
+  /(\b\d+(?:\.\.\.|\.\s*\.\.\.|…|\.)\s*(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#!?]*)|\b(?:O-O-O|O-O)\b|\b[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#!?]*\b|\b[a-h]x[a-h][1-8](?:=[QRBN])?[+#!?]*\b|\b[a-h][1-8](?:=[QRBN])?[+#!?]*\b|\b[A-E]\d{2}\b|(?:^|(?<=[\s([{:,"'«/\u060C\u061B—–]))[-+]\d+(?:\.\d+)?%?(?=$|[\s).,;:\]}»"'/\u060C\u061B\u061F!?—–]))/g;
 
 export function splitBidiChessSegments(text: string): BidiSegment[] {
   if (!text) return [];

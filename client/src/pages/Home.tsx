@@ -2628,7 +2628,7 @@ export default function Home() {
     <div
       className={`${
         activeSection === "coach"
-          ? "h-[100dvh] overflow-hidden"
+          ? "h-[100dvh] overflow-x-clip"
           : "min-h-screen"
       } bg-[var(--background)] text-[var(--foreground)] flex flex-col`}
     >
@@ -2952,9 +2952,9 @@ export default function Home() {
 
       {/* Main Content Container (padded for Mobile Bottom Nav) */}
       <div
-        className={`flex-1 min-h-0 flex flex-col w-full max-w-[1440px] mx-auto px-3 sm:px-6 ${
+        className={`flex-1 min-h-0 flex flex-col w-full max-w-[1440px] mx-auto px-2.5 sm:px-6 ${
           activeSection === "coach"
-            ? "pt-2 md:pt-3 pb-[calc(var(--bottom-nav-height)+0.5rem)] md:pb-3 overflow-hidden"
+            ? "pt-1.5 sm:pt-3 pb-[calc(var(--bottom-nav-height)+0.35rem)] md:pb-3 overflow-visible"
             : "pt-3 pb-16 md:pb-4 space-y-3"
         }`}
       >
