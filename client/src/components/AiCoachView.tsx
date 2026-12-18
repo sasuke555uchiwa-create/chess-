@@ -10,6 +10,7 @@ import {
   type BulkProfilingProgress,
   runBulkGameProfiling,
 } from "@/lib/bulkGameProfiler";
+import type { BoardThemeKey, PieceStyleKey } from "@/lib/preferences";
 import { BulkProfilerSetup } from "./coach/BulkProfilerSetup";
 import { AiCoachChat } from "./coach/AiCoachChat";
 
@@ -18,6 +19,8 @@ interface AiCoachViewProps {
   linkedChessComUsername: string | null;
   coachProfile: CoachPlayerProfile | null;
   coachChat: CoachChatSession;
+  themeKey?: BoardThemeKey;
+  pieceStyle?: PieceStyleKey;
   onSaveLinkedUsernames: (next: {
     lichess: string | null;
     chesscom: string | null;
@@ -25,6 +28,7 @@ interface AiCoachViewProps {
   onProfileReady: (profile: CoachPlayerProfile) => void;
   onChatUpdate: (session: CoachChatSession) => void;
   onAnalyzeSampleGame: (game: CoachSampleGame) => void;
+  onPracticeSampleGame?: (game: CoachSampleGame) => void;
   onOpenLearn: () => void;
   onOpenSettings?: () => void;
 }
@@ -34,10 +38,13 @@ export function AiCoachView({
   linkedChessComUsername,
   coachProfile,
   coachChat,
+  themeKey,
+  pieceStyle,
   onSaveLinkedUsernames,
   onProfileReady,
   onChatUpdate,
   onAnalyzeSampleGame,
+  onPracticeSampleGame,
   onOpenLearn,
   onOpenSettings,
 }: AiCoachViewProps) {
@@ -205,7 +212,7 @@ export function AiCoachView({
       className={
         showSetup
           ? "w-full min-h-0 flex-1 flex flex-col overflow-y-auto pb-4"
-          : "w-full min-h-0 flex-1 flex flex-col overflow-visible"
+          : "w-full min-h-0 flex-1 flex flex-col overflow-hidden"
       }
     >
       {showSetup ? (
@@ -233,12 +240,15 @@ export function AiCoachView({
         <AiCoachChat
           profile={coachProfile}
           chatSession={coachChat}
+          themeKey={themeKey}
+          pieceStyle={pieceStyle}
           onUpdateChat={onChatUpdate}
           onRequestReanalyze={() => {
             setErrorMessage(null);
             setReanalyzeOpen(true);
           }}
           onAnalyzeSampleGame={onAnalyzeSampleGame}
+          onPracticeSampleGame={onPracticeSampleGame}
           onOpenLearn={onOpenLearn}
           onOpenSettings={onOpenSettings}
         />

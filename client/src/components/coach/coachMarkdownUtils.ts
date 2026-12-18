@@ -1,4 +1,6 @@
+import { Chess } from "chess.js";
 import type { CoachSampleGame } from "@shared/chess";
+import { parsePgnGame } from "@/lib/pgnUtils";
 
 export interface BidiSegment {
   text: string;
@@ -93,4 +95,82 @@ export function findCitedSampleGames(
   }
 
   return matched;
+}
+
+const STREAM_COMPLETE_FOLLOWUPS_RE = /<!--\s*FOLLOWUPS\s*:[\s\S]*?-->/gi;
+const STREAM_TRAILING_COMMENT_RE = /\s*<!--(?:\s*F(?:O(?:L(?:L(?:O(?:W(?:U(?:P(?:S[\s\S]*)?)?)?)?)?)?)?)?)?$/i;
+
+/**
+ * Removes completed or partially streamed `<!--FOLLOWUPS:[...]-->` markers
+ * before rendering markdown in the chat bubble.
+ */
+export function stripFollowUpMarkerForDisplay(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(STREAM_COMPLETE_FOLLOWUPS_RE, "")
+    .replace(STREAM_TRAILING_COMMENT_RE, "")
+    .trimEnd();
+}
+
+export interface SampleBlunderPreview {
+  ply: number;
+  fenBefore: string;
+  playedSan: string;
+  playedFrom: string;
+  playedTo: string;
+  orientation: "w" | "b";
+}
+
+/**
+ * Extracts the exact FEN immediately before the cited game's worst blunder
+ * so the user can inspect or test alternatives on a mini board.
+ */
+export function resolveSampleBlunderPreview(
+  game: CoachSampleGame
+): SampleBlunderPreview | null {
+  if (!game?.pgn) return null;
+  try {
+    const parsed = parsePgnGame(game.pgn, "en");
+    if (!parsed.moves || parsed.moves.length === 0) return null;
+
+    let targetStep =
+      typeof game.worstBlunderPly === "number" && game.worstBlunderPly > 0
+        ? parsed.moves.find((m) => m.ply === game.worstBlunderPly)
+        : undefined;
+
+    if (!targetStep && game.worstBlunderMove) {
+      const match = /^(\d+)\.{1,3}(.+)$/.exec(game.worstBlunderMove.trim());
+      const targetNum = match ? Number(match[1]) : null;
+      const targetSan = (match ? match[2] : game.worstBlunderMove).trim();
+      targetStep = parsed.moves.find(
+        (m) =>
+          m.color === game.userColor &&
+          m.san === targetSan &&
+          (targetNum === null || m.moveNumber === targetNum)
+      );
+    }
+
+    if (!targetStep) {
+      targetStep =
+        parsed.moves.find((m) => m.color === game.userColor) ??
+        parsed.moves[0];
+    }
+    if (!targetStep) return null;
+
+    const chess = new Chess(targetStep.fenBefore);
+    const legalMatch = chess
+      .moves({ verbose: true })
+      .find((m) => m.san === targetStep!.san);
+
+    return {
+      ply: targetStep.ply,
+      fenBefore: targetStep.fenBefore,
+      playedSan: targetStep.san,
+      playedFrom: legalMatch?.from ?? targetStep.from,
+      playedTo: legalMatch?.to ?? targetStep.to,
+      orientation: game.userColor,
+    };
+  } catch {
+    return null;
+  }
 }

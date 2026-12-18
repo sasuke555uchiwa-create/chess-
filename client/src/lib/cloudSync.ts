@@ -967,6 +967,13 @@ export function sanitizeCoachChatForCloud(
                     })
                   )
               : undefined,
+          followUps:
+            Array.isArray(m.followUps) && m.followUps.length > 0
+              ? m.followUps
+                  .filter((f): f is string => typeof f === "string" && f.trim().length > 0)
+                  .slice(0, 3)
+                  .map((f) => f.trim().slice(0, 80))
+              : undefined,
         })
       )
   );

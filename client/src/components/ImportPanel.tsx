@@ -26,6 +26,7 @@ export interface LoadedGameMeta {
   whiteTitle?: string | null;
   blackTitle?: string | null;
   initialPly?: number;
+  autoPracticePly?: number;
 }
 
 interface ImportPanelProps {

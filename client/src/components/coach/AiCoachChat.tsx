@@ -7,18 +7,23 @@ import {
   Bot,
   ChevronDown,
   ChevronUp,
+  Eye,
   ExternalLink,
   Filter,
   KeyRound,
   Loader2,
+  Mic,
+  MicOff,
   Play,
   RefreshCw,
   RotateCcw,
   Send,
   Sparkles,
   Swords,
+  Target,
   Trash2,
 } from "lucide-react";
+import { Chess } from "chess.js";
 import { nanoid } from "nanoid";
 import type {
   CoachChatCitation,
@@ -35,18 +40,40 @@ import {
   dedupeConsecutiveUserMessages,
 } from "@/lib/cloudSync";
 import type { TranslationKey } from "@/lib/i18n";
+import type { BoardThemeKey, PieceStyleKey } from "@/lib/preferences";
+import { ChessBoard } from "../ChessBoard";
 import {
   findCitedSampleGames,
   formatCpAsPawns,
+  resolveSampleBlunderPreview,
   splitBidiChessSegments,
+  stripFollowUpMarkerForDisplay,
 } from "./coachMarkdownUtils";
+
+interface SpeechRecognitionInstanceLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  maxAlternatives: number;
+  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript?: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort?: () => void;
+}
+
+type SpeechRecognitionCtorLike = new () => SpeechRecognitionInstanceLike;
 
 interface AiCoachChatProps {
   profile: CoachPlayerProfile;
   chatSession: CoachChatSession;
+  themeKey?: BoardThemeKey;
+  pieceStyle?: PieceStyleKey;
   onUpdateChat: (session: CoachChatSession) => void;
   onRequestReanalyze: () => void;
   onAnalyzeSampleGame: (game: CoachSampleGame) => void;
+  onPracticeSampleGame?: (game: CoachSampleGame) => void;
   onOpenLearn: () => void;
   onOpenSettings?: () => void;
 }
@@ -195,13 +222,18 @@ function CoachMessageBody({
   text: string;
   streaming?: boolean;
 }) {
+  const displayText = useMemo(
+    () => stripFollowUpMarkerForDisplay(text),
+    [text]
+  );
+
   return (
     <div className="space-y-2.5 coach-markdown-body">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={MARKDOWN_COMPONENTS}
       >
-        {text}
+        {displayText}
       </ReactMarkdown>
       {streaming && (
         <span
@@ -214,12 +246,256 @@ function CoachMessageBody({
   );
 }
 
+function CitedSampleGameCard({
+  game,
+  themeKey = "tournament_green",
+  pieceStyle = "neo",
+  onAnalyzeSampleGame,
+  onPracticeSampleGame,
+}: {
+  game: CoachSampleGame;
+  themeKey?: BoardThemeKey;
+  pieceStyle?: PieceStyleKey;
+  onAnalyzeSampleGame: (game: CoachSampleGame) => void;
+  onPracticeSampleGame?: (game: CoachSampleGame) => void;
+}) {
+  const { t } = useLanguage();
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const previewInfo = useMemo(() => resolveSampleBlunderPreview(game), [game]);
+  const [previewFen, setPreviewFen] = useState<string | null>(null);
+  const [previewLastMove, setPreviewLastMove] = useState<{
+    from: string;
+    to: string;
+  } | null>(null);
+  const [previewFeedback, setPreviewFeedback] = useState<{
+    kind: "warning" | "ok";
+    text: string;
+  } | null>(null);
+
+  const activePreviewFen = previewFen ?? previewInfo?.fenBefore ?? null;
+
+  const handleTogglePreview = () => {
+    setPreviewOpen((prev) => {
+      const next = !prev;
+      if (next && previewInfo) {
+        setPreviewFen(previewInfo.fenBefore);
+        setPreviewLastMove(null);
+        setPreviewFeedback(null);
+      }
+      return next;
+    });
+  };
+
+  const handleResetPreview = () => {
+    if (!previewInfo) return;
+    setPreviewFen(previewInfo.fenBefore);
+    setPreviewLastMove(null);
+    setPreviewFeedback(null);
+  };
+
+  const handlePreviewMoveAttempt = (
+    from: string,
+    to: string,
+    promotion?: string
+  ): boolean => {
+    if (!activePreviewFen || !previewInfo) return false;
+    try {
+      const chess = new Chess(activePreviewFen);
+      const played = chess.move({
+        from,
+        to,
+        promotion: promotion || "q",
+      });
+      if (!played) return false;
+
+      if (
+        activePreviewFen === previewInfo.fenBefore &&
+        played.san === previewInfo.playedSan
+      ) {
+        setPreviewLastMove({ from: played.from, to: played.to });
+        setPreviewFeedback({
+          kind: "warning",
+          text: t("coach2.cited.playedBlunderWarning", {
+            move: game.worstBlunderMove,
+          }),
+        });
+        return false;
+      }
+
+      setPreviewFen(chess.fen());
+      setPreviewLastMove({ from: played.from, to: played.to });
+      setPreviewFeedback({
+        kind: "ok",
+        text: t("coach2.cited.playedAlternativeNote", { move: played.san }),
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  return (
+    <div
+      data-testid={`coach-cited-card-${game.id}`}
+      className="rounded-lg bg-[var(--surface-1)]/90 border border-[var(--border-subtle)] p-2.5 space-y-2"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div
+            dir="ltr"
+            className="flex items-center gap-1.5 text-xs font-semibold text-white min-w-0"
+          >
+            <span className="font-mono text-[#A7E16C] shrink-0">
+              {game.eco}
+            </span>
+            <span className="truncate">{game.openingName}</span>
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5 min-w-0">
+            <span
+              dir="ltr"
+              className="inline-block font-mono text-[#FCA5A5] shrink-0"
+            >
+              {game.worstBlunderMove}
+            </span>
+            <span
+              dir="ltr"
+              className="inline-block font-mono tabular-nums shrink-0"
+            >
+              (-{formatCpAsPawns(game.worstCpLoss)})
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {previewInfo && (
+            <button
+              type="button"
+              onClick={handleTogglePreview}
+              aria-expanded={previewOpen}
+              data-testid={`coach-cited-preview-toggle-${game.id}`}
+              className={`px-2.5 py-1.5 rounded border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 transition-colors ${
+                previewOpen
+                  ? "bg-[#81B64C]/20 border-[#81B64C]/50 text-[#A7E16C]"
+                  : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white"
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5 shrink-0" />
+              <span>{t("coach2.cited.previewToggle")}</span>
+            </button>
+          )}
+
+          {onPracticeSampleGame && (
+            <button
+              type="button"
+              onClick={() => onPracticeSampleGame(game)}
+              data-testid={`coach-cited-practice-${game.id}`}
+              className="px-2.5 py-1.5 rounded bg-[#81B64C] hover:brightness-105 text-xs font-bold text-[#141711] whitespace-nowrap inline-flex items-center gap-1"
+            >
+              <Target className="w-3.5 h-3.5 shrink-0" />
+              <span>{t("coach2.cited.practicePosition")}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onAnalyzeSampleGame(game)}
+            data-testid={`coach-cited-analyze-${game.id}`}
+            className="px-2.5 py-1.5 rounded bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-xs font-semibold text-white whitespace-nowrap inline-flex items-center gap-1"
+          >
+            <Play className="w-3 h-3 fill-current shrink-0 text-[#A7E16C]" />
+            <span>{t("coach2.summary.analyzeOnBoard")}</span>
+          </button>
+
+          {game.url && (
+            <a
+              href={game.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t("coach2.summary.viewExternal")}
+              title={t("coach2.summary.viewExternal")}
+              className="p-1.5 rounded bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-white"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          )}
+        </div>
+      </div>
+
+      {previewOpen && previewInfo && activePreviewFen && (
+        <div
+          data-testid={`coach-cited-preview-${game.id}`}
+          className="pt-2 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row items-center sm:items-start gap-3"
+        >
+          <div className="w-[176px] sm:w-[196px] shrink-0">
+            <ChessBoard
+              fen={activePreviewFen}
+              orientation={previewInfo.orientation}
+              themeKey={themeKey}
+              pieceStyle={pieceStyle}
+              lastMove={previewLastMove}
+              showCoordinates={false}
+              animationsEnabled={true}
+              onMoveAttempt={handlePreviewMoveAttempt}
+            />
+          </div>
+
+          <div className="min-w-0 flex-1 space-y-2 w-full">
+            <p
+              className={`text-xs leading-relaxed ${
+                previewFeedback?.kind === "warning"
+                  ? "text-[#FCA5A5] font-medium"
+                  : previewFeedback?.kind === "ok"
+                    ? "text-[#A7E16C] font-medium"
+                    : "text-[var(--text-secondary)]"
+              }`}
+            >
+              {previewFeedback
+                ? previewFeedback.text
+                : t("coach2.cited.tryBetterMoveHint", {
+                    move: game.worstBlunderMove,
+                  })}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(previewFen !== previewInfo.fenBefore || previewFeedback) && (
+                <button
+                  type="button"
+                  onClick={handleResetPreview}
+                  data-testid={`coach-cited-preview-reset-${game.id}`}
+                  className="px-2.5 py-1.5 rounded bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-secondary)] hover:text-white inline-flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3 shrink-0" />
+                  <span>{t("coach2.cited.resetPreview")}</span>
+                </button>
+              )}
+
+              {onPracticeSampleGame && (
+                <button
+                  type="button"
+                  onClick={() => onPracticeSampleGame(game)}
+                  className="px-2.5 py-1.5 rounded bg-[#81B64C]/20 hover:bg-[#81B64C]/30 border border-[#81B64C]/40 text-xs font-semibold text-[#A7E16C] inline-flex items-center gap-1"
+                >
+                  <Target className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t("coach2.cited.practicePosition")}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AiCoachChat({
   profile,
   chatSession,
+  themeKey = "tournament_green",
+  pieceStyle = "neo",
   onUpdateChat,
   onRequestReanalyze,
   onAnalyzeSampleGame,
+  onPracticeSampleGame,
   onOpenLearn,
   onOpenSettings,
 }: AiCoachChatProps) {
@@ -236,6 +512,7 @@ export function AiCoachChat({
   });
   const [inputText, setInputText] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [isListening, setIsListening] = useState(false);
   const [streamingReply, setStreamingReply] = useState<{
     id: string;
     text: string;
@@ -250,13 +527,33 @@ export function AiCoachChat({
   const prevMsgCountRef = useRef(0);
   const hadStreamingRef = useRef(false);
   const chatAbortRef = useRef<AbortController | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
   const requestEpochRef = useRef(0);
   const isSendingRef = useRef(false);
+
+  const SpeechRecognitionCtor = useMemo<SpeechRecognitionCtorLike | null>(() => {
+    if (typeof window === "undefined") return null;
+    const win = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtorLike;
+      webkitSpeechRecognition?: SpeechRecognitionCtorLike;
+    };
+    return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+  }, []);
 
   const dedupedMessages = useMemo(
     () => dedupeConsecutiveUserMessages(chatSession.messages),
     [chatSession.messages]
   );
+
+  const latestAssistantFollowUps = useMemo(() => {
+    for (let i = dedupedMessages.length - 1; i >= 0; i--) {
+      const m = dedupedMessages[i];
+      if (m.role === "assistant") {
+        return Array.isArray(m.followUps) ? m.followUps.slice(0, 3) : [];
+      }
+    }
+    return [];
+  }, [dedupedMessages]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -330,8 +627,66 @@ export function AiCoachChat({
       requestEpochRef.current += 1;
       isSendingRef.current = false;
       chatAbortRef.current?.abort();
+      try {
+        recognitionRef.current?.abort?.();
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore cleanup errors
+      }
+      recognitionRef.current = null;
     };
   }, []);
+
+  const handleToggleVoiceInput = () => {
+    if (!SpeechRecognitionCtor || isSending) return;
+
+    if (isListening && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        setIsListening(false);
+      }
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognition.lang =
+        language === "ar" ? "ar-SA" : language === "fr" ? "fr-FR" : "en-US";
+      recognition.interimResults = false;
+      recognition.continuous = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onresult = (ev) => {
+        const parts: string[] = [];
+        for (let i = 0; i < ev.results.length; i++) {
+          const transcript = ev.results[i]?.[0]?.transcript?.trim();
+          if (transcript) parts.push(transcript);
+        }
+        const spoken = parts.join(" ").trim();
+        if (spoken) {
+          setInputText((prev) =>
+            prev.trim() ? `${prev.trim()} ${spoken}` : spoken
+          );
+        }
+      };
+
+      recognition.onerror = () => {
+        setIsListening(false);
+      };
+      recognition.onend = () => {
+        setIsListening(false);
+        recognitionRef.current = null;
+      };
+
+      recognitionRef.current = recognition;
+      setIsListening(true);
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      recognitionRef.current = null;
+    }
+  };
 
   const sendMessage = async (
     rawMessage: string,
@@ -416,6 +771,7 @@ export function AiCoachChat({
       const contentType = (res.headers.get("content-type") || "").toLowerCase();
       let finalReply = "";
       let finalCitations: CoachChatCitation[] | undefined;
+      let finalFollowUps: string[] | undefined;
 
       if (res.ok && contentType.includes("text/event-stream") && res.body) {
         const streamId = nanoid(8);
@@ -438,6 +794,7 @@ export function AiCoachChat({
             text?: string;
             reply?: string;
             citations?: CoachChatCitation[];
+            followUps?: string[];
             error?: string;
             errorCode?: CoachErrorCode;
           };
@@ -459,6 +816,11 @@ export function AiCoachChat({
                 : accumulated.trim();
             if (Array.isArray(evt.citations) && evt.citations.length > 0) {
               finalCitations = evt.citations;
+            }
+            if (Array.isArray(evt.followUps) && evt.followUps.length > 0) {
+              finalFollowUps = evt.followUps
+                .filter((f): f is string => typeof f === "string" && f.trim().length > 0)
+                .slice(0, 3);
             }
           } else if (evt.type === "error") {
             const apiErr = new Error(
@@ -494,6 +856,7 @@ export function AiCoachChat({
         const data = (await res.json()) as {
           reply?: string;
           citations?: CoachChatCitation[];
+          followUps?: string[];
           error?: string;
           errorCode?: CoachErrorCode;
         };
@@ -516,19 +879,26 @@ export function AiCoachChat({
         if (Array.isArray(data.citations) && data.citations.length > 0) {
           finalCitations = data.citations;
         }
+        if (Array.isArray(data.followUps) && data.followUps.length > 0) {
+          finalFollowUps = data.followUps
+            .filter((f): f is string => typeof f === "string" && f.trim().length > 0)
+            .slice(0, 3);
+        }
       }
 
       if (myEpoch !== requestEpochRef.current || controller.signal.aborted) {
         return;
       }
 
+      const cleanedFinalReply = stripFollowUpMarkerForDisplay(finalReply).trim();
       setStreamingReply(null);
       const assistantMsg: CoachChatMessage = {
         id: nanoid(8),
         role: "assistant",
-        text: finalReply,
+        text: cleanedFinalReply || finalReply,
         createdAt: new Date().toISOString(),
         citations: finalCitations,
+        followUps: finalFollowUps,
       };
 
       onUpdateChat({
@@ -642,7 +1012,7 @@ export function AiCoachChat({
   return (
     <section
       data-testid="ai-coach-chat"
-      className="w-full max-w-[1040px] mx-auto flex-1 min-h-0 flex flex-col overflow-visible gap-1.5 sm:gap-3"
+      className="w-full max-w-[1040px] mx-auto flex-1 min-h-0 flex flex-col overflow-hidden gap-1.5 sm:gap-2.5"
     >
       {/* Coach Header Strip — sleek single-row toolbar (~46px) on mobile */}
       <div
@@ -746,7 +1116,7 @@ export function AiCoachChat({
       {/* Collapsible Pinned Weakness Summary Card — strict 1-row ~36px when collapsed on mobile */}
       <div
         data-testid="coach-summary-card"
-        className="shrink-0 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] overflow-visible"
+        className="shrink-0 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] overflow-hidden"
       >
         <button
           type="button"
@@ -1107,11 +1477,11 @@ export function AiCoachChat({
       </div>
 
       {/* Main Interactive Chat Container */}
-      <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] min-h-0 flex-1 flex flex-col overflow-visible">
+      <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] min-h-0 flex-1 flex flex-col overflow-hidden">
         {/* Course Filters Drawer / Bar */}
         <div
           data-testid="coach-course-filters-bar"
-          className="px-3 py-1.5 sm:px-4 sm:py-2.5 border-b border-[var(--border-subtle)] bg-[var(--surface-2)]/30 shrink-0 overflow-visible rounded-t-xl flex flex-wrap items-center justify-between gap-2"
+          className="px-3 py-1.5 sm:px-4 sm:py-2.5 border-b border-[var(--border-subtle)] bg-[var(--surface-2)]/30 shrink-0 rounded-t-xl flex flex-wrap items-center justify-between gap-2"
         >
           <button
             type="button"
@@ -1217,9 +1587,7 @@ export function AiCoachChat({
         <div
           ref={messagesScrollRef}
           data-testid="coach-chat-messages"
-          className={`p-3 sm:p-5 space-y-3.5 sm:space-y-4 flex-1 ${
-            summaryExpanded ? "min-h-[180px] sm:min-h-[300px]" : "min-h-[300px]"
-          } overflow-y-auto`}
+          className="p-3 sm:p-5 space-y-3 sm:space-y-4 flex-1 min-h-0 overflow-y-auto"
         >
           {dedupedMessages.length === 0 && !streamingReply ? (
             <div className="py-6 text-center max-w-lg mx-auto space-y-2">
@@ -1274,67 +1642,16 @@ export function AiCoachChat({
                             <div className="text-[11px] font-semibold text-[var(--text-muted)]">
                               {t("coach2.chat.citedGamesLabel")}
                             </div>
-                            <div className="flex flex-col gap-1.5">
+                            <div className="flex flex-col gap-2">
                               {citedGames.map((game) => (
-                                <div
+                                <CitedSampleGameCard
                                   key={game.id}
-                                  data-testid={`coach-cited-card-${game.id}`}
-                                  className="rounded-lg bg-[var(--surface-1)]/85 border border-[var(--border-subtle)] px-2.5 py-2 flex items-center justify-between gap-2"
-                                >
-                                  <div className="min-w-0">
-                                    <div
-                                      dir="ltr"
-                                      className="flex items-center gap-1.5 text-[11px] font-semibold text-white truncate"
-                                    >
-                                      <span className="font-mono text-[#A7E16C] shrink-0">
-                                        {game.eco}
-                                      </span>
-                                      <span className="truncate">
-                                        {game.openingName}
-                                      </span>
-                                    </div>
-                                    <div className="text-[11px] text-[var(--text-muted)] truncate">
-                                      <span
-                                        dir="ltr"
-                                        className="inline-block font-mono text-[#FCA5A5]"
-                                      >
-                                        {game.worstBlunderMove}
-                                      </span>{" "}
-                                      <span
-                                        dir="ltr"
-                                        className="inline-block font-mono tabular-nums"
-                                      >
-                                        (-{formatCpAsPawns(game.worstCpLoss)})
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={() => onAnalyzeSampleGame(game)}
-                                      data-testid={`coach-cited-analyze-${game.id}`}
-                                      className="px-2.5 py-1 rounded bg-[#81B64C] hover:brightness-105 text-[11px] font-bold text-[#141711] whitespace-nowrap inline-flex items-center gap-1"
-                                    >
-                                      <Play className="w-3 h-3 fill-current shrink-0" />
-                                      <span>
-                                        {t("coach2.summary.analyzeOnBoard")}
-                                      </span>
-                                    </button>
-                                    {game.url && (
-                                      <a
-                                        href={game.url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        aria-label={t("coach2.summary.viewExternal")}
-                                        title={t("coach2.summary.viewExternal")}
-                                        className="p-1.5 rounded bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-white"
-                                      >
-                                        <ExternalLink className="w-3 h-3" />
-                                      </a>
-                                    )}
-                                  </div>
-                                </div>
+                                  game={game}
+                                  themeKey={themeKey}
+                                  pieceStyle={pieceStyle}
+                                  onAnalyzeSampleGame={onAnalyzeSampleGame}
+                                  onPracticeSampleGame={onPracticeSampleGame}
+                                />
                               ))}
                             </div>
                           </div>
@@ -1447,29 +1764,42 @@ export function AiCoachChat({
           <div ref={scrollAnchorRef} />
         </div>
 
-        {/* 4 Quick-Action Chips + Composer */}
-        <div className="p-2 sm:p-3.5 border-t border-[var(--border-subtle)] bg-[var(--surface-2)]/25 space-y-1.5 sm:space-y-2 shrink-0 rounded-b-xl">
+        {/* Dynamic Follow-Up Chips (or Default 4 Chips) + Composer */}
+        <div className="px-2.5 pb-2 pt-1.5 sm:p-3.5 border-t border-[var(--border-subtle)] bg-[var(--surface-2)]/25 space-y-1.5 sm:space-y-2 shrink-0 rounded-b-xl">
           <div
             data-testid="coach-chips-row"
             className="flex flex-nowrap items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5"
           >
-            {(["weaknesses", "openings", "course", "plan"] as const).map(
-              (chip) => (
-                <button
-                  key={chip}
-                  type="button"
-                  disabled={isSending}
-                  onClick={() => handleChipClick(chip)}
-                  data-testid={`coach-chip-${chip}`}
-                  className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[11px] sm:text-xs font-medium text-[var(--text-primary)] disabled:opacity-50 transition-colors shrink-0 whitespace-nowrap"
-                >
-                  {t(`coach2.chip.${chip}` as TranslationKey)}
-                </button>
-              )
-            )}
+            {!streamingReply && latestAssistantFollowUps.length > 0
+              ? latestAssistantFollowUps.map((followUpText, idx) => (
+                  <button
+                    key={`${idx}-${followUpText}`}
+                    type="button"
+                    disabled={isSending}
+                    onClick={() => void sendMessage(followUpText)}
+                    data-testid={`coach-followup-chip-${idx}`}
+                    className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[#81B64C]/12 hover:bg-[#81B64C]/22 border border-[#81B64C]/35 text-[11px] sm:text-xs font-medium text-[#D9F99D] disabled:opacity-50 transition-colors shrink-0 whitespace-nowrap"
+                  >
+                    {followUpText}
+                  </button>
+                ))
+              : (["weaknesses", "openings", "course", "plan"] as const).map(
+                  (chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      disabled={isSending}
+                      onClick={() => handleChipClick(chip)}
+                      data-testid={`coach-chip-${chip}`}
+                      className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[11px] sm:text-xs font-medium text-[var(--text-primary)] disabled:opacity-50 transition-colors shrink-0 whitespace-nowrap"
+                    >
+                      {t(`coach2.chip.${chip}` as TranslationKey)}
+                    </button>
+                  )
+                )}
           </div>
 
-          <form onSubmit={handleFormSubmit} className="flex items-end gap-2">
+          <form onSubmit={handleFormSubmit} className="flex items-end gap-1.5 sm:gap-2">
             <textarea
               ref={textareaRef}
               rows={1}
@@ -1484,8 +1814,35 @@ export function AiCoachChat({
               disabled={isSending}
               placeholder={t("coach2.chat.inputPlaceholder")}
               data-testid="coach-chat-input"
-              className="flex-1 min-h-[40px] max-h-24 resize-none overflow-y-auto rounded-xl bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none px-3 py-2 text-xs sm:text-sm leading-5 text-white placeholder:text-[var(--text-muted)] disabled:opacity-60"
+              className="flex-1 min-w-0 min-h-[40px] max-h-24 resize-none overflow-y-auto rounded-xl bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none px-3 py-2 text-xs sm:text-sm leading-5 text-white placeholder:text-[var(--text-muted)] disabled:opacity-60"
             />
+
+            {SpeechRecognitionCtor && (
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={handleToggleVoiceInput}
+                data-testid="coach-voice-mic"
+                aria-pressed={isListening}
+                aria-label={
+                  isListening ? t("coach2.voice.stop") : t("coach2.voice.start")
+                }
+                title={
+                  isListening ? t("coach2.voice.stop") : t("coach2.voice.start")
+                }
+                className={`h-10 w-10 rounded-xl border flex items-center justify-center shrink-0 transition-colors disabled:opacity-50 ${
+                  isListening
+                    ? "bg-[#EF4444]/20 border-[#EF4444]/60 text-[#FCA5A5] animate-pulse"
+                    : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white"
+                }`}
+              >
+                {isListening ? (
+                  <MicOff className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Mic className="w-4 h-4 shrink-0" />
+                )}
+              </button>
+            )}
 
             <button
               type="submit"

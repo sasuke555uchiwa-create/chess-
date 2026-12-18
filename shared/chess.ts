@@ -598,6 +598,7 @@ export interface CoachChatMessage {
   text: string;
   createdAt: string;
   citations?: CoachChatCitation[];
+  followUps?: string[];
 }
 
 export interface CoachChatSession {

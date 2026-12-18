@@ -300,6 +300,10 @@ export default function Home() {
   const prefsSyncTimerRef = useRef<number | null>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const wasSignedInUidRef = useRef<string | null>(null);
+  const pendingPracticeSampleRef = useRef<{
+    pgnKey: string;
+    targetPly: number;
+  } | null>(null);
 
   useEffect(() => {
     const shared = getSharedStockfishEngine();
@@ -1102,6 +1106,18 @@ export default function Home() {
         typeof meta?.initialPly === "number" && Number.isFinite(meta.initialPly)
           ? Math.max(0, Math.min(nextGame.moves.length, Math.round(meta.initialPly)))
           : 0;
+      pendingPracticeSampleRef.current =
+        typeof meta?.autoPracticePly === "number" &&
+        Number.isFinite(meta.autoPracticePly) &&
+        meta.autoPracticePly > 0
+          ? {
+              pgnKey: normalizeGameDocId(nextGame.pgn),
+              targetPly: Math.max(
+                1,
+                Math.min(nextGame.moves.length, Math.round(meta.autoPracticePly))
+              ),
+            }
+          : null;
       setCurrentPly(clampedInitialPly);
       setActiveModal(null);
 
@@ -1261,6 +1277,7 @@ export default function Home() {
         }
       } catch (err) {
         if (controller.signal.aborted) return;
+        pendingPracticeSampleRef.current = null;
         const msg =
           err instanceof Error ? err.message : t("engine.error");
         setEngineError(msg);
@@ -1524,33 +1541,31 @@ export default function Home() {
     }
   }, []);
 
+  const resolveSampleBlunderPly = useCallback((game: CoachSampleGame): number => {
+    if (typeof game.worstBlunderPly === "number" && game.worstBlunderPly > 0) {
+      return game.worstBlunderPly;
+    }
+    if (!game.worstBlunderMove) return 0;
+    try {
+      const parsed = parsePgnGame(game.pgn, "en");
+      const match = /^(\d+)\.{1,3}(.+)$/.exec(game.worstBlunderMove.trim());
+      const targetNum = match ? Number(match[1]) : null;
+      const targetSan = (match ? match[2] : game.worstBlunderMove).trim();
+      const found = parsed.moves.find(
+        (m) =>
+          m.color === game.userColor &&
+          m.san === targetSan &&
+          (targetNum === null || m.moveNumber === targetNum)
+      );
+      return found ? found.ply : 0;
+    } catch {
+      return 0;
+    }
+  }, []);
+
   const handleAnalyzeSampleGame = useCallback(
     (game: CoachSampleGame) => {
-      let resolvedPly =
-        typeof game.worstBlunderPly === "number" && game.worstBlunderPly > 0
-          ? game.worstBlunderPly
-          : 0;
-
-      if (resolvedPly === 0 && game.worstBlunderMove) {
-        try {
-          const parsed = parsePgnGame(game.pgn, "en");
-          const match = /^(\d+)\.{1,3}(.+)$/.exec(game.worstBlunderMove.trim());
-          const targetNum = match ? Number(match[1]) : null;
-          const targetSan = (match ? match[2] : game.worstBlunderMove).trim();
-          const found = parsed.moves.find(
-            (m) =>
-              m.color === game.userColor &&
-              m.san === targetSan &&
-              (targetNum === null || m.moveNumber === targetNum)
-          );
-          if (found) {
-            resolvedPly = found.ply;
-          }
-        } catch {
-          // keep 0 fallback
-        }
-      }
-
+      const resolvedPly = resolveSampleBlunderPly(game);
       setActiveSection("analyze");
       setAnalyzeSubTab("board");
       setOrientation(game.userColor);
@@ -1560,7 +1575,24 @@ export default function Home() {
         initialPly: resolvedPly,
       });
     },
-    [handleLoadAndAnalyze]
+    [handleLoadAndAnalyze, resolveSampleBlunderPly]
+  );
+
+  const handlePracticeSampleGame = useCallback(
+    (game: CoachSampleGame) => {
+      const resolvedPly = resolveSampleBlunderPly(game);
+      const targetPracticePly = resolvedPly > 0 ? resolvedPly : 1;
+      setActiveSection("analyze");
+      setAnalyzeSubTab("board");
+      setOrientation(game.userColor);
+      setPgnInput(game.pgn);
+      void handleLoadAndAnalyze(game.pgn, true, {
+        source: game.platform,
+        initialPly: Math.max(0, targetPracticePly - 1),
+        autoPracticePly: targetPracticePly,
+      });
+    },
+    [handleLoadAndAnalyze, resolveSampleBlunderPly]
   );
 
   const effectiveLearnGames = useMemo<ExternalLinkedGame[]>(() => {
@@ -1678,6 +1710,20 @@ export default function Home() {
     },
     [clearFollowUpTimers, t]
   );
+
+  useEffect(() => {
+    const pending = pendingPracticeSampleRef.current;
+    if (!pending || !review) return;
+    if (normalizeGameDocId(review.pgn) !== pending.pgnKey) return;
+    pendingPracticeSampleRef.current = null;
+    const targetMove =
+      review.moves.find((m) => m.ply === pending.targetPly) ??
+      review.moves.find((m) => m.classification === "blunder") ??
+      review.moves.find((m) => m.classification === "mistake");
+    if (targetMove) {
+      handleStartRetry(targetMove);
+    }
+  }, [review, handleStartRetry]);
 
   const handleShowFollowUp = useCallback(
     (move: AnalyzedMove) => {
@@ -2628,7 +2674,7 @@ export default function Home() {
     <div
       className={`${
         activeSection === "coach"
-          ? "h-[100dvh] overflow-x-clip"
+          ? "h-[100dvh] overflow-hidden"
           : "min-h-screen"
       } bg-[var(--background)] text-[var(--foreground)] flex flex-col`}
     >
@@ -2954,7 +3000,7 @@ export default function Home() {
       <div
         className={`flex-1 min-h-0 flex flex-col w-full max-w-[1440px] mx-auto px-2.5 sm:px-6 ${
           activeSection === "coach"
-            ? "pt-1.5 sm:pt-3 pb-[calc(var(--bottom-nav-height)+0.35rem)] md:pb-3 overflow-visible"
+            ? "md:py-3 overflow-hidden"
             : "pt-3 pb-16 md:pb-4 space-y-3"
         }`}
       >
@@ -3060,23 +3106,31 @@ export default function Home() {
             onDeletePuzzle={handleDeletePuzzle}
           />
         ) : activeSection === "coach" ? (
-          <AiCoachView
-            linkedLichessUsername={prefs.linkedLichessUsername ?? null}
-            linkedChessComUsername={prefs.linkedChessComUsername ?? null}
-            coachProfile={coachProfile}
-            coachChat={coachChat}
-            onSaveLinkedUsernames={handleSaveLinkedUsernames}
-            onProfileReady={handleCoachProfileReady}
-            onChatUpdate={handleCoachChatUpdate}
-            onAnalyzeSampleGame={handleAnalyzeSampleGame}
-            onOpenLearn={() => {
-              setLearnPreferredCourseId("from_my_games");
-              setLearnFocusWeakest(true);
-              setLearnPreferredTrigger((n) => n + 1);
-              setActiveSection("learn");
-            }}
-            onOpenSettings={() => setActiveModal("settings")}
-          />
+          <div
+            data-testid="coach-viewport-shell"
+            className="fixed inset-x-0 top-[var(--top-bar-height)] bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom))] z-20 px-2.5 pt-1.5 pb-1 flex flex-col overflow-hidden md:static md:inset-auto md:z-auto md:px-0 md:pt-0 md:pb-0 md:flex-1 md:min-h-0"
+          >
+            <AiCoachView
+              linkedLichessUsername={prefs.linkedLichessUsername ?? null}
+              linkedChessComUsername={prefs.linkedChessComUsername ?? null}
+              coachProfile={coachProfile}
+              coachChat={coachChat}
+              themeKey={prefs.boardTheme}
+              pieceStyle={prefs.pieceStyle}
+              onSaveLinkedUsernames={handleSaveLinkedUsernames}
+              onProfileReady={handleCoachProfileReady}
+              onChatUpdate={handleCoachChatUpdate}
+              onAnalyzeSampleGame={handleAnalyzeSampleGame}
+              onPracticeSampleGame={handlePracticeSampleGame}
+              onOpenLearn={() => {
+                setLearnPreferredCourseId("from_my_games");
+                setLearnFocusWeakest(true);
+                setLearnPreferredTrigger((n) => n + 1);
+                setActiveSection("learn");
+              }}
+              onOpenSettings={() => setActiveModal("settings")}
+            />
+          </div>
         ) : (
           <div className="w-full grid grid-cols-1 lg:grid-cols-[minmax(0,auto)_minmax(360px,1fr)] gap-5 items-start">
             {/* Column 1: Board Stage */}

@@ -29,10 +29,12 @@ import { extractTacticalMotifs } from "../../shared/tacticalMotifs";
 import {
   buildCoachChatSystemInstruction,
   buildCoachGenerateContents,
+  buildContextualFollowUps,
   buildLocalizedCoachErrorMessage,
   classifyGeminiError,
   DEFAULT_GEMINI_MODEL,
   generateCoachContentWithFallback,
+  parseCoachFollowUpsFromText,
   sanitizeGeminiModelName,
   streamCoachContentWithFallback,
   testGeminiKeyWithFallback,
@@ -1043,14 +1045,26 @@ export function createApp() {
           },
         });
 
+        const parsedFollowUps = parseCoachFollowUpsFromText(result.text);
+        const followUps =
+          parsedFollowUps.followUps.length >= 2
+            ? parsedFollowUps.followUps
+            : buildContextualFollowUps({
+                reply: parsedFollowUps.cleanText,
+                userMessage: message,
+                profile,
+                language: lang,
+              });
+
         writeEvent({
           type: "done",
           configured: true,
           source: "gemini",
           model: result.modelUsed,
           language: lang,
-          reply: result.text,
+          reply: parsedFollowUps.cleanText || result.text,
           citations: result.citations,
+          followUps,
         });
         if (!res.writableEnded) {
           res.end();
@@ -1087,7 +1101,7 @@ export function createApp() {
     }
 
     try {
-      const { text: reply, citations, modelUsed } =
+      const { text: rawReply, citations, modelUsed } =
         await generateCoachContentWithFallback({
           ai,
           model,
@@ -1097,6 +1111,18 @@ export function createApp() {
           routeLabel: "/api/coach/chat",
         });
 
+      const parsedFollowUps = parseCoachFollowUpsFromText(rawReply);
+      const reply = parsedFollowUps.cleanText || rawReply;
+      const followUps =
+        parsedFollowUps.followUps.length >= 2
+          ? parsedFollowUps.followUps
+          : buildContextualFollowUps({
+              reply,
+              userMessage: message,
+              profile,
+              language: lang,
+            });
+
       return res.json({
         configured: true,
         source: "gemini",
@@ -1104,6 +1130,7 @@ export function createApp() {
         language: lang,
         reply,
         citations,
+        followUps,
       });
     } catch (error) {
       const classified = classifyGeminiError(error, apiKey);

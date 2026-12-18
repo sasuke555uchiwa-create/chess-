@@ -82,6 +82,13 @@ export function buildCoachChatSystemInstruction(params: {
     "- Include concrete actionable steps, referencing their specific weakest openings and mistake patterns from the profile above.",
   ].join("\n");
 
+  const followUpDirective = [
+    "FOLLOW-UP SUGGESTIONS:",
+    "- At the very end of your response, on a new line, append a single HTML comment containing 2 or 3 short, specific follow-up questions/prompts in the exact same language as your reply (maximum 50 characters each):",
+    '  <!--FOLLOWUPS:["...", "...", "..."]-->',
+    "- Make the follow-ups directly build on the specific opening, blunder, or study plan you just discussed.",
+  ].join("\n");
+
   return [
     "You are Mirqab AI Chess Coach, a grandmaster-level personal trainer.",
     langDirective,
@@ -89,7 +96,151 @@ export function buildCoachChatSystemInstruction(params: {
     "Always report engine evaluations and eval losses in pawns (for example -2.2 or +1.4 pawns), never in raw centipawns (never write -220 or -220 cp).",
     profileSection,
     courseGuidance,
+    followUpDirective,
   ].join("\n\n");
+}
+
+const COMPLETE_FOLLOWUPS_REGEX = /<!--\s*FOLLOWUPS\s*:\s*(\[[\s\S]*?\])\s*-->/gi;
+const TRAILING_PARTIAL_FOLLOWUPS_REGEX = /\s*<!--(?:\s*F(?:O(?:L(?:L(?:O(?:W(?:U(?:P(?:S[\s\S]*)?)?)?)?)?)?)?)?)?$/i;
+
+export function parseCoachFollowUpsFromText(rawText: string): {
+  cleanText: string;
+  followUps: string[];
+} {
+  const source = typeof rawText === "string" ? rawText : "";
+  const collected: string[] = [];
+  const seen = new Set<string>();
+
+  const cleanText = source
+    .replace(COMPLETE_FOLLOWUPS_REGEX, (_full, jsonArray: string) => {
+      try {
+        const parsed = JSON.parse(jsonArray) as unknown;
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (typeof item !== "string") continue;
+            const trimmed = item.replace(/\s+/g, " ").trim().slice(0, 72);
+            const key = trimmed.toLowerCase();
+            if (trimmed.length >= 4 && !seen.has(key)) {
+              seen.add(key);
+              collected.push(trimmed);
+              if (collected.length >= 3) break;
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed JSON inside marker, still strip marker from display text
+      }
+      return "";
+    })
+    .replace(TRAILING_PARTIAL_FOLLOWUPS_REGEX, "")
+    .trim();
+
+  return {
+    cleanText,
+    followUps: collected.slice(0, 3),
+  };
+}
+
+export function buildContextualFollowUps(params: {
+  reply: string;
+  userMessage: string;
+  profile: CoachPlayerProfile | null;
+  language: AppLanguage;
+}): string[] {
+  const { reply, userMessage, profile, language } = params;
+  const combined = `${userMessage} ${reply}`;
+  const combinedLower = combined.toLowerCase();
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+
+  const pushUnique = (text: string) => {
+    const clean = text.replace(/\s+/g, " ").trim().slice(0, 72);
+    const key = clean.toLowerCase();
+    if (!clean || seen.has(key)) return;
+    seen.add(key);
+    candidates.push(clean);
+  };
+
+  // Detect any opening mentioned in reply or fall back to player's weakest opening
+  const matchedOpening =
+    profile?.weakestOpenings.find(
+      (o) =>
+        (o.eco && combinedLower.includes(o.eco.toLowerCase())) ||
+        (o.openingName &&
+          o.openingName.length >= 4 &&
+          combinedLower.includes(o.openingName.toLowerCase()))
+    ) ?? profile?.weakestOpenings[0];
+
+  const openingShort = matchedOpening
+    ? `${matchedOpening.eco !== "—" ? `${matchedOpening.eco} ` : ""}${matchedOpening.openingName}`
+        .trim()
+        .slice(0, 30)
+    : null;
+
+  const topPattern = profile?.topMistakePatterns[0]?.patternKey;
+  const talkedAboutCourse =
+    /course|study|chessable|lichess|youtube|udemy|دور|كورس|دراسة|étude|cours/i.test(
+      combined
+    );
+  const talkedAboutPlan =
+    /plan|day|week|schedule|خطة|أسبوع|برنامج|programme|semaine/i.test(combined);
+
+  if (language === "ar") {
+    if (openingShort) {
+      pushUnique(`أعطني خطة تصحيح سريعة في ${openingShort}`);
+    }
+    if (!talkedAboutCourse) {
+      pushUnique("اقترح دورة مجانية تناسب نقاط ضعفي");
+    } else {
+      pushUnique("لخّص أهم تمرين يومي من هذه الدورة");
+    }
+    if (!talkedAboutPlan) {
+      pushUnique("حوّل هذا التحليل إلى خطة 7 أيام");
+    }
+    if (topPattern === "time_trouble") {
+      pushUnique("كيف أتجنب أخطاء ضغط الوقت؟");
+    } else if (topPattern === "king_safety") {
+      pushUnique("تمارين عملية لحماية الملك قبل التبييت");
+    } else {
+      pushUnique("أرني أبرز نقلة أخطأت فيها وكيف أصححها");
+    }
+  } else if (language === "fr") {
+    if (openingShort) {
+      pushUnique(`Corriger mes erreurs dans ${openingShort}`);
+    }
+    if (!talkedAboutCourse) {
+      pushUnique("Recommande un cours gratuit adapté");
+    } else {
+      pushUnique("Quel exercice quotidien tirer de ce cours ?");
+    }
+    if (!talkedAboutPlan) {
+      pushUnique("Transforme ceci en plan sur 7 jours");
+    }
+    if (topPattern === "time_trouble") {
+      pushUnique("Comment mieux gérer la pendule ?");
+    } else {
+      pushUnique("Montre-moi ma pire gaffe et sa réfutation");
+    }
+  } else {
+    if (openingShort) {
+      pushUnique(`How do I fix my lines in ${openingShort}?`);
+    }
+    if (!talkedAboutCourse) {
+      pushUnique("Recommend a free course for these gaps");
+    } else {
+      pushUnique("Give me a daily drill from this course");
+    }
+    if (!talkedAboutPlan) {
+      pushUnique("Turn this into a 7-day study plan");
+    }
+    if (topPattern === "time_trouble") {
+      pushUnique("How can I avoid time-trouble blunders?");
+    } else {
+      pushUnique("Break down my worst blunder move-by-move");
+    }
+  }
+
+  return candidates.slice(0, 3);
 }
 
 export function buildCoachInteractionInput(

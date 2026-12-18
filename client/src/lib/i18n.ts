@@ -663,7 +663,7 @@ const EN = {
   "coach2.prompt.plan": "Create a focused 7-day chess study plan tailored to my phase accuracies, weakest openings, and top recurring mistake patterns.",
   "coach2.chat.emptyTitle": "Ask Your AI Coach Anything",
   "coach2.chat.emptyBody": "Your bulk game profile is ready. Pick a quick action below or ask a specific question about your openings, mistakes, or course recommendations.",
-  "coach2.chat.inputPlaceholder": "Ask about your weaknesses, openings, study plan, or courses...",
+  "coach2.chat.inputPlaceholder": "Ask about weaknesses, openings, or plans...",
   "coach2.chat.sendBtn": "Send",
   "coach2.chat.thinking": "Coach is reviewing your games...",
   "coach2.chat.retryBtn": "Retry",
@@ -673,6 +673,14 @@ const EN = {
   "coach2.chat.composerHint": "Enter to send · Shift+Enter for newline",
   "coach2.chat.citedGamesLabel": "Referenced Games",
   "coach2.chat.streamingBadge": "Streaming...",
+  "coach2.cited.previewToggle": "Preview",
+  "coach2.cited.practicePosition": "Practice This Position",
+  "coach2.cited.tryBetterMoveHint": "Try a move on the mini board (avoid {move})",
+  "coach2.cited.playedBlunderWarning": "That was your game blunder ({move}). Try another!",
+  "coach2.cited.playedAlternativeNote": "Played {move} — tap Practice to verify with Stockfish.",
+  "coach2.cited.resetPreview": "Reset",
+  "coach2.voice.start": "Voice input",
+  "coach2.voice.stop": "Stop recording",
 } as const;
 
 export type TranslationKey = keyof typeof EN;
@@ -1328,7 +1336,7 @@ const FR: Record<TranslationKey, string> = {
   "coach2.prompt.plan": "Crée un plan d'entraînement sur 7 jours adapté à ma précision par phase, mes pires ouvertures et mes schémas d'erreurs.",
   "coach2.chat.emptyTitle": "Posez vos questions au Coach IA",
   "coach2.chat.emptyBody": "Votre profil global est prêt. Choisissez un raccourci ci-dessous ou posez une question précise sur vos ouvertures, vos erreurs ou un cours.",
-  "coach2.chat.inputPlaceholder": "Posez une question sur vos faiblesses, ouvertures, plan ou cours...",
+  "coach2.chat.inputPlaceholder": "Question sur vos erreurs, ouvertures ou cours...",
   "coach2.chat.sendBtn": "Envoyer",
   "coach2.chat.thinking": "Le Coach examine vos parties...",
   "coach2.chat.retryBtn": "Réessayer",
@@ -1338,6 +1346,14 @@ const FR: Record<TranslationKey, string> = {
   "coach2.chat.composerHint": "Entrée pour envoyer · Maj+Entrée pour nouvelle ligne",
   "coach2.chat.citedGamesLabel": "Parties citées",
   "coach2.chat.streamingBadge": "Réponse en direct...",
+  "coach2.cited.previewToggle": "Aperçu",
+  "coach2.cited.practicePosition": "S'entraîner sur cette position",
+  "coach2.cited.tryBetterMoveHint": "Essayez un coup sur le mini-échiquier (évitez {move})",
+  "coach2.cited.playedBlunderWarning": "C'était votre gaffe ({move}). Essayez autre chose !",
+  "coach2.cited.playedAlternativeNote": "Coup {move} joué — lancez l'entraînement pour vérifier avec Stockfish.",
+  "coach2.cited.resetPreview": "Réinitialiser",
+  "coach2.voice.start": "Dictée vocale",
+  "coach2.voice.stop": "Arrêter la dictée",
 };
 
 const AR: Record<TranslationKey, string> = {
@@ -1991,7 +2007,7 @@ const AR: Record<TranslationKey, string> = {
   "coach2.prompt.plan": "ضع لي خطة تدريب مركّزة لمدة 7 أيام تناسب دقتي في مراحل اللعب وأضعف افتتاحاتي وأكثر أخطائي تكرارًا.",
   "coach2.chat.emptyTitle": "اسأل مدربك الذكي عن أي شيء",
   "coach2.chat.emptyBody": "ملف تحليل مبارياتك جاهز الآن. اختر أحد الأسئلة السريعة أدناه أو اكتب سؤالك عن افتتاحاتك وأخطائك أو الدورات المناسبة لك.",
-  "coach2.chat.inputPlaceholder": "اسأل عن نقاط ضعفك، افتتاحاتك، خطة التدريب، أو الدورات...",
+  "coach2.chat.inputPlaceholder": "اسأل عن أخطائك، افتتاحاتك، أو الدورات...",
   "coach2.chat.sendBtn": "إرسال",
   "coach2.chat.thinking": "المدرب يراجع مبارياتك...",
   "coach2.chat.retryBtn": "إعادة المحاولة",
@@ -2001,6 +2017,14 @@ const AR: Record<TranslationKey, string> = {
   "coach2.chat.composerHint": "اضغط Enter للإرسال · Shift+Enter لسطر جديد",
   "coach2.chat.citedGamesLabel": "مباريات مشار إليها",
   "coach2.chat.streamingBadge": "جارٍ البث المباشر...",
+  "coach2.cited.previewToggle": "معاينة",
+  "coach2.cited.practicePosition": "تدرّب على هذه الوضعية",
+  "coach2.cited.tryBetterMoveHint": "جرّب نقلة أفضل على الرقعة (تجنّب {move})",
+  "coach2.cited.playedBlunderWarning": "هذه كانت نقلتك الخاطئة ({move}). جرّب نقلة أخرى!",
+  "coach2.cited.playedAlternativeNote": "لعبت {move} — اضغط «تدرّب» للتحقق عبر Stockfish.",
+  "coach2.cited.resetPreview": "إعادة",
+  "coach2.voice.start": "إملاء صوتي",
+  "coach2.voice.stop": "إيقاف التسجيل",
 };
 
 export const TRANSLATIONS: Record<AppLanguage, Record<TranslationKey, string>> = {

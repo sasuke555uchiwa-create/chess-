@@ -18,12 +18,16 @@ import {
 import {
   findCitedSampleGames,
   formatCpAsPawns,
+  resolveSampleBlunderPreview,
   splitBidiChessSegments,
+  stripFollowUpMarkerForDisplay,
 } from "../components/coach/coachMarkdownUtils";
 import {
   buildCoachChatSystemInstruction,
   buildCoachInteractionInput,
+  buildContextualFollowUps,
   extractUrlCitationsFromSteps,
+  parseCoachFollowUpsFromText,
 } from "../../../server/coachChatHelper";
 
 function makeLinkedGame(
@@ -246,7 +250,7 @@ describe("Firestore sanitizers for coachProfile and coachChat", () => {
     expect(clean.worstSampleGames[0].pgn.length).toBeLessThanOrEqual(12000);
   });
 
-  it("caps chat messages to 80 and strips invalid citation URLs", () => {
+  it("caps chat messages to 80, strips invalid citation URLs, and preserves followUps up to 3 items", () => {
     const rawChat: CoachChatSession = {
       id: "default",
       updatedAt: "2026-06-02T12:00:00Z",
@@ -259,6 +263,10 @@ describe("Firestore sanitizers for coachProfile and coachChat", () => {
           { title: "Valid", url: "https://lichess.org/study/abc" },
           { title: "Evil", url: "javascript:alert(1)" },
         ],
+        followUps:
+          i % 2 === 1
+            ? ["Drill Italian", "7-day plan", "Review C50", "Extra 4th"]
+            : undefined,
       })),
     };
 
@@ -267,6 +275,11 @@ describe("Firestore sanitizers for coachProfile and coachChat", () => {
     expect(clean.messages[0].id).toBe("m-15");
     expect(clean.messages[0].citations).toEqual([
       { title: "Valid", url: "https://lichess.org/study/abc" },
+    ]);
+    expect(clean.messages[0].followUps).toEqual([
+      "Drill Italian",
+      "7-day plan",
+      "Review C50",
     ]);
   });
 });
@@ -434,6 +447,91 @@ describe("server coachChatHelper", () => {
     );
     expect(citedByUrl).toHaveLength(1);
     expect(citedByUrl[0].worstBlunderPly).toBe(24);
+  });
+
+  it("parses and strips <!--FOLLOWUPS:[...]--> markers, builds contextual fallbacks, and resolves sample blunder FEN", () => {
+    const parsed = parseCoachFollowUpsFromText(
+      `Focus on castle safety first.\n\n<!--FOLLOWUPS:["Practice C50 Italian", "Review blunder #1", "Build 7-day plan", "Ignored 4th"]-->`
+    );
+    expect(parsed.cleanText).toBe("Focus on castle safety first.");
+    expect(parsed.followUps).toEqual([
+      "Practice C50 Italian",
+      "Review blunder #1",
+      "Build 7-day plan",
+    ]);
+
+    expect(
+      stripFollowUpMarkerForDisplay("Great plan!\n<!--FOLLOWUPS:[\"Half")
+    ).toBe("Great plan!");
+    expect(stripFollowUpMarkerForDisplay("Great plan!\n<!--")).toBe("Great plan!");
+
+    const fallbackAr = buildContextualFollowUps({
+      reply: "في الافتتاح C50 تكررت أخطاء حماية الملك.",
+      userMessage: "ما هي نقاط ضعفي؟",
+      language: "ar",
+      profile: {
+        id: "latest",
+        sourcePlatform: "lichess",
+        lichessUsername: "tester",
+        chessComUsername: null,
+        targetGamesCount: 100,
+        totalGamesAnalyzed: 100,
+        overallRecord: { wins: 48, draws: 4, losses: 48, winRatePct: 48 },
+        avgGameLengthMoves: 28,
+        earlyLossesBeforeMove15: 6,
+        timeTroubleBlunders: 8,
+        phaseAccuracy: { opening: 70, middlegame: 68, endgame: 65 },
+        weakestOpenings: [
+          {
+            eco: "C50",
+            openingName: "Italian Game",
+            color: "b",
+            gamesCount: 12,
+            wins: 3,
+            draws: 1,
+            losses: 8,
+            winRatePct: 25,
+            avgEvalAfter12Cp: -120,
+            earlyLossesCount: 2,
+          },
+        ],
+        topMistakePatterns: [
+          {
+            patternKey: "king_safety",
+            count: 5,
+            avgCpLoss: 210,
+            sampleMoves: ["9...Kf8"],
+          },
+        ],
+        worstSampleGames: [],
+        analyzedAt: "2026-06-02T12:00:00Z",
+      },
+    });
+    expect(fallbackAr).toHaveLength(3);
+    expect(fallbackAr[0]).toContain("C50");
+
+    const samplePreview = resolveSampleBlunderPreview({
+      id: "lichess:preview1",
+      platform: "lichess",
+      url: "https://lichess.org/preview1",
+      pgn: "1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 Bc5 5. Nxf7 Qe7 0-1",
+      openingName: "Italian Game",
+      eco: "C50",
+      userColor: "b",
+      userOutcome: "loss",
+      playedAt: "2026-06-01T12:00:00Z",
+      worstBlunderMove: "4...Bc5",
+      worstBlunderPly: 8,
+      worstCpLoss: 320,
+      reasonTag: "tactical_oversight",
+    });
+    expect(samplePreview).not.toBeNull();
+    expect(samplePreview?.ply).toBe(8);
+    expect(samplePreview?.playedSan).toBe("Bc5");
+    expect(samplePreview?.playedFrom).toBe("f8");
+    expect(samplePreview?.playedTo).toBe("c5");
+    expect(samplePreview?.orientation).toBe("b");
+    expect(samplePreview?.fenBefore.split(" ")[1]).toBe("b");
   });
 });
 
