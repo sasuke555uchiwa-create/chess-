@@ -3,10 +3,14 @@ import { Chess } from "chess.js";
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
+  Calendar,
   CheckCircle2,
   Crown,
+  ExternalLink,
   Eye,
   Lightbulb,
+  Loader2,
   Play,
   Puzzle,
   RotateCcw,
@@ -18,23 +22,36 @@ import {
 import type {
   CoachPlayerProfile,
   MoveClassification,
+  PuzzleActivityState,
   TacticalPuzzle,
+  UnifiedPuzzle,
 } from "@shared/chess";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { SEED_PUZZLES } from "@/data/seedPuzzles";
 import {
   CURATED_THEMED_PUZZLES,
-  PUZZLE_THEMES,
   RATING_MILESTONES,
   computePuzzleRatingUpdate,
   getNextRatingMilestone,
-  getRecommendedThemesFromProfile,
-  loadPuzzleRating,
-  loadSolvedCuratedPuzzleIds,
-  markCuratedPuzzleSolved,
-  savePuzzleRating,
-  type CuratedThemedPuzzle,
-  type PuzzleThemeId,
 } from "@/lib/curatedPuzzles";
+import {
+  OPENING_FILTER_CATALOG,
+  PUZZLE_THEME_CATALOG,
+  applyPuzzleSetupMove,
+  fetchDailyPuzzle,
+  fetchNextRatedPuzzle,
+  getDailyFallbackPuzzle,
+  getDifficultyFromRating,
+  getRecommendedOpeningTagsFromProfile,
+  getRecommendedUnifiedThemes,
+  getUtcDateKey,
+  loadLocalPuzzleActivity,
+  saveLocalPuzzleActivity,
+  selectLocalSeedPuzzles,
+  validateUserSolutionMove,
+  type PuzzleSetupResult,
+  type UnifiedPuzzleThemeId,
+} from "@/lib/puzzleSources";
 import { getLocalizedCopy } from "@/lib/openingCourses";
 import {
   playChessSound,
@@ -42,12 +59,15 @@ import {
   type PieceStyleKey,
   type SoundPackKey,
 } from "@/lib/preferences";
-import { isPuzzleDue, isValidPuzzleMove } from "@/lib/puzzleExtractor";
+import { isPuzzleDue } from "@/lib/puzzleExtractor";
 import { ChessBoard } from "@/components/ChessBoard";
-import { MiniChessBoard } from "@/components/MiniChessBoard";
+import {
+  MiniChessBoard,
+  type MiniBoardCropWindow,
+} from "@/components/MiniChessBoard";
 import { PuzzleTrainerModal } from "@/components/PuzzleTrainerModal";
 
-type PuzzlesHubMode = "themes" | "blunders";
+type PuzzlesHubMode = "themes" | "openings" | "blunders";
 type SolverStatus = "playing" | "wrong" | "solved" | "revealed";
 
 interface PuzzlesViewProps {
@@ -60,16 +80,105 @@ interface PuzzlesViewProps {
   animationsEnabled: boolean;
   showCoordinates: boolean;
   isSignedIn: boolean;
+  puzzleActivity?: PuzzleActivityState;
+  onPuzzleActivityChange?: (next: PuzzleActivityState) => void;
   onUpdatePuzzle: (updated: TacticalPuzzle) => void;
   onDeletePuzzle: (puzzleId: string) => void;
 }
 
-function parseUciPair(uci: string): { from: string; to: string } | null {
+const LEGACY_PREVIEW_MAP: Partial<Record<UnifiedPuzzleThemeId, string>> = {
+  doubleCheck: "double_check",
+  fork: "fork",
+  pin: "pin",
+  skewer: "skewer",
+  deflection: "deflection",
+  clearance: "clearance",
+  removingDefender: "removing_defender",
+  sacrifice: "sacrifice",
+  passedPawn: "passed_pawn",
+  bishopEndgame: "bishop_endgame",
+  rookEndgame: "rook_endgame",
+  mateIn1: "checkmate_1_2",
+};
+
+function parseUciPair(uci: string | undefined): { from: string; to: string } | null {
   if (!uci || uci.length < 4) return null;
   return {
     from: uci.slice(0, 2).toLowerCase(),
     to: uci.slice(2, 4).toLowerCase(),
   };
+}
+
+function buildSolutionSanTokens(
+  startFen: string,
+  solutionMoves: string[]
+): string[] {
+  const tokens: string[] = [];
+  try {
+    const chess = new Chess(startFen);
+    for (const uci of solutionMoves) {
+      if (!uci || uci.length < 4) break;
+      const mv = chess.move({
+        from: uci.slice(0, 2).toLowerCase(),
+        to: uci.slice(2, 4).toLowerCase(),
+        promotion: uci.length > 4 ? uci[4].toLowerCase() : undefined,
+      });
+      if (!mv) break;
+      tokens.push(mv.san);
+    }
+  } catch {
+    return solutionMoves;
+  }
+  return tokens;
+}
+
+function getThemeCardPreview(
+  themeId: UnifiedPuzzleThemeId,
+  fallbackPuzzle: UnifiedPuzzle | undefined
+): {
+  fen: string;
+  orientation: "w" | "b";
+  cropWindow: MiniBoardCropWindow | null;
+  arrows: { from: string; to: string; color: "green" | "red" }[];
+} | null {
+  const legacyId = LEGACY_PREVIEW_MAP[themeId];
+  if (legacyId) {
+    const legacy = CURATED_THEMED_PUZZLES.find((p) => p.theme === legacyId);
+    if (legacy) {
+      const pair = parseUciPair(legacy.bestMoveUci);
+      return {
+        fen: legacy.fenBefore,
+        orientation: legacy.color,
+        cropWindow: legacy.cropWindow ?? null,
+        arrows: [
+          ...(pair
+            ? [
+                {
+                  from: pair.from,
+                  to: pair.to,
+                  color: legacy.previewArrowColor ?? ("green" as const),
+                },
+              ]
+            : []),
+          ...(legacy.secondaryArrow ? [legacy.secondaryArrow] : []),
+        ],
+      };
+    }
+  }
+
+  if (!fallbackPuzzle) return null;
+  try {
+    const setup = applyPuzzleSetupMove(fallbackPuzzle);
+    const pair = parseUciPair(setup.solutionMoves[0]);
+    return {
+      fen: setup.startFen,
+      orientation: setup.playerColor,
+      cropWindow: null,
+      arrows: pair ? [{ from: pair.from, to: pair.to, color: "green" }] : [],
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function PuzzlesView({
@@ -82,24 +191,116 @@ export function PuzzlesView({
   animationsEnabled,
   showCoordinates,
   isSignedIn,
+  puzzleActivity,
+  onPuzzleActivityChange,
   onUpdatePuzzle,
   onDeletePuzzle,
 }: PuzzlesViewProps) {
   const { language, isRtl, t } = useLanguage();
   const [mode, setMode] = useState<PuzzlesHubMode>("themes");
-  const [rating, setRating] = useState<number>(() => loadPuzzleRating());
-  const [ratingDelta, setRatingDelta] = useState<number | null>(null);
-  const [solvedIds, setSolvedIds] = useState<string[]>(() =>
-    loadSolvedCuratedPuzzleIds()
+
+  const [localActivity, setLocalActivity] = useState<PuzzleActivityState>(() =>
+    puzzleActivity ?? loadLocalPuzzleActivity()
   );
 
-  // Active solver state (null => Hub view)
-  const [activeQueue, setActiveQueue] = useState<CuratedThemedPuzzle[] | null>(
+  // Sync controlled activity prop when parent loads/merges from Firestore
+  useEffect(() => {
+    if (puzzleActivity) {
+      setLocalActivity(puzzleActivity);
+    }
+  }, [puzzleActivity]);
+
+  const activity = puzzleActivity ?? localActivity;
+
+  const commitActivity = useCallback(
+    (updater: (prev: PuzzleActivityState) => PuzzleActivityState) => {
+      setLocalActivity((prev) => {
+        const base = puzzleActivity ?? prev;
+        const next = saveLocalPuzzleActivity({
+          ...updater(base),
+          id: "progress",
+          updatedAt: new Date().toISOString(),
+        });
+        onPuzzleActivityChange?.(next);
+        return next;
+      });
+    },
+    [puzzleActivity, onPuzzleActivityChange]
+  );
+
+  const rating = activity.rating;
+  const solvedIds = activity.solvedIds;
+  const solvedSet = useMemo(() => new Set(solvedIds), [solvedIds]);
+  const [ratingDelta, setRatingDelta] = useState<number | null>(null);
+
+  // Daily puzzle state
+  const todayKey = useMemo(() => getUtcDateKey(), []);
+  const [dailyPuzzle, setDailyPuzzle] = useState<UnifiedPuzzle>(() =>
+    getDailyFallbackPuzzle(todayKey)
+  );
+  const [dailyLive, setDailyLive] = useState(false);
+  const [dailyLoading, setDailyLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setDailyLoading(true);
+    fetchDailyPuzzle(controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setDailyPuzzle(res.puzzle);
+          setDailyLive(res.live);
+        }
+      })
+      .catch(() => {
+        // fallback already loaded
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setDailyLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [todayKey]);
+
+  const isDailySolvedToday =
+    activity.dailyStatus?.date === todayKey && activity.dailyStatus.solved;
+
+  const dailyPreview = useMemo(() => {
+    try {
+      const setup = applyPuzzleSetupMove(dailyPuzzle);
+      return {
+        fen: setup.startFen,
+        orientation: setup.playerColor,
+        lastMove: setup.setupMove
+          ? { from: setup.setupMove.from, to: setup.setupMove.to }
+          : null,
+      };
+    } catch {
+      return {
+        fen: dailyPuzzle.fen,
+        orientation: "w" as const,
+        lastMove: null,
+      };
+    }
+  }, [dailyPuzzle]);
+
+  // Active solver state
+  const [activePuzzle, setActivePuzzle] = useState<UnifiedPuzzle | null>(null);
+  const [activeSetup, setActiveSetup] = useState<PuzzleSetupResult | null>(null);
+  const [activeThemeId, setActiveThemeId] =
+    useState<UnifiedPuzzleThemeId | null>(null);
+  const [activeOpeningTag, setActiveOpeningTag] = useState<string | null>(null);
+  const [activeContextLabel, setActiveContextLabel] = useState<string | null>(
     null
   );
-  const [activeThemeLabel, setActiveThemeLabel] = useState<string | null>(null);
+  const [isDailySession, setIsDailySession] = useState(false);
+  const [activeQueue, setActiveQueue] = useState<UnifiedPuzzle[]>([]);
   const [queueIndex, setQueueIndex] = useState(0);
+  const [sessionSeenIds, setSessionSeenIds] = useState<string[]>([]);
+  const [loadingNextLive, setLoadingNextLive] = useState(false);
 
+  const [solutionStepIndex, setSolutionStepIndex] = useState(0);
+  const [stepFen, setStepFen] = useState("");
   const [boardFen, setBoardFen] = useState("");
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(
     null
@@ -110,6 +311,10 @@ export function PuzzlesView({
     color: "red";
   } | null>(null);
   const [wrongSan, setWrongSan] = useState<string | null>(null);
+  const [keepGoingReplySan, setKeepGoingReplySan] = useState<string | null>(
+    null
+  );
+  const [awaitingAutoReply, setAwaitingAutoReply] = useState(false);
   const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(0);
   const [status, setStatus] = useState<SolverStatus>("playing");
   const [moveClassification, setMoveClassification] =
@@ -117,18 +322,37 @@ export function PuzzlesView({
   const [ratedThisPuzzle, setRatedThisPuzzle] = useState(false);
 
   const wrongSnapTimerRef = useRef<number | null>(null);
+  const replyTimerRef = useRef<number | null>(null);
+  const nextAbortRef = useRef<AbortController | null>(null);
 
-  const activePuzzle = useMemo(() => {
-    if (!activeQueue || activeQueue.length === 0) return null;
-    return activeQueue[queueIndex] ?? activeQueue[0];
-  }, [activeQueue, queueIndex]);
+  const clearTimers = useCallback(() => {
+    if (wrongSnapTimerRef.current !== null) {
+      window.clearTimeout(wrongSnapTimerRef.current);
+      wrongSnapTimerRef.current = null;
+    }
+    if (replyTimerRef.current !== null) {
+      window.clearTimeout(replyTimerRef.current);
+      replyTimerRef.current = null;
+    }
+    if (nextAbortRef.current) {
+      nextAbortRef.current.abort();
+      nextAbortRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => clearTimers();
+  }, [clearTimers]);
 
   const recommendedThemes = useMemo(
-    () => getRecommendedThemesFromProfile(coachProfile),
+    () => getRecommendedUnifiedThemes(coachProfile),
     [coachProfile]
   );
 
-  const solvedSet = useMemo(() => new Set(solvedIds), [solvedIds]);
+  const recommendedOpenings = useMemo(
+    () => getRecommendedOpeningTagsFromProfile(coachProfile),
+    [coachProfile]
+  );
 
   const dueBlunderCount = useMemo(
     () => puzzles.filter((p) => isPuzzleDue(p)).length,
@@ -137,151 +361,283 @@ export function PuzzlesView({
 
   const milestone = useMemo(() => getNextRatingMilestone(rating), [rating]);
 
-  const puzzlesByTheme = useMemo(() => {
-    const map = new Map<PuzzleThemeId, CuratedThemedPuzzle[]>();
-    for (const theme of PUZZLE_THEMES) {
+  const seedByTheme = useMemo(() => {
+    const map = new Map<UnifiedPuzzleThemeId, UnifiedPuzzle[]>();
+    for (const theme of PUZZLE_THEME_CATALOG) {
       map.set(theme.id, []);
     }
-    for (const puzzle of CURATED_THEMED_PUZZLES) {
-      const list = map.get(puzzle.theme);
-      if (list) list.push(puzzle);
+    for (const puzzle of SEED_PUZZLES) {
+      for (const th of puzzle.themes) {
+        const list = map.get(th as UnifiedPuzzleThemeId);
+        if (list) list.push(puzzle);
+      }
     }
     return map;
   }, []);
 
-  const clearSnapTimer = useCallback(() => {
-    if (wrongSnapTimerRef.current !== null) {
-      window.clearTimeout(wrongSnapTimerRef.current);
-      wrongSnapTimerRef.current = null;
-    }
-  }, []);
+  const openingCatalogWithCounts = useMemo(() => {
+    return OPENING_FILTER_CATALOG.map((item) => {
+      const count = SEED_PUZZLES.filter((p) =>
+        p.openingTags.some(
+          (tag) => tag.toLowerCase() === item.tag.toLowerCase()
+        )
+      ).length;
+      return {
+        ...item,
+        count,
+        isWeakest: recommendedOpenings.has(item.tag),
+      };
+    })
+      .filter((item) => item.count > 0)
+      .sort((a, b) => {
+        if (a.isWeakest !== b.isWeakest) return a.isWeakest ? -1 : 1;
+        return b.count - a.count;
+      });
+  }, [recommendedOpenings]);
 
-  useEffect(() => {
-    return () => clearSnapTimer();
-  }, [clearSnapTimer]);
-
-  const loadPuzzleIntoBoard = useCallback(
-    (puzzle: CuratedThemedPuzzle) => {
-      clearSnapTimer();
-      setBoardFen(puzzle.fenBefore);
-      setLastMove(null);
+  const loadUnifiedPuzzle = useCallback(
+    (puzzle: UnifiedPuzzle) => {
+      clearTimers();
+      let setup: PuzzleSetupResult;
+      try {
+        setup = applyPuzzleSetupMove(puzzle);
+      } catch {
+        const chess = new Chess();
+        setup = {
+          startFen: chess.fen(),
+          setupMove: null,
+          playerColor: "w",
+          solutionMoves: puzzle.moves.filter(Boolean),
+        };
+      }
+      setActivePuzzle(puzzle);
+      setActiveSetup(setup);
+      setSolutionStepIndex(0);
+      setStepFen(setup.startFen);
+      setBoardFen(setup.startFen);
+      setLastMove(
+        setup.setupMove
+          ? { from: setup.setupMove.from, to: setup.setupMove.to }
+          : null
+      );
       setWrongArrow(null);
       setWrongSan(null);
+      setKeepGoingReplySan(null);
+      setAwaitingAutoReply(false);
       setHintLevel(0);
       setStatus("playing");
       setMoveClassification(null);
       setRatedThisPuzzle(false);
+      setSessionSeenIds((prev) =>
+        prev.includes(puzzle.id) ? prev : [...prev.slice(-80), puzzle.id]
+      );
     },
-    [clearSnapTimer]
+    [clearTimers]
   );
 
   const openThemeQueue = useCallback(
-    (themeId: PuzzleThemeId) => {
-      const list = puzzlesByTheme.get(themeId) ?? [];
+    (themeId: UnifiedPuzzleThemeId) => {
+      const list = selectLocalSeedPuzzles({
+        theme: themeId,
+        excludeIds: solvedSet,
+        targetRating: rating,
+        limit: 40,
+      });
       if (list.length === 0) return;
-      const meta = PUZZLE_THEMES.find((m) => m.id === themeId);
-      const firstUnsolved = list.findIndex((p) => !solvedSet.has(p.id));
-      const startIdx = firstUnsolved >= 0 ? firstUnsolved : 0;
-      setActiveThemeLabel(meta ? getLocalizedCopy(meta.title, language) : null);
+      const meta = PUZZLE_THEME_CATALOG.find((m) => m.id === themeId);
+      setActiveThemeId(themeId);
+      setActiveOpeningTag(null);
+      setIsDailySession(false);
+      setActiveContextLabel(
+        meta ? getLocalizedCopy(meta.title, language) : themeId
+      );
       setActiveQueue(list);
-      setQueueIndex(startIdx);
+      setQueueIndex(0);
       setRatingDelta(null);
-      loadPuzzleIntoBoard(list[startIdx]);
+      loadUnifiedPuzzle(list[0]);
     },
-    [puzzlesByTheme, solvedSet, language, loadPuzzleIntoBoard]
+    [solvedSet, rating, language, loadUnifiedPuzzle]
   );
 
+  const openOpeningQueue = useCallback(
+    (openingTag: string, label: string) => {
+      const list = selectLocalSeedPuzzles({
+        openingTag,
+        excludeIds: solvedSet,
+        targetRating: rating,
+        limit: 40,
+      });
+      if (list.length === 0) return;
+      setActiveThemeId(null);
+      setActiveOpeningTag(openingTag);
+      setIsDailySession(false);
+      setActiveContextLabel(label);
+      setActiveQueue(list);
+      setQueueIndex(0);
+      setRatingDelta(null);
+      loadUnifiedPuzzle(list[0]);
+    },
+    [solvedSet, rating, loadUnifiedPuzzle]
+  );
+
+  const openDailyPuzzle = useCallback(() => {
+    setActiveThemeId(null);
+    setActiveOpeningTag(null);
+    setIsDailySession(true);
+    setActiveContextLabel(t("puzzles.daily.title"));
+    setActiveQueue([dailyPuzzle]);
+    setQueueIndex(0);
+    setRatingDelta(null);
+    loadUnifiedPuzzle(dailyPuzzle);
+  }, [dailyPuzzle, t, loadUnifiedPuzzle]);
+
   const openSmartQueue = useCallback(() => {
-    const prioritized = [...CURATED_THEMED_PUZZLES].sort((a, b) => {
+    const prioritized = [...SEED_PUZZLES].sort((a, b) => {
       const aUnsolved = solvedSet.has(a.id) ? 1 : 0;
       const bUnsolved = solvedSet.has(b.id) ? 1 : 0;
       if (aUnsolved !== bUnsolved) return aUnsolved - bUnsolved;
-      const aRec = recommendedThemes.has(a.theme) ? 0 : 1;
-      const bRec = recommendedThemes.has(b.theme) ? 0 : 1;
+      const aRec = a.themes.some((th) =>
+        recommendedThemes.has(th as UnifiedPuzzleThemeId)
+      )
+        ? 0
+        : 1;
+      const bRec = b.themes.some((th) =>
+        recommendedThemes.has(th as UnifiedPuzzleThemeId)
+      )
+        ? 0
+        : 1;
       if (aRec !== bRec) return aRec - bRec;
-      return a.rating - b.rating;
+      return Math.abs(a.rating - rating) - Math.abs(b.rating - rating);
     });
     if (prioritized.length === 0) return;
-    setActiveThemeLabel(t("puzzles.hub.themesHeading"));
-    setActiveQueue(prioritized);
+    setActiveThemeId(null);
+    setActiveOpeningTag(null);
+    setIsDailySession(false);
+    setActiveContextLabel(t("puzzles.hub.themesHeading"));
+    setActiveQueue(prioritized.slice(0, 40));
     setQueueIndex(0);
     setRatingDelta(null);
-    loadPuzzleIntoBoard(prioritized[0]);
-  }, [solvedSet, recommendedThemes, t, loadPuzzleIntoBoard]);
+    loadUnifiedPuzzle(prioritized[0]);
+  }, [solvedSet, recommendedThemes, rating, t, loadUnifiedPuzzle]);
 
   const handleCloseSolver = useCallback(() => {
-    clearSnapTimer();
-    setActiveQueue(null);
-    setActiveThemeLabel(null);
+    clearTimers();
+    setActivePuzzle(null);
+    setActiveSetup(null);
+    setActiveThemeId(null);
+    setActiveOpeningTag(null);
+    setActiveContextLabel(null);
+    setIsDailySession(false);
+    setActiveQueue([]);
     setRatingDelta(null);
-  }, [clearSnapTimer]);
+    setLoadingNextLive(false);
+  }, [clearTimers]);
 
-  const applyRatingResult = useCallback(
-    (puzzleRating: number, solved: boolean, usedHelp: boolean) => {
-      setRating((prev) => {
-        const next = computePuzzleRatingUpdate(
-          prev,
+  const recordResult = useCallback(
+    (
+      puzzleId: string,
+      puzzleRating: number,
+      solved: boolean,
+      usedHelp: boolean,
+      markDaily: boolean
+    ) => {
+      commitActivity((prev) => {
+        const nextRating = computePuzzleRatingUpdate(
+          prev.rating,
           puzzleRating,
           solved,
           usedHelp
         );
-        savePuzzleRating(next);
-        setRatingDelta(next - prev);
-        return next;
+        setRatingDelta(nextRating - prev.rating);
+
+        const nextSolvedIds = solved
+          ? Array.from(new Set([...prev.solvedIds, puzzleId])).slice(-500)
+          : prev.solvedIds;
+        const nextAttemptedIds = Array.from(
+          new Set([...prev.attemptedIds, puzzleId])
+        ).slice(-500);
+
+        let nextDaily = prev.dailyStatus;
+        if (markDaily) {
+          const prevSameDay = prev.dailyStatus?.date === todayKey;
+          nextDaily = {
+            date: todayKey,
+            puzzleId,
+            solved: (prevSameDay && prev.dailyStatus?.solved) || solved,
+            attempts: (prevSameDay ? prev.dailyStatus?.attempts ?? 0 : 0) + 1,
+            updatedAt: new Date().toISOString(),
+          };
+        }
+
+        return {
+          ...prev,
+          rating: nextRating,
+          solvedIds: nextSolvedIds,
+          attemptedIds: nextAttemptedIds,
+          dailyStatus: nextDaily,
+        };
       });
     },
-    []
+    [commitActivity, todayKey]
   );
 
   // Also update rating smoothly when user solves a personal blunder in embedded trainer
   const handleWrappedUpdatePuzzle = useCallback(
     (updated: TacticalPuzzle) => {
       const prev = puzzles.find((p) => p.id === updated.id);
-      if (prev) {
-        const prevSolved = prev.solvedCount ?? 0;
-        const nextSolved = updated.solvedCount ?? 0;
-        if (nextSolved > prevSolved) {
-          applyRatingResult(1350, true, false);
-        }
+      if (prev && (updated.solvedCount ?? 0) > (prev.solvedCount ?? 0)) {
+        recordResult(updated.id, 1350, true, false, false);
       }
       onUpdatePuzzle(updated);
     },
-    [puzzles, onUpdatePuzzle, applyRatingResult]
+    [puzzles, onUpdatePuzzle, recordResult]
   );
 
   const handleMoveAttempt = useCallback(
     (from: string, to: string, promotion = "q"): boolean => {
-      if (!activePuzzle || status === "solved" || status === "revealed") {
+      if (
+        !activePuzzle ||
+        !activeSetup ||
+        status === "solved" ||
+        status === "revealed" ||
+        awaitingAutoReply
+      ) {
         return false;
       }
 
-      const check = isValidPuzzleMove(
-        activePuzzle.fenBefore,
+      const expectedUci = activeSetup.solutionMoves[solutionStepIndex];
+      if (!expectedUci) return false;
+
+      const check = validateUserSolutionMove(
+        stepFen,
         from,
         to,
-        activePuzzle.bestMoveUci,
+        expectedUci,
         promotion
       );
       if (!check.legal || !check.fenAfter) {
         return false;
       }
 
-      clearSnapTimer();
+      if (wrongSnapTimerRef.current !== null) {
+        window.clearTimeout(wrongSnapTimerRef.current);
+        wrongSnapTimerRef.current = null;
+      }
+
       setLastMove({ from, to });
 
       if (check.isCorrect) {
         setBoardFen(check.fenAfter);
         setWrongArrow(null);
         setWrongSan(null);
-        setStatus("solved");
-        setMoveClassification("best");
-        const nextSolved = markCuratedPuzzleSolved(activePuzzle.id);
-        setSolvedIds(nextSolved);
+        setHintLevel(0);
 
-        if (!ratedThisPuzzle) {
-          setRatedThisPuzzle(true);
-          applyRatingResult(activePuzzle.rating, true, hintLevel > 0);
-        }
+        const nextReplyUci = activeSetup.solutionMoves[solutionStepIndex + 1];
+        const hasMorePlayerMoves =
+          !check.isImmediateMate &&
+          typeof nextReplyUci === "string" &&
+          nextReplyUci.length >= 4 &&
+          solutionStepIndex + 2 < activeSetup.solutionMoves.length;
 
         if (soundEnabled) {
           try {
@@ -295,10 +651,71 @@ export function PuzzlesView({
             playChessSound("move", soundPack);
           }
         }
+
+        if (hasMorePlayerMoves) {
+          setStatus("playing");
+          setMoveClassification("best");
+          setAwaitingAutoReply(true);
+          replyTimerRef.current = window.setTimeout(() => {
+            try {
+              const chessReply = new Chess(check.fenAfter!);
+              const replyMove = chessReply.move({
+                from: nextReplyUci.slice(0, 2).toLowerCase(),
+                to: nextReplyUci.slice(2, 4).toLowerCase(),
+                promotion:
+                  nextReplyUci.length > 4
+                    ? nextReplyUci[4].toLowerCase()
+                    : undefined,
+              });
+              if (replyMove) {
+                const replyFen = chessReply.fen();
+                setStepFen(replyFen);
+                setBoardFen(replyFen);
+                setLastMove({ from: replyMove.from, to: replyMove.to });
+                setSolutionStepIndex((prev) => prev + 2);
+                setKeepGoingReplySan(replyMove.san);
+                setMoveClassification(null);
+                if (soundEnabled) {
+                  playChessSound(
+                    chessReply.inCheck() ? "check" : "move",
+                    soundPack
+                  );
+                }
+              }
+            } finally {
+              setAwaitingAutoReply(false);
+            }
+          }, 380);
+          return true;
+        }
+
+        // Puzzle solved!
+        setStatus("solved");
+        setMoveClassification("best");
+        setKeepGoingReplySan(null);
+        if (!ratedThisPuzzle) {
+          setRatedThisPuzzle(true);
+          recordResult(
+            activePuzzle.id,
+            activePuzzle.rating,
+            true,
+            hintLevel > 0,
+            isDailySession
+          );
+        } else {
+          // Ensure solvedId is recorded even after a previous wrong attempt
+          recordResult(
+            activePuzzle.id,
+            activePuzzle.rating,
+            true,
+            true,
+            isDailySession
+          );
+        }
         return true;
       }
 
-      // Wrong move: show red arrow briefly, deduct rating once, then snap back
+      // Wrong move: show red arrow briefly, deduct rating once, snap back to current stepFen
       setBoardFen(check.fenAfter);
       setWrongArrow({ from, to, color: "red" });
       setWrongSan(check.san ?? `${from}${to}`);
@@ -307,7 +724,13 @@ export function PuzzlesView({
 
       if (!ratedThisPuzzle) {
         setRatedThisPuzzle(true);
-        applyRatingResult(activePuzzle.rating, false, false);
+        recordResult(
+          activePuzzle.id,
+          activePuzzle.rating,
+          false,
+          false,
+          isDailySession
+        );
       }
 
       if (soundEnabled) {
@@ -315,7 +738,7 @@ export function PuzzlesView({
       }
 
       wrongSnapTimerRef.current = window.setTimeout(() => {
-        setBoardFen(activePuzzle.fenBefore);
+        setBoardFen(stepFen);
         setLastMove(null);
         setMoveClassification(null);
       }, 900);
@@ -324,13 +747,17 @@ export function PuzzlesView({
     },
     [
       activePuzzle,
+      activeSetup,
       status,
-      clearSnapTimer,
-      ratedThisPuzzle,
-      hintLevel,
+      awaitingAutoReply,
+      solutionStepIndex,
+      stepFen,
       soundEnabled,
       soundPack,
-      applyRatingResult,
+      ratedThisPuzzle,
+      hintLevel,
+      isDailySession,
+      recordResult,
     ]
   );
 
@@ -340,60 +767,136 @@ export function PuzzlesView({
   }, [activePuzzle, status]);
 
   const handleReveal = useCallback(() => {
-    if (!activePuzzle) return;
-    clearSnapTimer();
-    const pair = parseUciPair(activePuzzle.bestMoveUci);
+    if (!activePuzzle || !activeSetup) return;
+    clearTimers();
+    const expectedUci = activeSetup.solutionMoves[solutionStepIndex];
+    const pair = parseUciPair(expectedUci);
     if (pair) {
       try {
-        const chess = new Chess(activePuzzle.fenBefore);
+        const chess = new Chess(stepFen);
         const move = chess.move({
           from: pair.from,
           to: pair.to,
-          promotion: "q",
+          promotion:
+            expectedUci && expectedUci.length > 4
+              ? expectedUci[4].toLowerCase()
+              : "q",
         });
         if (move) {
           setBoardFen(chess.fen());
           setLastMove({ from: move.from, to: move.to });
         }
       } catch {
-        setBoardFen(activePuzzle.fenBefore);
+        setBoardFen(stepFen);
       }
     }
     setWrongArrow(null);
     setWrongSan(null);
+    setKeepGoingReplySan(null);
+    setAwaitingAutoReply(false);
     setStatus("revealed");
     setMoveClassification("best");
     if (!ratedThisPuzzle) {
       setRatedThisPuzzle(true);
-      applyRatingResult(activePuzzle.rating, false, true);
+      recordResult(
+        activePuzzle.id,
+        activePuzzle.rating,
+        false,
+        true,
+        isDailySession
+      );
     }
-  }, [activePuzzle, clearSnapTimer, ratedThisPuzzle, applyRatingResult]);
+  }, [
+    activePuzzle,
+    activeSetup,
+    clearTimers,
+    solutionStepIndex,
+    stepFen,
+    ratedThisPuzzle,
+    isDailySession,
+    recordResult,
+  ]);
 
-  const handleNextPuzzle = useCallback(() => {
-    if (!activeQueue || activeQueue.length === 0) return;
-    const nextIdx = (queueIndex + 1) % activeQueue.length;
-    setQueueIndex(nextIdx);
+  const handleNextPuzzle = useCallback(async () => {
+    clearTimers();
     setRatingDelta(null);
-    loadPuzzleIntoBoard(activeQueue[nextIdx]);
-  }, [activeQueue, queueIndex, loadPuzzleIntoBoard]);
+    setIsDailySession(false);
+
+    const excludeSet = new Set([...solvedIds, ...sessionSeenIds]);
+
+    // Opening-filtered sessions use the local opening-tagged seed queue
+    if (activeOpeningTag) {
+      const nextIdx = activeQueue.length > 0 ? (queueIndex + 1) % activeQueue.length : 0;
+      const nextPuzzle =
+        activeQueue[nextIdx] ??
+        selectLocalSeedPuzzles({
+          openingTag: activeOpeningTag,
+          excludeIds: excludeSet,
+          targetRating: rating,
+          limit: 1,
+        })[0];
+      if (nextPuzzle) {
+        setQueueIndex(nextIdx);
+        loadUnifiedPuzzle(nextPuzzle);
+      }
+      return;
+    }
+
+    const controller = new AbortController();
+    nextAbortRef.current = controller;
+    setLoadingNextLive(true);
+    try {
+      const res = await fetchNextRatedPuzzle({
+        theme: activeThemeId,
+        rating,
+        excludeIds: excludeSet,
+        openingTag: null,
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setQueueIndex((prev) => prev + 1);
+        loadUnifiedPuzzle(res.puzzle);
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        const nextIdx =
+          activeQueue.length > 0 ? (queueIndex + 1) % activeQueue.length : 0;
+        const fallback =
+          activeQueue[nextIdx] ??
+          selectLocalSeedPuzzles({
+            theme: activeThemeId,
+            excludeIds: excludeSet,
+            targetRating: rating,
+            limit: 1,
+          })[0];
+        if (fallback) {
+          setQueueIndex(nextIdx);
+          loadUnifiedPuzzle(fallback);
+        }
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoadingNextLive(false);
+      }
+    }
+  }, [
+    clearTimers,
+    solvedIds,
+    sessionSeenIds,
+    activeOpeningTag,
+    activeThemeId,
+    activeQueue,
+    queueIndex,
+    rating,
+    loadUnifiedPuzzle,
+  ]);
 
   const handleRetryCurrent = useCallback(() => {
     if (!activePuzzle) return;
-    loadPuzzleIntoBoard(activePuzzle);
-  }, [activePuzzle, loadPuzzleIntoBoard]);
+    loadUnifiedPuzzle(activePuzzle);
+  }, [activePuzzle, loadUnifiedPuzzle]);
 
   const BackIcon = isRtl ? ArrowRight : ArrowLeft;
-
-  const bestPair = activePuzzle ? parseUciPair(activePuzzle.bestMoveUci) : null;
-  const activeHintSquare =
-    hintLevel >= 1 && status !== "solved" && status !== "revealed"
-      ? bestPair?.from ?? null
-      : null;
-  const activeBestArrow =
-    (status === "solved" || status === "revealed" || hintLevel === 2) &&
-    bestPair
-      ? bestPair
-      : null;
 
   const formatSolvedRatio = (done: number, total: number) =>
     t("puzzles.hub.solvedCountTag")
@@ -403,18 +906,47 @@ export function PuzzlesView({
   const formatReachRating = (target: number) =>
     t("puzzles.hub.reachRating").replace("{target}", String(target));
 
+  const totalSeedSolved = useMemo(
+    () => SEED_PUZZLES.filter((p) => solvedSet.has(p.id)).length,
+    [solvedSet]
+  );
+
   // =================== SOLVER VIEW ===================
-  if (activePuzzle) {
-    const themeMeta = PUZZLE_THEMES.find((m) => m.id === activePuzzle.theme);
-    const totalInQueue = activeQueue?.length ?? 1;
+  if (activePuzzle && activeSetup) {
+    const primaryThemeMeta = activeThemeId
+      ? PUZZLE_THEME_CATALOG.find((m) => m.id === activeThemeId)
+      : PUZZLE_THEME_CATALOG.find((m) => activePuzzle.themes.includes(m.id));
+    const totalPlayerMoves = Math.max(
+      1,
+      Math.ceil(activeSetup.solutionMoves.length / 2)
+    );
+    const currentMoveStep = Math.min(
+      totalPlayerMoves,
+      Math.floor(solutionStepIndex / 2) + 1
+    );
+    const expectedUci = activeSetup.solutionMoves[solutionStepIndex];
+    const bestPair = parseUciPair(expectedUci);
+    const activeHintSquare =
+      hintLevel >= 1 && status !== "solved" && status !== "revealed"
+        ? bestPair?.from ?? null
+        : null;
+    const activeBestArrow =
+      (status === "revealed" || hintLevel === 2) && bestPair ? bestPair : null;
     const isSolved = status === "solved";
     const isRevealed = status === "revealed";
     const isFinished = isSolved || isRevealed;
 
+    const difficultyLevel = getDifficultyFromRating(activePuzzle.rating);
+    const solutionSanTokens = isFinished
+      ? buildSolutionSanTokens(activeSetup.startFen, activeSetup.solutionMoves)
+      : [];
+    const lastSolutionMoveSan =
+      solutionSanTokens[0] ?? activeSetup.solutionMoves[0] ?? "";
+
     return (
       <div
         data-testid="curated-puzzle-solver"
-        className="w-full max-w-[920px] mx-auto flex flex-col gap-3 pb-4"
+        className="w-full max-w-[920px] mx-auto flex flex-col gap-3 pb-24 md:pb-6"
       >
         {/* Top bar */}
         <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)]">
@@ -430,16 +962,22 @@ export function PuzzlesView({
 
           <div className="min-w-0 flex-1 text-center px-1">
             <div className="text-xs sm:text-sm font-bold text-white truncate">
-              {themeMeta
-                ? getLocalizedCopy(themeMeta.title, language)
-                : activeThemeLabel}
+              {activeContextLabel ||
+                (primaryThemeMeta
+                  ? getLocalizedCopy(primaryThemeMeta.title, language)
+                  : t("section.puzzles"))}
             </div>
-            <div className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
-              {queueIndex + 1} / {totalInQueue}
+            <div
+              className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums"
+              dir="ltr"
+            >
+              {t("puzzles.solver.moveProgress")
+                .replace("{step}", String(currentMoveStep))
+                .replace("{total}", String(totalPlayerMoves))}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0" dir="ltr">
             <span className="px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] text-xs font-bold font-mono tabular-nums text-white">
               {rating}
             </span>
@@ -449,15 +987,7 @@ export function PuzzlesView({
                   ratingDelta > 0 ? "text-[#A7E16C]" : "text-[#F87171]"
                 }`}
               >
-                {ratingDelta > 0
-                  ? t("puzzles.hub.ratingDeltaPos").replace(
-                      "{delta}",
-                      String(ratingDelta)
-                    )
-                  : t("puzzles.hub.ratingDeltaNeg").replace(
-                      "{delta}",
-                      String(ratingDelta)
-                    )}
+                {ratingDelta > 0 ? `+${ratingDelta}` : ratingDelta}
               </span>
             )}
           </div>
@@ -467,8 +997,8 @@ export function PuzzlesView({
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,540px)_minmax(0,1fr)] gap-4 items-start justify-center">
           <div className="w-full max-w-[540px] mx-auto">
             <ChessBoard
-              fen={boardFen || activePuzzle.fenBefore}
-              orientation={activePuzzle.color}
+              fen={boardFen || activeSetup.startFen}
+              orientation={activeSetup.playerColor}
               themeKey={themeKey}
               pieceStyle={pieceStyle}
               lastMove={lastMove}
@@ -478,7 +1008,7 @@ export function PuzzlesView({
               hintSquare={activeHintSquare}
               showCoordinates={showCoordinates}
               animationsEnabled={animationsEnabled}
-              animationKey={`${activePuzzle.id}-${status}`}
+              animationKey={`${activePuzzle.id}-${solutionStepIndex}-${status}`}
               onMoveAttempt={handleMoveAttempt}
             />
           </div>
@@ -488,40 +1018,88 @@ export function PuzzlesView({
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <h3 className="text-base font-bold text-white leading-snug">
-                  {getLocalizedCopy(activePuzzle.title, language)}
+                  {primaryThemeMeta
+                    ? getLocalizedCopy(primaryThemeMeta.title, language)
+                    : activeContextLabel ?? t("section.puzzles")}
                 </h3>
                 <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                  {themeMeta
-                    ? getLocalizedCopy(themeMeta.subtitle, language)
+                  {primaryThemeMeta
+                    ? getLocalizedCopy(primaryThemeMeta.subtitle, language)
                     : ""}
                 </p>
               </div>
-              <span className="px-2 py-0.5 rounded-md bg-[var(--surface-2)] text-[11px] font-mono tabular-nums text-[var(--text-muted)] shrink-0">
-                {activePuzzle.rating}
-              </span>
+              <div className="flex flex-col items-end gap-1 shrink-0">
+                <span
+                  dir="ltr"
+                  className="px-2 py-0.5 rounded-md bg-[var(--surface-2)] text-[11px] font-mono tabular-nums text-white"
+                >
+                  {activePuzzle.rating}
+                </span>
+                <span className="text-[10px] font-semibold text-[var(--text-muted)]">
+                  {activePuzzle.source.startsWith("lichess")
+                    ? "Lichess"
+                    : activePuzzle.source.startsWith("chesscom")
+                      ? "Chess.com"
+                      : t("puzzles.daily.seedBadge")}
+                </span>
+              </div>
             </div>
 
-            {/* Turn banner */}
-            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--surface-2)] text-xs font-semibold text-white">
+            {/* Adaptive Difficulty + Source Game link */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+              <span>
+                {t("puzzles.solver.difficulty").replace(
+                  "{level}",
+                  t(`puzzles.difficulty.${difficultyLevel}`)
+                )}
+              </span>
+              {activePuzzle.gameUrl && (
+                <a
+                  href={activePuzzle.gameUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[#A7E16C] hover:underline font-medium"
+                >
+                  <span>{t("puzzles.solver.sourceGame")}</span>
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                </a>
+              )}
+            </div>
+
+            {/* Setup move caption / Turn banner */}
+            <div
+              data-testid="puzzle-solver-setup-caption"
+              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--surface-2)] text-xs font-semibold text-white"
+            >
               <span
                 className={`w-3 h-3 rounded-full border shrink-0 ${
-                  activePuzzle.color === "w"
+                  activeSetup.playerColor === "w"
                     ? "bg-[#F3F4F6] border-white/40"
                     : "bg-[#1E1D1B] border-white/40"
                 }`}
               />
-              <span>
-                {activePuzzle.color === "w"
-                  ? language === "ar"
-                    ? "دور الأبيض — جد أفضل نقلة"
-                    : language === "fr"
-                      ? "Trait aux Blancs — trouvez le meilleur coup"
-                      : "White to move — find the best tactic"
-                  : language === "ar"
-                    ? "دور الأسود — جد أفضل نقلة"
-                    : language === "fr"
-                      ? "Trait aux Noirs — trouvez le meilleur coup"
-                      : "Black to move — find the best tactic"}
+              <span className="min-w-0">
+                {keepGoingReplySan
+                  ? t("puzzles.solver.keepGoing").replace(
+                      "{san}",
+                      keepGoingReplySan
+                    )
+                  : activeSetup.setupMove
+                    ? t("puzzles.solver.setupCaption").replace(
+                        "{san}",
+                        activeSetup.setupMove.san
+                      )
+                    : activeSetup.playerColor === "w"
+                      ? language === "ar"
+                        ? "دور الأبيض — جد أفضل نقلة"
+                        : language === "fr"
+                          ? "Trait aux Blancs — trouvez le meilleur coup"
+                          : "White to move — find the best tactic"
+                      : language === "ar"
+                        ? "دور الأسود — جد أفضل نقلة"
+                        : language === "fr"
+                          ? "Trait aux Noirs — trouvez le meilleur coup"
+                          : "Black to move — find the best tactic"}
               </span>
             </div>
 
@@ -539,48 +1117,55 @@ export function PuzzlesView({
             )}
 
             {isSolved && (
-              <div className="rounded-lg bg-[#81B64C]/15 border border-[#81B64C]/40 px-3 py-2.5 flex flex-col gap-1.5 text-xs text-[#E4F7CE]">
-                <div className="flex items-center gap-2 font-bold text-[#A7E16C]">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>
-                    {t("puzzles.hub.themeCorrect").replace(
-                      "{san}",
-                      activePuzzle.bestMoveSan
-                    )}
-                  </span>
-                </div>
-                <p className="text-[12px] leading-relaxed text-white/90">
-                  {getLocalizedCopy(activePuzzle.explanation, language)}
-                </p>
+              <div className="rounded-lg bg-[#81B64C]/15 border border-[#81B64C]/40 px-3 py-2.5 flex items-center gap-2 text-xs font-bold text-[#A7E16C]">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>
+                  {t("puzzles.hub.themeCorrect").replace(
+                    "{san}",
+                    lastSolutionMoveSan
+                  )}
+                </span>
               </div>
             )}
 
             {isRevealed && (
-              <div className="rounded-lg bg-[#F7C631]/12 border border-[#F7C631]/35 px-3 py-2.5 flex flex-col gap-1.5 text-xs text-[#FDE68A]">
-                <div className="font-bold font-mono" dir="ltr">
-                  {activePuzzle.bestMoveSan}
-                </div>
-                <p className="text-[12px] leading-relaxed text-white/90">
-                  {getLocalizedCopy(activePuzzle.explanation, language)}
-                </p>
+              <div className="rounded-lg bg-[#F7C631]/12 border border-[#F7C631]/35 px-3 py-2.5 text-xs font-bold text-[#FDE68A]">
+                <span dir="ltr" className="font-mono">
+                  {solutionSanTokens.join(" ")}
+                </span>
               </div>
             )}
 
-            {isFinished && activePuzzle.pvLine.length > 0 && (
+            {isFinished && solutionSanTokens.length > 0 && (
               <div
                 className="flex flex-wrap items-center gap-1.5 text-xs font-mono tabular-nums"
                 dir="ltr"
               >
-                {activePuzzle.pvLine.map((san, idx) => (
+                {solutionSanTokens.map((san, idx) => (
                   <span
                     key={`${san}-${idx}`}
                     className={`px-2 py-0.5 rounded-md ${
-                      idx === 0
+                      idx % 2 === 0
                         ? "bg-[#81B64C]/25 text-[#A7E16C] font-bold"
                         : "bg-[var(--surface-2)] text-[var(--text-muted)]"
                     }`}
                   >
                     {san}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Opening tags */}
+            {activePuzzle.openingTags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activePuzzle.openingTags.slice(0, 3).map((tag) => (
+                  <span
+                    key={tag}
+                    dir="ltr"
+                    className="px-2 py-0.5 rounded-md bg-[var(--surface-2)] text-[10px] font-medium text-[var(--text-muted)]"
+                  >
+                    {tag.replace(/_/g, " ")}
                   </span>
                 ))}
               </div>
@@ -615,22 +1200,38 @@ export function PuzzlesView({
                     type="button"
                     onClick={handleRetryCurrent}
                     className="min-h-[42px] px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    aria-label={t("puzzles.hint")}
                   >
                     <RotateCcw className="w-4 h-4 shrink-0" />
                   </button>
                   <button
                     type="button"
-                    onClick={handleNextPuzzle}
+                    onClick={() => void handleNextPuzzle()}
+                    disabled={loadingNextLive}
                     data-testid="puzzle-next-btn"
-                    className="flex-1 min-h-[42px] px-4 py-2 rounded-lg btn-chess-primary text-sm font-bold flex items-center justify-center gap-2"
+                    className="flex-1 min-h-[42px] px-4 py-2 rounded-lg btn-chess-primary text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-70"
                   >
-                    <span>{t("puzzles.hub.themeNextBtn")}</span>
+                    {loadingNextLive ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        <span>{t("puzzles.solver.loadingLive")}</span>
+                      </>
+                    ) : (
+                      <span>{t("puzzles.solver.nextLiveBtn")}</span>
+                    )}
                   </button>
                 </>
               )}
             </div>
           </div>
         </div>
+
+        <p
+          data-testid="puzzle-attribution-footer"
+          className="text-center text-[11px] text-[var(--text-muted)] pt-2"
+        >
+          {t("attribution.openData")}
+        </p>
       </div>
     );
   }
@@ -639,7 +1240,7 @@ export function PuzzlesView({
   return (
     <div
       data-testid="puzzles-hub-view"
-      className="w-full max-w-[1120px] mx-auto flex flex-col gap-3.5 pb-24 md:pb-8"
+      className="w-full max-w-[1120px] mx-auto flex flex-col gap-3.5 pb-36 md:pb-10"
     >
       {/* Rating Goal Bar */}
       <section
@@ -658,6 +1259,7 @@ export function PuzzlesView({
               <div className="flex items-baseline gap-2">
                 <span
                   data-testid="puzzle-current-rating"
+                  dir="ltr"
                   className="text-xl sm:text-2xl font-extrabold text-white font-mono tabular-nums leading-none"
                 >
                   {rating}
@@ -680,6 +1282,7 @@ export function PuzzlesView({
         {/* Progress track */}
         <div
           dir="ltr"
+          style={{ direction: "ltr" }}
           className="w-full h-2.5 rounded-full bg-[var(--surface-2)] overflow-hidden"
         >
           <div
@@ -688,10 +1291,11 @@ export function PuzzlesView({
           />
         </div>
 
-        {/* Milestone shield strip (1200 -> 1400 -> 1600 -> 1800 -> 2000) */}
+        {/* Milestone shield strip */}
         <div
-          className="flex items-center justify-between gap-1 px-0.5"
           dir="ltr"
+          style={{ direction: "ltr" }}
+          className="flex flex-row items-center justify-between gap-1 px-0.5"
         >
           {RATING_MILESTONES.map((step) => {
             const reached = rating >= step;
@@ -724,12 +1328,73 @@ export function PuzzlesView({
         </div>
       </section>
 
-      {/* Mode Switcher: Themes | My Blunders */}
-      <div className="flex items-center justify-between gap-2">
+      {/* Daily Puzzle Banner */}
+      <section
+        data-testid="daily-puzzle-banner"
+        className="w-full rounded-xl bg-gradient-to-r from-[#2D3B24] via-[#273124] to-[#262522] border border-[#81B64C]/40 p-3 sm:p-4 flex items-center justify-between gap-3"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-lg overflow-hidden border border-black/40 shrink-0">
+            <MiniChessBoard
+              fen={dailyPreview.fen}
+              orientation={dailyPreview.orientation}
+              themeKey={themeKey}
+              pieceStyle={pieceStyle}
+              lastMove={dailyPreview.lastMove}
+            />
+          </div>
+          <div className="min-w-0 flex flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-sm sm:text-base font-extrabold text-white">
+                <Calendar className="w-4 h-4 text-[#A7E16C] shrink-0" />
+                <span>{t("puzzles.daily.title")}</span>
+              </span>
+              <span
+                dir="ltr"
+                className="text-[11px] font-mono tabular-nums font-bold text-[#F7C631]"
+              >
+                {dailyPuzzle.rating}
+              </span>
+              <span className="text-[10px] font-semibold text-[#A7E16C]/90">
+                {dailyLoading
+                  ? "..."
+                  : dailyLive
+                    ? t("puzzles.daily.liveBadge")
+                    : t("puzzles.daily.seedBadge")}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+              {isDailySolvedToday ? (
+                <span className="inline-flex items-center gap-1 text-[#A7E16C] font-semibold">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t("puzzles.daily.solved")}</span>
+                </span>
+              ) : (
+                <span dir="ltr" className="font-mono text-[11px] text-[var(--text-muted)]">
+                  {todayKey}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          data-testid="daily-puzzle-play-btn"
+          onClick={openDailyPuzzle}
+          className="min-h-[40px] px-3.5 sm:px-4 py-2 rounded-lg btn-chess-primary text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5"
+        >
+          <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+          <span>{t("puzzles.daily.play")}</span>
+        </button>
+      </section>
+
+      {/* Mode Switcher: Themes | By Opening | My Blunders */}
+      <div className="flex items-center justify-between gap-2 overflow-x-auto">
         <div
           role="tablist"
           aria-label={t("section.puzzles")}
-          className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+          className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)] min-w-0"
         >
           <button
             type="button"
@@ -737,7 +1402,7 @@ export function PuzzlesView({
             aria-selected={mode === "themes"}
             data-testid="puzzles-mode-themes"
             onClick={() => setMode("themes")}
-            className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+            className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
               mode === "themes"
                 ? "bg-[var(--accent-primary)] text-white font-bold shadow-xs"
                 : "text-[var(--text-muted)] hover:text-white"
@@ -750,10 +1415,26 @@ export function PuzzlesView({
           <button
             type="button"
             role="tab"
+            aria-selected={mode === "openings"}
+            data-testid="puzzles-mode-openings"
+            onClick={() => setMode("openings")}
+            className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+              mode === "openings"
+                ? "bg-[var(--accent-primary)] text-white font-bold shadow-xs"
+                : "text-[var(--text-muted)] hover:text-white"
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+            <span>{t("puzzles.hub.tabByOpening")}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
             aria-selected={mode === "blunders"}
             data-testid="puzzles-mode-blunders"
             onClick={() => setMode("blunders")}
-            className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+            className={`px-2.5 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
               mode === "blunders"
                 ? "bg-[var(--accent-primary)] text-white font-bold shadow-xs"
                 : "text-[var(--text-muted)] hover:text-white"
@@ -763,6 +1444,7 @@ export function PuzzlesView({
             <span>{t("puzzles.hub.tabMyBlunders")}</span>
             {(dueBlunderCount > 0 || puzzles.length > 0) && (
               <span
+                dir="ltr"
                 className={`font-mono tabular-nums text-[10px] ${
                   mode === "blunders" ? "text-white/90" : "text-[#A7E16C]"
                 }`}
@@ -791,19 +1473,76 @@ export function PuzzlesView({
           onUpdatePuzzle={handleWrappedUpdatePuzzle}
           onDeletePuzzle={onDeletePuzzle}
         />
+      ) : mode === "openings" ? (
+        <>
+          <div className="flex items-center justify-between px-0.5">
+            <h2 className="text-sm sm:text-base font-bold text-white">
+              {t("puzzles.opening.heading")}
+            </h2>
+          </div>
+
+          <div
+            data-testid="puzzle-openings-grid"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"
+          >
+            {openingCatalogWithCounts.map((item) => {
+              const label = getLocalizedCopy(item.label, language);
+              return (
+                <button
+                  key={item.tag}
+                  type="button"
+                  data-testid={`puzzle-opening-card-${item.tag}`}
+                  onClick={() => openOpeningQueue(item.tag, label)}
+                  className={`rounded-xl border p-3.5 flex items-center justify-between gap-3 text-start transition-colors ${
+                    item.isWeakest
+                      ? "bg-[#2C3724] hover:bg-[#35422B] border-[#81B64C]/55"
+                      : "bg-[var(--surface-1)] hover:bg-[var(--surface-2)] border-[var(--border-subtle)] hover:border-[#81B64C]/45"
+                  }`}
+                >
+                  <div className="min-w-0 flex flex-col gap-0.5">
+                    <div className="flex items-center gap-2">
+                      <span
+                        dir="ltr"
+                        className="font-mono text-[11px] font-bold text-[#A7E16C] shrink-0"
+                      >
+                        {item.ecoPrefix}
+                      </span>
+                      <span className="text-sm font-bold text-white truncate">
+                        {label}
+                      </span>
+                    </div>
+                    <span className="text-xs text-[var(--text-muted)]">
+                      {t("puzzles.opening.countTag").replace(
+                        "{count}",
+                        String(item.count)
+                      )}
+                    </span>
+                  </div>
+
+                  {item.isWeakest ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#F7C631] shrink-0">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t("puzzles.opening.weakestTag")}</span>
+                    </span>
+                  ) : (
+                    <Play className="w-4 h-4 text-[#A7E16C] shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </>
       ) : (
         <>
           <div className="flex items-center justify-between px-0.5">
             <h2 className="text-sm sm:text-base font-bold text-white">
               {t("puzzles.hub.themesHeading")}
             </h2>
-            <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
-              {formatSolvedRatio(
-                solvedIds.filter((id) =>
-                  CURATED_THEMED_PUZZLES.some((p) => p.id === id)
-                ).length,
-                CURATED_THEMED_PUZZLES.length
-              )}
+            <span
+              dir="ltr"
+              className="text-xs font-mono tabular-nums text-[var(--text-muted)]"
+            >
+              {formatSolvedRatio(totalSeedSolved, SEED_PUZZLES.length)}
             </span>
           </div>
 
@@ -811,29 +1550,13 @@ export function PuzzlesView({
             data-testid="puzzle-themes-grid"
             className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3"
           >
-            {PUZZLE_THEMES.map((theme) => {
-              const list = puzzlesByTheme.get(theme.id) ?? [];
-              const preview =
-                CURATED_THEMED_PUZZLES.find(
-                  (p) => p.id === theme.previewPuzzleId
-                ) ?? list[0];
-              if (!preview) return null;
+            {PUZZLE_THEME_CATALOG.map((theme) => {
+              const list = seedByTheme.get(theme.id) ?? [];
+              if (list.length === 0) return null;
 
+              const preview = getThemeCardPreview(theme.id, list[0]);
               const doneCount = list.filter((p) => solvedSet.has(p.id)).length;
               const isRecommended = recommendedThemes.has(theme.id);
-              const pair = parseUciPair(preview.bestMoveUci);
-              const arrows = [
-                ...(pair
-                  ? [
-                      {
-                        from: pair.from,
-                        to: pair.to,
-                        color: preview.previewArrowColor ?? ("green" as const),
-                      },
-                    ]
-                  : []),
-                ...(preview.secondaryArrow ? [preview.secondaryArrow] : []),
-              ];
 
               return (
                 <button
@@ -852,19 +1575,24 @@ export function PuzzlesView({
                     )}
                   </div>
 
-                  <div className="w-full aspect-square rounded-lg overflow-hidden border border-black/30">
-                    <MiniChessBoard
-                      fen={preview.fenBefore}
-                      orientation={preview.color}
-                      themeKey={themeKey}
-                      pieceStyle={pieceStyle}
-                      cropWindow={preview.cropWindow ?? null}
-                      arrows={arrows}
-                    />
-                  </div>
+                  {preview && (
+                    <div className="w-full aspect-square rounded-lg overflow-hidden border border-black/30">
+                      <MiniChessBoard
+                        fen={preview.fen}
+                        orientation={preview.orientation}
+                        themeKey={themeKey}
+                        pieceStyle={pieceStyle}
+                        cropWindow={preview.cropWindow}
+                        arrows={preview.arrows}
+                      />
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between gap-1 min-h-[18px]">
-                    <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                    <span
+                      dir="ltr"
+                      className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]"
+                    >
                       {formatSolvedRatio(doneCount, list.length)}
                     </span>
                     {isRecommended && (
@@ -898,6 +1626,14 @@ export function PuzzlesView({
           </div>
         </>
       )}
+
+      {/* Open Data Attribution Footer */}
+      <footer
+        data-testid="puzzle-attribution-footer"
+        className="text-center text-[11px] text-[var(--text-muted)] pt-2 px-2"
+      >
+        {t("attribution.openData")}
+      </footer>
     </div>
   );
 }

@@ -21,9 +21,11 @@ import {
   type GameReviewResult,
   type MoveClassification,
   type PlayerProfileInfo,
+  type PuzzleApiResponse,
   type TablebaseMove,
   type TablebaseResponse,
   type TacticalMotifSummary,
+  type UnifiedPuzzle,
 } from "../../shared/chess";
 import { extractTacticalMotifs } from "../../shared/tacticalMotifs";
 import {
@@ -47,6 +49,14 @@ import {
   normalizePlayerLookupName,
   sanitizeExternalHttpsUrl,
 } from "../importService";
+import {
+  normalizeChessComPuzzlePayload,
+  normalizeLichessPuzzlePayload,
+  parseExplorerResponseJson,
+  sanitizeLichessPuzzleAngle,
+  sanitizePuzzleDifficulty,
+  SerializedApiQueue,
+} from "../lichessProxyHelper";
 import { createRateLimiter } from "../rateLimiter";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -57,8 +67,15 @@ const projectRoot = path.resolve(__dirname, "..", "..");
 const sharedReviews = new Map<string, GameReviewResult>();
 const coachCache = new Map<string, CoachExplainResponse>();
 const explorerCache = new Map<string, ExplorerResponse>();
+const explorerMastersCache = new Map<string, ExplorerResponse>();
+const explorerLichessCache = new Map<string, ExplorerResponse>();
+const dailyPuzzleCache = new Map<string, UnifiedPuzzle>();
 const tablebaseCache = new Map<string, TablebaseResponse>();
 const playerProfileCache = new Map<string, PlayerProfileInfo>();
+
+// Shared serialized outbound queues to respect Lichess API rate limits
+const lichessExplorerQueue = new SerializedApiQueue(180);
+const lichessPuzzleQueue = new SerializedApiQueue(220);
 
 function setBoundedCache<K, V>(map: Map<K, V>, key: K, val: V, limit: number) {
   if (map.has(key)) map.delete(key);
@@ -1156,12 +1173,239 @@ export function createApp() {
     }
   });
 
-  // Lichess Masters & Opening Explorer Proxy
-  app.get("/api/explorer", async (req, res) => {
+  const puzzleProxyLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 40,
+    keyPrefix: "puzzles",
+  });
+  const explorerProxyLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 60,
+    keyPrefix: "explorer",
+  });
+
+  // Live Daily Puzzle (Lichess Daily -> Chess.com Daily fallback)
+  app.get("/api/puzzles/daily", puzzleProxyLimiter, async (_req, res) => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const cached = dailyPuzzleCache.get(todayKey);
+    if (cached) {
+      return res.json({
+        puzzle: cached,
+        cached: true,
+      } satisfies PuzzleApiResponse);
+    }
+
+    const uaHeaders = {
+      Accept: "application/json",
+      "User-Agent": "MirqabChessAnalyzer/1.0 (https://mirqab.local)",
+    };
+
+    let rateLimited = false;
+
+    if (!lichessPuzzleQueue.isRateLimited()) {
+      try {
+        const liRes = await lichessPuzzleQueue.enqueue(() =>
+          fetch("https://lichess.org/api/puzzle/daily", {
+            headers: uaHeaders,
+            signal: AbortSignal.timeout(5500),
+          })
+        );
+        if (liRes.status === 429) {
+          rateLimited = true;
+          lichessPuzzleQueue.markRateLimited(60_000);
+        } else if (liRes.ok) {
+          const json = await liRes.json();
+          const normalized = normalizeLichessPuzzlePayload(json, "lichess-daily");
+          if (normalized) {
+            setBoundedCache(dailyPuzzleCache, todayKey, normalized, 14);
+            return res.json({ puzzle: normalized } satisfies PuzzleApiResponse);
+          }
+        }
+      } catch {
+        // Fall through to Chess.com daily puzzle
+      }
+    } else {
+      rateLimited = true;
+    }
+
+    // Fallback: Chess.com Daily Puzzle
+    try {
+      const ccRes = await fetch("https://api.chess.com/pub/puzzle", {
+        headers: uaHeaders,
+        signal: AbortSignal.timeout(5500),
+      });
+      if (ccRes.ok) {
+        const json = await ccRes.json();
+        const normalized = normalizeChessComPuzzlePayload(json, "chesscom-daily");
+        if (normalized) {
+          setBoundedCache(dailyPuzzleCache, todayKey, normalized, 14);
+          return res.json({
+            puzzle: normalized,
+            fallback: true,
+            rateLimited,
+          } satisfies PuzzleApiResponse);
+        }
+      }
+    } catch {
+      // Fall through to local seed bank signal
+    }
+
+    return res.json({
+      puzzle: null,
+      fallback: true,
+      rateLimited,
+    } satisfies PuzzleApiResponse);
+  });
+
+  // Live Next Rated Puzzle (Lichess /api/puzzle/next -> Chess.com /pub/puzzle/random fallback)
+  app.get("/api/puzzles/next", puzzleProxyLimiter, async (req, res) => {
+    const angle = sanitizeLichessPuzzleAngle(req.query.theme);
+    const difficulty = sanitizePuzzleDifficulty(req.query.difficulty);
+    const uaHeaders = {
+      Accept: "application/json",
+      "User-Agent": "MirqabChessAnalyzer/1.0 (https://mirqab.local)",
+    };
+
+    let rateLimited = false;
+
+    if (!lichessPuzzleQueue.isRateLimited()) {
+      try {
+        const url = `https://lichess.org/api/puzzle/next?angle=${encodeURIComponent(
+          angle
+        )}&difficulty=${encodeURIComponent(difficulty)}`;
+        const liRes = await lichessPuzzleQueue.enqueue(() =>
+          fetch(url, {
+            headers: uaHeaders,
+            signal: AbortSignal.timeout(5500),
+          })
+        );
+        if (liRes.status === 429) {
+          rateLimited = true;
+          lichessPuzzleQueue.markRateLimited(60_000);
+        } else if (liRes.ok) {
+          const json = await liRes.json();
+          const normalized = normalizeLichessPuzzlePayload(json, "lichess-live");
+          if (normalized) {
+            return res.json({ puzzle: normalized } satisfies PuzzleApiResponse);
+          }
+        }
+      } catch {
+        // Fall through to Chess.com random
+      }
+    } else {
+      rateLimited = true;
+    }
+
+    // Fallback: Chess.com Random Puzzle
+    try {
+      const ccRes = await fetch("https://api.chess.com/pub/puzzle/random", {
+        headers: uaHeaders,
+        signal: AbortSignal.timeout(5500),
+      });
+      if (ccRes.ok) {
+        const json = await ccRes.json();
+        const normalized = normalizeChessComPuzzlePayload(json, "chesscom-random");
+        if (normalized) {
+          return res.json({
+            puzzle: normalized,
+            fallback: true,
+            rateLimited,
+          } satisfies PuzzleApiResponse);
+        }
+      }
+    } catch {
+      // Signal client to use zero-latency local seed bank
+    }
+
+    return res.json({
+      puzzle: null,
+      fallback: true,
+      rateLimited,
+    } satisfies PuzzleApiResponse);
+  });
+
+  async function fetchLichessExplorerSource(
+    fen: string,
+    source: "masters" | "lichess"
+  ): Promise<ExplorerResponse> {
+    const cache = source === "masters" ? explorerMastersCache : explorerLichessCache;
+    const hit = cache.get(fen);
+    if (hit) {
+      return { ...hit, cached: true };
+    }
+
+    if (lichessExplorerQueue.isRateLimited()) {
+      return {
+        source: "none",
+        opening: null,
+        totalGames: 0,
+        moves: [],
+        rateLimited: true,
+      };
+    }
+
+    const endpoint =
+      source === "masters"
+        ? `https://explorer.lichess.org/masters?fen=${encodeURIComponent(
+            fen
+          )}&topGames=0&moves=6`
+        : `https://explorer.lichess.org/lichess?fen=${encodeURIComponent(
+            fen
+          )}&speeds=blitz,rapid,classical&ratings=2000,2200,2500&topGames=0&moves=6`;
+
+    try {
+      const apiRes = await lichessExplorerQueue.enqueue(() =>
+        fetch(endpoint, {
+          headers: {
+            Accept: "application/json",
+            "User-Agent": "MirqabChessAnalyzer/1.0 (https://mirqab.local)",
+          },
+          signal: AbortSignal.timeout(5500),
+        })
+      );
+
+      if (apiRes.status === 429) {
+        lichessExplorerQueue.markRateLimited(60_000);
+        return {
+          source: "none",
+          opening: null,
+          totalGames: 0,
+          moves: [],
+          rateLimited: true,
+        };
+      }
+
+      if (!apiRes.ok) {
+        return {
+          source: "none",
+          opening: null,
+          totalGames: 0,
+          moves: [],
+        };
+      }
+
+      const json = await apiRes.json();
+      const parsed = parseExplorerResponseJson(json, source);
+      setBoundedCache(cache, fen, parsed, 400);
+      return parsed;
+    } catch {
+      return {
+        source: "none",
+        opening: null,
+        totalGames: 0,
+        moves: [],
+      };
+    }
+  }
+
+  function validateExplorerFenParam(
+    req: express.Request,
+    res: express.Response
+  ): string | null {
     const lang = resolveRequestLanguage(req);
     const fen = typeof req.query.fen === "string" ? req.query.fen.trim() : "";
     if (!fen) {
-      return res.status(400).json({
+      res.status(400).json({
         error:
           lang === "ar"
             ? "معامل fen مطلوب."
@@ -1169,11 +1413,12 @@ export function createApp() {
               ? "Le paramètre fen est requis."
               : "The fen parameter is required.",
       });
+      return null;
     }
     try {
       new Chess(fen);
     } catch {
-      return res.status(400).json({
+      res.status(400).json({
         error:
           lang === "ar"
             ? "صيغة FEN غير صالحة."
@@ -1181,103 +1426,50 @@ export function createApp() {
               ? "Format FEN invalide."
               : "Invalid FEN string.",
       });
+      return null;
     }
+    return fen;
+  }
+
+  // Dedicated Lichess Masters Explorer Proxy
+  app.get("/api/explorer/masters", explorerProxyLimiter, async (req, res) => {
+    const fen = validateExplorerFenParam(req, res);
+    if (!fen) return;
+    const result = await fetchLichessExplorerSource(fen, "masters");
+    return res.json(result);
+  });
+
+  // Dedicated Lichess Amateur/Club Explorer Proxy
+  app.get("/api/explorer/lichess", explorerProxyLimiter, async (req, res) => {
+    const fen = validateExplorerFenParam(req, res);
+    if (!fen) return;
+    const result = await fetchLichessExplorerSource(fen, "lichess");
+    return res.json(result);
+  });
+
+  // Combined Lichess Masters -> Lichess Opening Explorer Proxy
+  app.get("/api/explorer", explorerProxyLimiter, async (req, res) => {
+    const fen = validateExplorerFenParam(req, res);
+    if (!fen) return;
 
     const cached = explorerCache.get(fen);
     if (cached) {
-      return res.json(cached);
+      return res.json({ ...cached, cached: true });
     }
 
-    try {
-      const headers = {
-        Accept: "application/json",
-        "User-Agent": "MirqabChessAnalyzer/1.0",
-      };
-
-      const parseExplorerJson = (
-        data: {
-          white?: number;
-          draws?: number;
-          black?: number;
-          opening?: { eco: string; name: string } | null;
-          moves?: Array<{
-            san: string;
-            uci: string;
-            white: number;
-            draws: number;
-            black: number;
-          }>;
-        },
-        source: "masters" | "lichess"
-      ): ExplorerResponse => {
-        const moves: ExplorerMove[] = (data.moves || [])
-          .slice(0, 3)
-          .map((m) => {
-            const total = m.white + m.draws + m.black;
-            const denom = total || 1;
-            return {
-              san: m.san,
-              uci: m.uci,
-              whitePct: Math.round((m.white / denom) * 100),
-              drawsPct: Math.round((m.draws / denom) * 100),
-              blackPct: Math.round((m.black / denom) * 100),
-              totalGames: total,
-            };
-          });
-        const totalGames =
-          (data.white || 0) + (data.draws || 0) + (data.black || 0);
-        return {
-          source,
-          opening: data.opening ?? null,
-          totalGames,
-          moves,
-        };
-      };
-
-      const mastersRes = await fetch(
-        `https://explorer.lichess.ovh/masters?fen=${encodeURIComponent(fen)}&topGames=0&moves=5`,
-        { headers, signal: AbortSignal.timeout(5000) }
-      );
-
-      let result: ExplorerResponse = {
-        source: "none",
-        opening: null,
-        totalGames: 0,
-        moves: [],
-      };
-
-      if (mastersRes.ok) {
-        const mastersJson = await mastersRes.json();
-        const parsedMasters = parseExplorerJson(mastersJson, "masters");
-        if (parsedMasters.moves.length > 0) {
-          result = parsedMasters;
-        }
-      }
-
-      if (result.moves.length === 0) {
-        const lichessRes = await fetch(
-          `https://explorer.lichess.ovh/lichess?fen=${encodeURIComponent(fen)}&speeds=blitz,rapid,classical&ratings=2000,2200,2500&topGames=0&moves=5`,
-          { headers, signal: AbortSignal.timeout(5000) }
-        );
-        if (lichessRes.ok) {
-          const lichessJson = await lichessRes.json();
-          const parsedLichess = parseExplorerJson(lichessJson, "lichess");
-          if (parsedLichess.moves.length > 0) {
-            result = parsedLichess;
-          }
-        }
-      }
-
-      setBoundedCache(explorerCache, fen, result, 200);
-      return res.json(result);
-    } catch {
-      return res.json({
-        source: "none",
-        opening: null,
-        totalGames: 0,
-        moves: [],
-      } satisfies ExplorerResponse);
+    const mastersResult = await fetchLichessExplorerSource(fen, "masters");
+    if (mastersResult.moves.length > 0) {
+      setBoundedCache(explorerCache, fen, mastersResult, 300);
+      return res.json(mastersResult);
     }
+
+    if (mastersResult.rateLimited) {
+      return res.json(mastersResult);
+    }
+
+    const lichessResult = await fetchLichessExplorerSource(fen, "lichess");
+    setBoundedCache(explorerCache, fen, lichessResult, 300);
+    return res.json(lichessResult);
   });
 
   // Lichess Syzygy 7-Piece Endgame Tablebase Proxy

@@ -250,6 +250,76 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           },
         ],
       },
+      {
+        id: "tk_c2",
+        tier: "club",
+        eco: "C48",
+        title: {
+          en: "Rubinstein Four Knights Break",
+          fr: "Rupture contre la Rubinstein",
+          ar: "اختراق ضد روبنشتاين",
+        },
+        subtitle: {
+          en: "Answer 4...Nd4 smoothly with Nxd4",
+          fr: "Répondre à 4...Cd4 par Cxd4",
+          ar: "الرد المرن على 4...Nd4 بالتبادل",
+        },
+        setupMovesSan: ["e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6", "Bb5", "Nd4"],
+        steps: [
+          {
+            expectedSan: "Nxd4",
+            opponentReplySan: "exd4",
+            explanation: {
+              en: "5. Nxd4 forces Black's pawn off e5 and kicks open the center.",
+              fr: "5. Cxd4 chasse le pion e5 et ouvre le centre.",
+              ar: "الأخذ 5. Nxd4 يفتح الوسط ويخلق فرصًا تكتيكية سريعة.",
+            },
+          },
+          {
+            expectedSan: "e5",
+            explanation: {
+              en: "6. e5! counterattacks the f6 knight immediately, keeping a lively initiative.",
+              fr: "6. e5 ! contre-attaque aussitôt le cavalier f6.",
+              ar: "النقلة 6. e5! تهاجم الحصان مباشرة وتبقي المبادرة للأبيض.",
+            },
+          },
+        ],
+      },
+      {
+        id: "tk_m2",
+        tier: "master",
+        eco: "C49",
+        title: {
+          en: "Symmetrical Spanish Maneuver",
+          fr: "Manœuvre symétrique espagnole",
+          ar: "مناورة الإسبانية المتماثلة",
+        },
+        subtitle: {
+          en: "Coordinate Bg5 and Re1 for steady pressure",
+          fr: "Coordonner Fg5 et Te1 pour une pression durable",
+          ar: "تنسيق الفيل والرخ للضغط طويل المدى",
+        },
+        setupMovesSan: ["e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6", "Bb5", "Bb4", "O-O", "O-O", "d3", "d6"],
+        steps: [
+          {
+            expectedSan: "Bg5",
+            opponentReplySan: "Bxc3",
+            explanation: {
+              en: "7. Bg5 threatens Nd5 piling onto the pinned f6 knight!",
+              fr: "7. Fg5 menace Cd5 sur le cavalier cloué f6 !",
+              ar: "النقلة 7. Bg5 تهدد بالقفز بـ Nd5 لمضاعفة الضغط على f6.",
+            },
+          },
+          {
+            expectedSan: "bxc3",
+            explanation: {
+              en: "8. bxc3 keeps the bishop pair and reinforces the d4 center square.",
+              fr: "8. bxc3 conserve la paire de fous et consolide le centre d4.",
+              ar: "الأخذ 8. bxc3 يحتفظ بزوج الفيلة ويعزز السيطرة على المربع d4.",
+            },
+          },
+        ],
+      },
     ],
     criticalTraps: [
       {
@@ -316,7 +386,7 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           fr: "Fourchette centrale",
           ar: "خدعة شوكة الوسط",
         },
-        lineMovesSan: ["e4", "e5", "Nf3", "Nc6", "Nc3", "Bc5", "Nxe5", "Nxe5", "d4"],
+        lineMovesSan: ["e4", "e5", "Nf3", "Nc6", "Nc3", "Bc5", "Nxe5", "Nxe5", "d4", "Bd6", "dxe5", "Bxe5", "Bd3", "d6", "O-O", "Nf6"],
         masterStats: { whitePct: 47, drawPct: 28, blackPct: 25 },
       },
       {
@@ -327,7 +397,7 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           fr: "Quatre Cavaliers écossaise",
           ar: "الأحصنة الأربعة الأسكتلندية",
         },
-        lineMovesSan: ["e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6", "d4", "exd4", "Nxd4", "Bb4"],
+        lineMovesSan: ["e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6", "d4", "exd4", "Nxd4", "Bb4", "Nxc6", "bxc6", "Bd3", "d5", "exd5", "cxd5"],
         masterStats: { whitePct: 34, drawPct: 40, blackPct: 26 },
       },
       {
@@ -338,7 +408,7 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           fr: "Quatre Cavaliers espagnole",
           ar: "الأحصنة الأربعة الإسبانية",
         },
-        lineMovesSan: ["e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6", "Bb5", "Bb4", "O-O", "O-O", "d3"],
+        lineMovesSan: ["e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6", "Bb5", "Bb4", "O-O", "O-O", "d3", "d6", "Bg5", "Bxc3", "bxc3", "Qe7"],
         masterStats: { whitePct: 32, drawPct: 46, blackPct: 22 },
       },
       {
@@ -349,7 +419,7 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           fr: "Trois Cavaliers contre ...g6",
           ar: "الأحصنة الثلاثة ضد ...g6",
         },
-        lineMovesSan: ["e4", "e5", "Nf3", "Nc6", "Nc3", "g6", "d4", "exd4", "Nd5"],
+        lineMovesSan: ["e4", "e5", "Nf3", "Nc6", "Nc3", "g6", "d4", "exd4", "Nd5", "Bg7", "Bg5", "f6", "Bf4", "d6", "Nxd4", "Nge7"],
         masterStats: { whitePct: 43, drawPct: 31, blackPct: 26 },
       },
     ],
@@ -603,6 +673,76 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           },
         ],
       },
+      {
+        id: "fr_c2",
+        tier: "club",
+        eco: "C18",
+        title: {
+          en: "Winawer Poisoned Pawn Strike",
+          fr: "Frappe dans la Winawer",
+          ar: "هجوم فيناور المضاد",
+        },
+        subtitle: {
+          en: "Put immediate heat on g2 and d4 after Bxc3+",
+          fr: "Mettre la pression sur g2 et d4 après Fxc3+",
+          ar: "مضاعفة الضغط على g2 وd4 بعد أسر الحصان",
+        },
+        setupMovesSan: ["e4", "e6", "d4", "d5", "Nc3", "Bb4", "e5", "c5", "a3", "Bxc3+", "bxc3", "Ne7", "Qg4"],
+        steps: [
+          {
+            expectedSan: "Qc7",
+            opponentReplySan: "Qxg7",
+            explanation: {
+              en: "7...Qc7 fights for c3 and prepares ...Rg8 with ferocious counterplay along the open files.",
+              fr: "7...Dc7 vise c3 et prépare ...Tg8 pour un contre-jeu redoutable.",
+              ar: "النقلة 7...Qc7 تهدد c3 وتهيئ ...Rg8 بهجوم مضاد خطير.",
+            },
+          },
+          {
+            expectedSan: "Rg8",
+            explanation: {
+              en: "8...Rg8 traps White's queen temporarily and unleashes Black's rooks!",
+              fr: "8...Tg8 repousse la dame et active la tour sur la colonne g.",
+              ar: "النقلة 8...Rg8 تطرد الوزير وتفتح هجومًا كاسحًا على عمود g.",
+            },
+          },
+        ],
+      },
+      {
+        id: "fr_m2",
+        tier: "master",
+        eco: "C11",
+        title: {
+          en: "Classical Steinitz Counterattack",
+          fr: "Contre-attaque Steinitz classique",
+          ar: "الهجوم المضاد في شتاينتس",
+        },
+        subtitle: {
+          en: "Use ...a6 and ...c5 to unravel White's center",
+          fr: "Jouer ...c5 pour démanteler le centre blanc",
+          ar: "الاعتماد على ...c5 لتفكيك مركز الأبيض",
+        },
+        setupMovesSan: ["e4", "e6", "d4", "d5", "Nc3", "Nf6", "e5", "Nfd7", "f4"],
+        steps: [
+          {
+            expectedSan: "c5",
+            opponentReplySan: "Nf3",
+            explanation: {
+              en: "5...c5 is mandatory before White cements the center completely.",
+              fr: "5...c5 est indispensable avant que les Blancs ne verrouillent tout.",
+              ar: "النقلة 5...c5 ضرورية فورًا لضرب قاعدة d4 قبل إحكامها.",
+            },
+          },
+          {
+            expectedSan: "Nc6",
+            explanation: {
+              en: "6...Nc6 increases pressure on d4 and prepares ...cxd4 and ...Qb6.",
+              fr: "6...Cc6 accroît la pression sur d4 et prépare ...Db6.",
+              ar: "النقلة 6...Nc6 تضاعف الضغط على d4 وتمهّد لـ ...Qb6.",
+            },
+          },
+        ],
+      },
     ],
     criticalTraps: [
       {
@@ -669,7 +809,7 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           fr: "Variante d'Avance",
           ar: "تفريع التقدم",
         },
-        lineMovesSan: ["e4", "e6", "d4", "d5", "e5", "c5", "c3", "Nc6", "Nf3", "Qb6"],
+        lineMovesSan: ["e4", "e6", "d4", "d5", "e5", "c5", "c3", "Nc6", "Nf3", "Qb6", "a3", "Nh6", "b4", "cxd4", "cxd4", "Nf5"],
         masterStats: { whitePct: 37, drawPct: 33, blackPct: 30 },
       },
       {
@@ -680,7 +820,7 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           fr: "Variante Winawer",
           ar: "تفريع فيناور",
         },
-        lineMovesSan: ["e4", "e6", "d4", "d5", "Nc3", "Bb4", "e5", "c5"],
+        lineMovesSan: ["e4", "e6", "d4", "d5", "Nc3", "Bb4", "e5", "c5", "a3", "Bxc3+", "bxc3", "Ne7", "Qg4", "Qc7", "Qxg7", "Rg8"],
         masterStats: { whitePct: 38, drawPct: 32, blackPct: 30 },
       },
       {
@@ -691,7 +831,7 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           fr: "Variante Tarrasch",
           ar: "تفريع تاراش",
         },
-        lineMovesSan: ["e4", "e6", "d4", "d5", "Nd2", "Nf6", "e5", "Nfd7"],
+        lineMovesSan: ["e4", "e6", "d4", "d5", "Nd2", "Nf6", "e5", "Nfd7", "Bd3", "c5", "c3", "Nc6", "Ne2", "cxd4", "cxd4", "f6"],
         masterStats: { whitePct: 36, drawPct: 38, blackPct: 26 },
       },
       {
@@ -702,7 +842,7 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           fr: "Variante d'Échange",
           ar: "تفريع التبادل",
         },
-        lineMovesSan: ["e4", "e6", "d4", "d5", "exd5", "exd5", "Nf3", "Bd6", "Bd3", "Nf6"],
+        lineMovesSan: ["e4", "e6", "d4", "d5", "exd5", "exd5", "Nf3", "Bd6", "Bd3", "Nf6", "O-O", "O-O", "Bg5", "Bg4", "Nbd2", "Nbd7"],
         masterStats: { whitePct: 33, drawPct: 45, blackPct: 22 },
       },
     ],
@@ -938,6 +1078,76 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           },
         ],
       },
+      {
+        id: "ld_c2",
+        tier: "club",
+        eco: "D02",
+        title: {
+          en: "Meet ...Bd6 Without Losing Tempo",
+          fr: "Contrer ...Fd6 avec précision",
+          ar: "الرد المرن على ...Bd6",
+        },
+        subtitle: {
+          en: "Keep bishop harmony and open the h-file",
+          fr: "Préserver le fou et ouvrir la colonne h",
+          ar: "حفظ الفيل وفتح عمود h للهجوم",
+        },
+        setupMovesSan: ["d4", "d5", "Bf4", "Nf6", "e3", "e6", "Nd2", "Bd6"],
+        steps: [
+          {
+            expectedSan: "Bg3",
+            opponentReplySan: "O-O",
+            explanation: {
+              en: "5. Bg3 keeps the bishop pair and invites ...Bxg3 hxg3 to unleash the h1 rook!",
+              fr: "5. Fg3 offre la colonne h si les Noirs prennent en g3.",
+              ar: "النقلة 5. Bg3 تفعّل عمود h لرخ الأبيض إذا بادل الأسود الفيل.",
+            },
+          },
+          {
+            expectedSan: "Ngf3",
+            explanation: {
+              en: "6. Ngf3 controls e5 and completes the solid London triangle.",
+              fr: "6. Cgf3 contrôle e5 et achève la formation solide.",
+              ar: "النقلة 6. Ngf3 تضبط مربع e5 وتكمل تشكيل لندن المتماسك.",
+            },
+          },
+        ],
+      },
+      {
+        id: "ld_m2",
+        tier: "master",
+        eco: "A48",
+        title: {
+          en: "London vs King's Indian Precision",
+          fr: "Précision contre l'Est-Indienne",
+          ar: "الدقة ضد الدفاع الهندي للملك",
+        },
+        subtitle: {
+          en: "Build h3 + Bh2 before pushing c3",
+          fr: "Créer le refuge h2 avant de consolider c3",
+          ar: "تأمين ملاذ الفيل بـ h3 قبل الهجوم",
+        },
+        setupMovesSan: ["d4", "Nf6", "Bf4", "g6", "e3", "Bg7", "Nf3", "O-O", "h3", "d6"],
+        steps: [
+          {
+            expectedSan: "Be2",
+            opponentReplySan: "Nbd7",
+            explanation: {
+              en: "6. Be2 develops flexibly and prepares quick castling before challenging the center.",
+              fr: "6. Fe2 développe avec souplesse avant le petit roque.",
+              ar: "النقلة 6. Be2 تحافظ على مرونة خطتك وتهيئ التبييت الآمن.",
+            },
+          },
+          {
+            expectedSan: "O-O",
+            explanation: {
+              en: "7. O-O keeps the king safe before launching c4 or Bh2-Nbd2 maneuvers.",
+              fr: "7. O-O met le roi à l'abri avant d'ouvrir le jeu.",
+              ar: "التبييت 7. O-O يؤمّن الملك قبل التحول لخطط c4 أو المناورة في الوسط.",
+            },
+          },
+        ],
+      },
     ],
     criticalTraps: [
       {
@@ -1004,7 +1214,7 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           fr: "Pyramide classique",
           ar: "هرم لندن الكلاسيكي",
         },
-        lineMovesSan: ["d4", "d5", "Bf4", "Nf6", "e3", "e6", "Nf3", "Bd6", "Bg3", "O-O", "Bd3"],
+        lineMovesSan: ["d4", "d5", "Bf4", "Nf6", "e3", "e6", "Nf3", "Bd6", "Bg3", "O-O", "Bd3", "c5", "c3", "Nc6", "Nbd2", "Re8", "Ne5"],
         masterStats: { whitePct: 38, drawPct: 36, blackPct: 26 },
       },
       {
@@ -1015,7 +1225,7 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           fr: "Londres contre ...c5 et ...Db6",
           ar: "لندن ضد ...c5 و...Qb6",
         },
-        lineMovesSan: ["d4", "d5", "Bf4", "Nf6", "e3", "c5", "c3", "Qb6", "Qb3", "c4", "Qc2"],
+        lineMovesSan: ["d4", "d5", "Bf4", "Nf6", "e3", "c5", "c3", "Qb6", "Qb3", "c4", "Qc2", "g6", "Nbd2", "Bf5", "Qc1", "Nc6"],
         masterStats: { whitePct: 36, drawPct: 35, blackPct: 29 },
       },
       {
@@ -1026,7 +1236,7 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           fr: "Londres contre Est-Indienne",
           ar: "لندن ضد الهندي للملك",
         },
-        lineMovesSan: ["d4", "Nf6", "Bf4", "g6", "e3", "Bg7", "Nf3", "O-O", "h3", "d6"],
+        lineMovesSan: ["d4", "Nf6", "Bf4", "g6", "e3", "Bg7", "Nf3", "O-O", "h3", "d6", "Be2", "Nbd7", "O-O", "b6", "c3", "Bb7"],
         masterStats: { whitePct: 40, drawPct: 34, blackPct: 26 },
       },
       {
@@ -1037,7 +1247,7 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
           fr: "Variante Jobava",
           ar: "تفريع جوبافا",
         },
-        lineMovesSan: ["d4", "d5", "Bf4", "Nf6", "Nc3", "e6", "e3", "Bd6"],
+        lineMovesSan: ["d4", "d5", "Bf4", "Nf6", "Nc3", "e6", "e3", "Bd6", "Bg3", "O-O", "Nf3", "b6", "Bd3", "Bb7", "Ne5", "c5"],
         masterStats: { whitePct: 39, drawPct: 31, blackPct: 30 },
       },
     ],

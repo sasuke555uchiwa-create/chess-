@@ -1,4 +1,6 @@
-import type { AppLanguage } from "@shared/chess";
+import { Chess } from "chess.js";
+import type { AppLanguage, ExplorerMove, ExplorerResponse } from "@shared/chess";
+import { CC0_ECO_OPENINGS } from "@/data/ecoOpenings";
 
 export interface OpeningMatch {
   eco: string;
@@ -7,6 +9,7 @@ export interface OpeningMatch {
   nameAr: string;
   line: string;
   matchedPlies: number;
+  transposed?: boolean;
 }
 
 interface OpeningEntry {
@@ -18,8 +21,7 @@ interface OpeningEntry {
 }
 
 const OPENING_BOOK: OpeningEntry[] = [
-  // Deepest variations first so longest match wins
-  // Italian & Two Knights
+  // Deepest curated multilingual variations first so localized names win when matching
   { eco: "C52", nameEn: "Italian Game — Evans Gambit", nameFr: "Partie italienne — Gambit Evans", nameAr: "الافتتاح الإيطالي — مناورة إيفانز", moves: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "b4"] },
   { eco: "C54", nameEn: "Italian Game — Giuoco Piano Main Line", nameFr: "Partie italienne — Giuoco Piano classique", nameAr: "الافتتاح الإيطالي — جيووكو بيانو الكلاسيكي", moves: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3", "Nf6", "d4"] },
   { eco: "C50", nameEn: "Italian Game — Giuoco Piano", nameFr: "Partie italienne — Giuoco Piano", nameAr: "الافتتاح الإيطالي — جيووكو بيانو", moves: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"] },
@@ -36,7 +38,7 @@ const OPENING_BOOK: OpeningEntry[] = [
   { eco: "C70", nameEn: "Ruy Lopez — Morphy Defense", nameFr: "Partie espagnole — Défense Morphy", nameAr: "الافتتاح الإسباني (روي لوبيز) — دفاع مورفي", moves: ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"] },
   { eco: "C60", nameEn: "Ruy Lopez (Spanish Opening)", nameFr: "Partie espagnole (Ruy Lopez)", nameAr: "الافتتاح الإسباني (روي لوبيز)", moves: ["e4", "e5", "Nf3", "Nc6", "Bb5"] },
 
-  // Scotch, Petrov, Philidor, King's Gambit, Vienna
+  // Scotch, Petrov, Philidor, King's Gambit, Vienna, Three Knights
   { eco: "C45", nameEn: "Scotch Game — Classical Variation", nameFr: "Partie écossaise — Variante classique", nameAr: "الافتتاح الإسكتلندي — التفريعة الكلاسيكية", moves: ["e4", "e5", "Nf3", "Nc6", "d4", "exd4", "Nxd4", "Bc5"] },
   { eco: "C44", nameEn: "Scotch Gambit", nameFr: "Gambit écossais", nameAr: "مناورة الإسكتلندي", moves: ["e4", "e5", "Nf3", "Nc6", "d4", "exd4", "Bc4"] },
   { eco: "C45", nameEn: "Scotch Game", nameFr: "Partie écossaise", nameAr: "الافتتاح الإسكتلندي", moves: ["e4", "e5", "Nf3", "Nc6", "d4"] },
@@ -44,6 +46,7 @@ const OPENING_BOOK: OpeningEntry[] = [
   { eco: "C41", nameEn: "Philidor Defense", nameFr: "Défense Philidor", nameAr: "دفاع فيليدور", moves: ["e4", "e5", "Nf3", "d6"] },
   { eco: "C42", nameEn: "Petrov's Defense", nameFr: "Défense Petrov", nameAr: "دفاع بتروف (الروسي)", moves: ["e4", "e5", "Nf3", "Nf6"] },
   { eco: "C46", nameEn: "Four Knights Game", nameFr: "Partie des quatre cavaliers", nameAr: "افتتاح الأحصنة الأربعة", moves: ["e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6"] },
+  { eco: "C46", nameEn: "Three Knights Game", nameFr: "Partie des trois cavaliers", nameAr: "افتتاح الأحصنة الثلاثة", moves: ["e4", "e5", "Nf3", "Nc6", "Nc3"] },
   { eco: "C33", nameEn: "King's Gambit Accepted", nameFr: "Gambit du roi accepté", nameAr: "مناورة الملك المقبولة", moves: ["e4", "e5", "f4", "exf4"] },
   { eco: "C31", nameEn: "King's Gambit — Falkbeer Countergambit", nameFr: "Gambit du roi — Contre-gambit Falkbeer", nameAr: "مناورة الملك — فالكبير المضادة", moves: ["e4", "e5", "f4", "d5"] },
   { eco: "C30", nameEn: "King's Gambit", nameFr: "Gambit du roi", nameAr: "مناورة الملك", moves: ["e4", "e5", "f4"] },
@@ -112,35 +115,214 @@ const OPENING_BOOK: OpeningEntry[] = [
   { eco: "B00", nameEn: "King's Pawn Opening", nameFr: "Début du pion roi", nameAr: "افتتاح بيدق الملك", moves: ["e4"] },
 ];
 
-export function detectOpening(sanList: string[]): OpeningMatch | null {
-  if (sanList.length === 0) return null;
+// Lazy-built transposition & SAN prefix index over CC0_ECO_OPENINGS (1,325 verified lines, A00–E99)
+interface IndexedCc0Entry {
+  eco: string;
+  name: string;
+  moves: string[];
+  line: string;
+  posKey: string;
+}
 
-  let best: OpeningEntry | null = null;
-  for (const entry of OPENING_BOOK) {
-    if (entry.moves.length > sanList.length) continue;
-    let matches = true;
-    for (let i = 0; i < entry.moves.length; i++) {
-      if (sanList[i] !== entry.moves[i]) {
-        matches = false;
-        break;
-      }
+let cc0PosIndex: Map<string, IndexedCc0Entry> | null = null;
+let cc0EntriesCache: IndexedCc0Entry[] | null = null;
+let localizedByEcoPrefix: Map<string, OpeningEntry> | null = null;
+
+function toPosKey(fen: string): string {
+  const parts = fen.trim().split(/\s+/);
+  return parts.slice(0, 3).join(" ");
+}
+
+function ensureCc0Index(): {
+  entries: IndexedCc0Entry[];
+  posIndex: Map<string, IndexedCc0Entry>;
+  ecoMap: Map<string, OpeningEntry>;
+} {
+  if (cc0EntriesCache && cc0PosIndex && localizedByEcoPrefix) {
+    return {
+      entries: cc0EntriesCache,
+      posIndex: cc0PosIndex,
+      ecoMap: localizedByEcoPrefix,
+    };
+  }
+
+  const entries: IndexedCc0Entry[] = [];
+  const posIndex = new Map<string, IndexedCc0Entry>();
+
+  for (const [eco, name, movesSan, posKey] of CC0_ECO_OPENINGS) {
+    const moves = movesSan.split(" ").filter(Boolean);
+    const entry: IndexedCc0Entry = { eco, name, moves, line: movesSan, posKey };
+    entries.push(entry);
+    const existing = posIndex.get(posKey);
+    if (!existing || moves.length > existing.moves.length) {
+      posIndex.set(posKey, entry);
     }
-    if (matches) {
-      if (!best || entry.moves.length > best.moves.length) {
-        best = entry;
+  }
+
+  const ecoMap = new Map<string, OpeningEntry>();
+  for (const cur of OPENING_BOOK) {
+    if (!ecoMap.has(cur.eco)) ecoMap.set(cur.eco, cur);
+  }
+
+  cc0EntriesCache = entries;
+  cc0PosIndex = posIndex;
+  localizedByEcoPrefix = ecoMap;
+  return { entries, posIndex, ecoMap };
+}
+
+function localizeCc0Name(
+  eco: string,
+  englishName: string,
+  ecoMap: Map<string, OpeningEntry>
+): { nameEn: string; nameFr: string; nameAr: string } {
+  const exact = ecoMap.get(eco);
+  if (exact && exact.nameEn.toLowerCase() === englishName.toLowerCase()) {
+    return {
+      nameEn: exact.nameEn,
+      nameFr: exact.nameFr,
+      nameAr: exact.nameAr,
+    };
+  }
+  const familyPrefix = englishName.split(":")[0].trim().toLowerCase();
+  const byFamily = OPENING_BOOK.find((e) =>
+    e.nameEn.toLowerCase().includes(familyPrefix)
+  );
+  if (byFamily && englishName.includes(":")) {
+    const sub = englishName.split(":").slice(1).join(":").trim();
+    return {
+      nameEn: englishName,
+      nameFr: `${byFamily.nameFr.split("—")[0].trim()} — ${sub}`,
+      nameAr: `${byFamily.nameAr.split("—")[0].trim()} — ${sub}`,
+    };
+  }
+  return {
+    nameEn: englishName,
+    nameFr: englishName,
+    nameAr: englishName,
+  };
+}
+
+export function getEcoDatabaseStats(): { lines: number; uniqueEcoCodes: number } {
+  const { entries } = ensureCc0Index();
+  const ecos = new Set(entries.map((e) => e.eco));
+  return { lines: entries.length, uniqueEcoCodes: ecos.size };
+}
+
+export function detectOpening(
+  sanList: string[],
+  fen?: string
+): OpeningMatch | null {
+  if (sanList.length === 0 && !fen) return null;
+
+  const { entries, posIndex, ecoMap } = ensureCc0Index();
+
+  // 1. Longest SAN prefix match in curated multilingual book
+  let bestCurated: OpeningEntry | null = null;
+  if (sanList.length > 0) {
+    for (const entry of OPENING_BOOK) {
+      if (entry.moves.length > sanList.length) continue;
+      let matches = true;
+      for (let i = 0; i < entry.moves.length; i++) {
+        if (sanList[i] !== entry.moves[i]) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches && (!bestCurated || entry.moves.length > bestCurated.moves.length)) {
+        bestCurated = entry;
       }
     }
   }
 
-  if (!best) return null;
-  return {
-    eco: best.eco,
-    nameEn: best.nameEn,
-    nameFr: best.nameFr,
-    nameAr: best.nameAr,
-    line: best.moves.join(" "),
-    matchedPlies: best.moves.length,
-  };
+  // 2. Longest SAN prefix match in full CC0 ECO database (1,325 lines, A00–E99)
+  let bestCc0: IndexedCc0Entry | null = null;
+  if (sanList.length > 0) {
+    for (const entry of entries) {
+      if (entry.moves.length > sanList.length) continue;
+      let matches = true;
+      for (let i = 0; i < entry.moves.length; i++) {
+        if (sanList[i] !== entry.moves[i]) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches && (!bestCc0 || entry.moves.length > bestCc0.moves.length)) {
+        bestCc0 = entry;
+      }
+    }
+  }
+
+  // 3. Transposition lookup via FEN `posKey` (handles move-order transpositions!)
+  let transposedMatch: IndexedCc0Entry | null = null;
+  let effectiveFen = fen;
+  if (!effectiveFen && sanList.length > 0 && sanList.length <= 24) {
+    try {
+      const chess = new Chess();
+      for (const san of sanList) {
+        if (!chess.move(san)) break;
+      }
+      effectiveFen = chess.fen();
+    } catch {
+      effectiveFen = undefined;
+    }
+  }
+  if (effectiveFen) {
+    transposedMatch = posIndex.get(toPosKey(effectiveFen)) ?? null;
+  }
+
+  // Pick the deepest match; prefer curated multilingual on ties
+  const curatedLen = bestCurated?.moves.length ?? 0;
+  const cc0Len = bestCc0?.moves.length ?? 0;
+  const transLen = transposedMatch?.moves.length ?? 0;
+
+  if (curatedLen === 0 && cc0Len === 0 && transLen === 0) return null;
+
+  if (transposedMatch && transLen > Math.max(curatedLen, cc0Len)) {
+    const loc = localizeCc0Name(transposedMatch.eco, transposedMatch.name, ecoMap);
+    return {
+      eco: transposedMatch.eco,
+      ...loc,
+      line: transposedMatch.line,
+      matchedPlies: transposedMatch.moves.length,
+      transposed: true,
+    };
+  }
+
+  if (bestCc0 && cc0Len > curatedLen) {
+    const loc = localizeCc0Name(bestCc0.eco, bestCc0.name, ecoMap);
+    return {
+      eco: bestCc0.eco,
+      ...loc,
+      line: bestCc0.line,
+      matchedPlies: bestCc0.moves.length,
+      transposed: false,
+    };
+  }
+
+  if (bestCurated) {
+    return {
+      eco: bestCurated.eco,
+      nameEn: bestCurated.nameEn,
+      nameFr: bestCurated.nameFr,
+      nameAr: bestCurated.nameAr,
+      line: bestCurated.moves.join(" "),
+      matchedPlies: bestCurated.moves.length,
+      transposed: false,
+    };
+  }
+
+  if (transposedMatch) {
+    const loc = localizeCc0Name(transposedMatch.eco, transposedMatch.name, ecoMap);
+    return {
+      eco: transposedMatch.eco,
+      ...loc,
+      line: transposedMatch.line,
+      matchedPlies: transposedMatch.moves.length,
+      transposed: true,
+    };
+  }
+
+  return null;
 }
 
 export function getLocalizedOpeningName(
@@ -155,12 +337,140 @@ export function getLocalizedOpeningName(
   const byAr = opening.nameAr
     ? OPENING_BOOK.find((e) => e.nameAr === opening.nameAr)
     : undefined;
-  const byEco = !byAr && opening.eco
-    ? OPENING_BOOK.find((e) => e.eco === opening.eco)
-    : undefined;
+  const byEco =
+    !byAr && opening.eco
+      ? OPENING_BOOK.find((e) => e.eco === opening.eco)
+      : undefined;
   const entry = byAr ?? byEco;
   if (entry) {
     return lang === "fr" ? entry.nameFr : lang === "ar" ? entry.nameAr : entry.nameEn;
   }
   return opening.nameEn ?? opening.nameFr ?? opening.nameAr ?? null;
+}
+
+/**
+ * Local CC0 ECO book fallback used when Lichess Opening Explorer is offline or rate-limited (HTTP 429).
+ * Matches by exact FEN transposition key so move-order transpositions yield legal book continuations.
+ */
+export function getLocalBookNextMoves(fen: string): ExplorerResponse {
+  if (!fen) {
+    return { source: "local", opening: null, totalGames: 0, moves: [] };
+  }
+
+  const targetKey = toPosKey(fen);
+  const { entries } = ensureCc0Index();
+  const moveBuckets = new Map<
+    string,
+    { san: string; uci: string; count: number; opening: { eco: string; name: string } }
+  >();
+  let matchedOpening: { eco: string; name: string } | null = null;
+
+  // Replay each ECO line to check if any ply hits `targetKey`
+  // First check fast direct match for the current position label
+  const exactPosEntry = cc0PosIndex?.get(targetKey);
+  if (exactPosEntry) {
+    matchedOpening = { eco: exactPosEntry.eco, name: exactPosEntry.name };
+  }
+
+  // Only scan lines whose target ply depth is plausible from piece/turn count
+  const boardPart = fen.split(" ")[0] ?? "";
+  let totalPieces = 0;
+  for (const ch of boardPart) {
+    if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z")) totalPieces++;
+  }
+  if (totalPieces < 26) {
+    return { source: "local", opening: matchedOpening, totalGames: 0, moves: [] };
+  }
+
+  // Build quick prefix-free lookup for starting position
+  const isStartPos =
+    targetKey === "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq";
+
+  for (const entry of entries) {
+    if (isStartPos) {
+      const nextSan = entry.moves[0];
+      if (!nextSan) continue;
+      const existing = moveBuckets.get(nextSan);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        try {
+          const c = new Chess();
+          const mv = c.move(nextSan);
+          if (mv) {
+            moveBuckets.set(nextSan, {
+              san: mv.san,
+              uci: `${mv.from}${mv.to}${mv.promotion ?? ""}`,
+              count: 1,
+              opening: { eco: entry.eco, name: entry.name },
+            });
+          }
+        } catch {
+          // ignore
+        }
+      }
+      continue;
+    }
+
+    if (entry.moves.length < 2) continue;
+    // Fast skip: if board has 32 pieces and line has > 12 moves, still replay up to 10
+    const maxPlies = Math.min(entry.moves.length - 1, 14);
+    try {
+      const c = new Chess();
+      for (let i = 0; i < maxPlies; i++) {
+        c.move(entry.moves[i]);
+        if (toPosKey(c.fen()) === targetKey) {
+          if (!matchedOpening) {
+            matchedOpening = { eco: entry.eco, name: entry.name };
+          }
+          const nextSan = entry.moves[i + 1];
+          const existing = moveBuckets.get(nextSan);
+          if (existing) {
+            existing.count += 1;
+          } else {
+            const mv = c.move(nextSan);
+            if (mv) {
+              moveBuckets.set(nextSan, {
+                san: mv.san,
+                uci: `${mv.from}${mv.to}${mv.promotion ?? ""}`,
+                count: 1,
+                opening: { eco: entry.eco, name: entry.name },
+              });
+            }
+          }
+          break;
+        }
+      }
+    } catch {
+      // skip invalid
+    }
+  }
+
+  const totalCount = Array.from(moveBuckets.values()).reduce(
+    (sum, b) => sum + b.count,
+    0
+  );
+  if (totalCount === 0) {
+    return { source: "local", opening: matchedOpening, totalGames: 0, moves: [] };
+  }
+
+  const moves: ExplorerMove[] = Array.from(moveBuckets.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8)
+    .map((b) => ({
+      san: b.san,
+      uci: b.uci,
+      whitePct: 38,
+      drawsPct: 32,
+      blackPct: 30,
+      totalGames: b.count,
+      opening: b.opening,
+    }));
+
+  return {
+    source: "local",
+    opening: matchedOpening,
+    totalGames: totalCount,
+    moves,
+  };
 }

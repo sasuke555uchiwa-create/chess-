@@ -348,6 +348,67 @@ service cloud.firestore {
         );
     }
 
+    function isValidPuzzleActivity(data, puzzleId) {
+      return puzzleId == 'progress'
+        && data.keys().hasAll([
+          'id',
+          'rating',
+          'solvedIds',
+          'attemptedIds',
+          'dailyStatus',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'rating',
+          'solvedIds',
+          'attemptedIds',
+          'dailyStatus',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id == 'progress'
+        && data.rating is number
+        && data.rating >= 600
+        && data.rating <= 3200
+        && data.solvedIds is list
+        && data.solvedIds.size() <= 500
+        && data.attemptedIds is list
+        && data.attemptedIds.size() <= 500
+        && (
+          data.dailyStatus == null
+          || (
+            data.dailyStatus is map
+            && data.dailyStatus.keys().hasAll([
+              'date',
+              'puzzleId',
+              'solved',
+              'attempts',
+              'updatedAt'
+            ])
+            && data.dailyStatus.keys().hasOnly([
+              'date',
+              'puzzleId',
+              'solved',
+              'attempts',
+              'updatedAt'
+            ])
+            && data.dailyStatus.date is string
+            && data.dailyStatus.date.size() <= 16
+            && data.dailyStatus.puzzleId is string
+            && data.dailyStatus.puzzleId.size() <= 80
+            && data.dailyStatus.solved is bool
+            && data.dailyStatus.attempts is number
+            && data.dailyStatus.attempts >= 0
+            && data.dailyStatus.attempts <= 999
+            && data.dailyStatus.updatedAt is string
+            && data.dailyStatus.updatedAt.size() <= 64
+          )
+        )
+        && data.updatedAt is string
+        && data.updatedAt.size() <= 64;
+    }
+
     function isValidLearningProgress(data, courseId) {
       return data.keys().hasAll([
           'courseId',
@@ -611,19 +672,39 @@ service cloud.firestore {
       allow create: if isValidId(userId)
         && isValidId(puzzleId)
         && isOwner(userId)
-        && isValidPuzzle(incoming(), puzzleId);
+        && (
+          (puzzleId == 'progress' && isValidPuzzleActivity(incoming(), puzzleId))
+          || (puzzleId != 'progress' && isValidPuzzle(incoming(), puzzleId))
+        );
       allow update: if isValidId(userId)
         && isValidId(puzzleId)
         && isOwner(userId)
-        && isValidPuzzle(incoming(), puzzleId)
-        && incoming().id == existing().id
-        && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'attempts',
-          'solved',
-          'solvedCount',
-          'nextReviewAt'
-        ]);
+        && (
+          (
+            puzzleId == 'progress'
+            && isValidPuzzleActivity(incoming(), puzzleId)
+            && incoming().id == existing().id
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'rating',
+              'solvedIds',
+              'attemptedIds',
+              'dailyStatus',
+              'updatedAt'
+            ])
+          )
+          || (
+            puzzleId != 'progress'
+            && isValidPuzzle(incoming(), puzzleId)
+            && incoming().id == existing().id
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'attempts',
+              'solved',
+              'solvedCount',
+              'nextReviewAt'
+            ])
+          )
+        );
       allow delete: if isValidId(userId) && isValidId(puzzleId) && isOwner(userId);
     }
 

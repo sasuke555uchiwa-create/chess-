@@ -58,6 +58,7 @@ import {
   type SoundPackKey,
 } from "@/lib/preferences";
 import { ChessBoard } from "@/components/ChessBoard";
+import { LearnLinesList } from "@/components/learn/LearnLinesList";
 import { MiniChessBoard } from "@/components/MiniChessBoard";
 
 type LearnSubTab = "course" | "critical" | "lines";
@@ -1781,77 +1782,12 @@ export function LotusLearnView({
         </div>
       )}
 
-      {/* Sub-Tab 3: ECO Lines + Master W/D/B Bars */}
+      {/* Sub-Tab 3: ECO Lines + Live Masters/Lichess Explorer W/D/B Bars */}
       {subTab === "lines" && (
-        <div className="space-y-2.5">
-          {activeCourse.lines.length === 0 ? (
-            <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-muted)]">
-              {t("learn.personalEmptyBody")}
-            </div>
-          ) : (
-            activeCourse.lines.map((line) => (
-              <div
-                key={line.id}
-                data-testid={`learn-line-${line.id}`}
-                className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[11px] font-bold text-[#A7E16C] shrink-0">
-                      {line.eco}
-                    </span>
-                    <span aria-hidden="true" className="text-[var(--text-muted)]">
-                      ·
-                    </span>
-                    <h3 className="text-xs sm:text-sm font-bold text-white truncate">
-                      {getLocalizedCopy(line.name, language)}
-                    </h3>
-                  </div>
-
-                  <div
-                    dir="ltr"
-                    className="font-mono text-[11px] text-[var(--text-secondary)] truncate"
-                  >
-                    {line.lineMovesSan.join(" ")}
-                  </div>
-
-                  <div className="space-y-1 max-w-md">
-                    <div className="h-2 w-full rounded-full overflow-hidden flex bg-[var(--surface-2)]">
-                      <div
-                        className="bg-[#E5E7EB] h-full"
-                        style={{ width: `${line.masterStats.whitePct}%` }}
-                      />
-                      <div
-                        className="bg-[#78716C] h-full"
-                        style={{ width: `${line.masterStats.drawPct}%` }}
-                      />
-                      <div
-                        className="bg-[#1F2937] h-full"
-                        style={{ width: `${line.masterStats.blackPct}%` }}
-                      />
-                    </div>
-                    <div className="font-mono tabular-nums text-[10px] text-[var(--text-muted)]">
-                      {t("learn.wdlLabel", {
-                        w: line.masterStats.whitePct,
-                        d: line.masterStats.drawPct,
-                        b: line.masterStats.blackPct,
-                      })}
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => startLineDrill(line)}
-                  className="btn-chess-secondary px-4 py-2 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-                >
-                  <Play className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                  <span>{t("learn.practiceBtn")}</span>
-                </button>
-              </div>
-            ))
-          )}
-        </div>
+        <LearnLinesList
+          lines={activeCourse.lines}
+          onPracticeLine={startLineDrill}
+        />
       )}
     </section>
   );

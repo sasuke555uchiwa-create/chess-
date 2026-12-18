@@ -212,14 +212,17 @@ export const MiniChessBoard = memo(function MiniChessBoard({
       className={`relative aspect-square w-full overflow-hidden rounded-lg select-none pointer-events-none ${className}`}
       style={{
         backgroundColor: theme.frame,
+        direction: "ltr",
       }}
       aria-hidden="true"
     >
       <div
+        dir="ltr"
         className="grid w-full h-full"
         style={{
           gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
           gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
+          direction: "ltr",
         }}
       >
         {rankOrder.map((rankIdx) =>

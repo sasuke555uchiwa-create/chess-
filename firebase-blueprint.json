@@ -239,6 +239,36 @@
         "color"
       ]
     },
+    "PuzzleActivityState": {
+      "title": "PuzzleActivityState",
+      "description": "Synced global puzzle Elo rating, solved/attempted puzzle IDs (capped at 500 each), and daily puzzle status stored at users/{uid}/puzzles/progress.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["progress"],
+          "maxLength": 16
+        },
+        "rating": {
+          "type": "number"
+        },
+        "solvedIds": {
+          "type": "array"
+        },
+        "attemptedIds": {
+          "type": "array"
+        },
+        "dailyStatus": {
+          "type": ["object", "null"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        }
+      },
+      "required": ["id", "rating", "solvedIds", "attemptedIds", "dailyStatus", "updatedAt"]
+    },
     "LearningCourseProgress": {
       "title": "LearningCourseProgress",
       "description": "Per-course opening repertoire spaced-repetition mastery, daily streak, and completed node tracking.",

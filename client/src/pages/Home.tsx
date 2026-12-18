@@ -44,6 +44,7 @@ import type {
   GameReviewResult,
   LearningCourseProgress,
   PlayerProfileInfo,
+  PuzzleActivityState,
   TacticalPuzzle,
 } from "@shared/chess";
 import { useAuth } from "@/contexts/AuthContext";
@@ -74,6 +75,7 @@ import {
   fetchCloudGeminiApiKey,
   fetchCloudLearningProgress,
   fetchCloudPreferences,
+  fetchCloudPuzzleActivity,
   fetchCloudPuzzles,
   fetchCloudSharedReview,
   filterAndSearchHistoryGames,
@@ -88,6 +90,7 @@ import {
   saveCloudGeminiApiKey,
   saveCloudLearningProgress,
   saveCloudPreferences,
+  saveCloudPuzzleActivity,
   saveCloudPuzzles,
   saveCloudSharedReview,
   saveLocalGeminiApiKey,
@@ -137,6 +140,11 @@ import {
   updateLocalPuzzle,
   verifyCandidatePuzzlesAtDepth18,
 } from "@/lib/puzzleExtractor";
+import {
+  loadLocalPuzzleActivity,
+  mergePuzzleActivityStates,
+  saveLocalPuzzleActivity,
+} from "@/lib/puzzleSources";
 import { AiCoachView } from "@/components/AiCoachView";
 import {
   BoardAnnotationPalette,
@@ -187,6 +195,10 @@ export default function Home() {
   const [puzzles, setPuzzles] = useState<TacticalPuzzle[]>(() =>
     loadLocalPuzzles()
   );
+  const [puzzleActivity, setPuzzleActivity] = useState<PuzzleActivityState>(
+    () => loadLocalPuzzleActivity()
+  );
+  const puzzleActivitySaveTimerRef = useRef<number | null>(null);
   const [learningProgress, setLearningProgress] = useState<
     Record<string, LearningCourseProgress>
   >(() => loadAllLearningProgress());
@@ -445,6 +457,7 @@ export default function Home() {
       fetchCloudCoachProfile(uid),
       fetchCloudCoachChat(uid),
       fetchCloudGeminiApiKey(uid),
+      fetchCloudPuzzleActivity(uid),
     ])
       .then(
         ([
@@ -455,6 +468,7 @@ export default function Home() {
           coachProfileRes,
           coachChatRes,
           geminiKeyRes,
+          puzzleActivityRes,
         ]) => {
           if (cancelled) return;
 
@@ -501,6 +515,19 @@ export default function Home() {
               void saveCloudPuzzles(uid, localPuzzles, cloudIds).catch(
                 () => {}
               );
+            }
+          }
+
+          if (puzzleActivityRes.status === "fulfilled") {
+            const cloudAct = puzzleActivityRes.value;
+            const localAct = loadLocalPuzzleActivity();
+            const mergedAct = mergePuzzleActivityStates(localAct, cloudAct);
+            setPuzzleActivity(mergedAct);
+            saveLocalPuzzleActivity(mergedAct);
+            const cloudUpdated = cloudAct ? Date.parse(cloudAct.updatedAt) || 0 : 0;
+            const localUpdated = Date.parse(localAct.updatedAt) || 0;
+            if (!cloudAct || localUpdated > cloudUpdated || mergedAct.solvedIds.length > (cloudAct.solvedIds?.length ?? 0)) {
+              void saveCloudPuzzleActivity(uid, mergedAct).catch(() => {});
             }
           }
 
@@ -1526,6 +1553,24 @@ export default function Home() {
         }
         return nextMap;
       });
+    },
+    []
+  );
+
+  const handlePuzzleActivityChange = useCallback(
+    (next: PuzzleActivityState) => {
+      const clean = saveLocalPuzzleActivity(next);
+      setPuzzleActivity(clean);
+      const uid = userRef.current?.uid;
+      if (uid) {
+        if (puzzleActivitySaveTimerRef.current !== null) {
+          window.clearTimeout(puzzleActivitySaveTimerRef.current);
+        }
+        puzzleActivitySaveTimerRef.current = window.setTimeout(() => {
+          puzzleActivitySaveTimerRef.current = null;
+          void saveCloudPuzzleActivity(uid, clean).catch(() => {});
+        }, 1200);
+      }
     },
     []
   );
@@ -3110,6 +3155,8 @@ export default function Home() {
             animationsEnabled={prefs.animationsEnabled}
             showCoordinates={prefs.showCoordinates}
             isSignedIn={Boolean(user)}
+            puzzleActivity={puzzleActivity}
+            onPuzzleActivityChange={handlePuzzleActivityChange}
             onUpdatePuzzle={handleUpdatePuzzle}
             onDeletePuzzle={handleDeletePuzzle}
           />

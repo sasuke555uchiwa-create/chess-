@@ -392,13 +392,17 @@ export interface ExplorerMove {
   drawsPct: number;
   blackPct: number;
   totalGames: number;
+  averageRating?: number;
+  opening?: { eco: string; name: string } | null;
 }
 
 export interface ExplorerResponse {
-  source: "masters" | "lichess" | "none";
+  source: "masters" | "lichess" | "local" | "none";
   opening?: { eco: string; name: string } | null;
   totalGames: number;
   moves: ExplorerMove[];
+  rateLimited?: boolean;
+  cached?: boolean;
 }
 
 export interface TablebaseMove {
@@ -606,5 +610,59 @@ export interface CoachChatSession {
   messages: CoachChatMessage[];
   updatedAt: string;
 }
+
+export type PuzzleDifficulty = "easier" | "normal" | "harder";
+
+export type UnifiedPuzzleSource =
+  | "lichess-daily"
+  | "lichess-live"
+  | "chesscom-daily"
+  | "chesscom-random"
+  | "seed";
+
+/**
+ * Lichess-schema puzzle format:
+ * - `fen`: position BEFORE opponent's setup move (`moves[0]`)
+ * - `moves[0]`: opponent's setup move (auto-applied on board load)
+ * - `moves[1], moves[3], ...`: player's solution moves (UCI)
+ * - `moves[2], moves[4], ...`: opponent's forced replies (UCI)
+ */
+export interface UnifiedPuzzle {
+  id: string;
+  fen: string;
+  moves: string[];
+  rating: number;
+  themes: string[];
+  openingTags: string[];
+  gameUrl?: string;
+  title?: string;
+  source: UnifiedPuzzleSource;
+}
+
+export interface PuzzleApiResponse {
+  puzzle: UnifiedPuzzle | null;
+  fallback?: boolean;
+  rateLimited?: boolean;
+  cached?: boolean;
+  error?: string;
+}
+
+export interface DailyPuzzleStatus {
+  date: string;
+  puzzleId: string;
+  solved: boolean;
+  attempts: number;
+  updatedAt: string;
+}
+
+export interface PuzzleActivityState {
+  id: "progress";
+  rating: number;
+  solvedIds: string[];
+  attemptedIds: string[];
+  dailyStatus: DailyPuzzleStatus | null;
+  updatedAt: string;
+}
+
 
 

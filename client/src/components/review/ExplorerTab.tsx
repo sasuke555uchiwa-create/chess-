@@ -7,13 +7,17 @@ import {
 } from "@shared/chess";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { formatEvalDisplay, type EngineLine } from "@/lib/chessEngine";
+import {
+  fetchExplorerMoves,
+  formatExplorerGameCount,
+  getCachedExplorerMoves,
+  type ExplorerSourceMode,
+} from "@/lib/explorerApi";
 import type { TranslationKey } from "@/lib/i18n";
 import { getLocalizedOpeningName } from "@/lib/openingBook";
 import { MoveBadgeIcon } from "../MoveBadgeIcon";
 import { ORDERED_BADGES } from "./constants";
 
-// Client-side Map caches keyed by FEN for instant navigation with zero duplicate requests
-const explorerClientCache = new Map<string, ExplorerResponse>();
 const tablebaseClientCache = new Map<string, TablebaseResponse>();
 
 export type ExplorerViewMode = "engine" | "openings" | "tablebase";
@@ -74,8 +78,10 @@ export const ExplorerTab = memo(function ExplorerTab({
   const isTablebaseEligible = pieceCount <= 7;
   const localizedOpeningName = getLocalizedOpeningName(openingInfo, language);
 
+  const [explorerSource, setExplorerSource] =
+    useState<ExplorerSourceMode>("masters");
   const [explorerData, setExplorerData] = useState<ExplorerResponse | null>(
-    () => explorerClientCache.get(activeFen) ?? null
+    () => getCachedExplorerMoves(activeFen, "masters")
   );
   const [tablebaseData, setTablebaseData] = useState<TablebaseResponse | null>(
     () => tablebaseClientCache.get(activeFen) ?? null
@@ -106,7 +112,7 @@ export const ExplorerTab = memo(function ExplorerTab({
         setCloudLoading(false);
         return;
       }
-      const cachedExp = explorerClientCache.get(activeFen);
+      const cachedExp = getCachedExplorerMoves(activeFen, explorerSource);
       if (cachedExp) {
         setExplorerData(cachedExp);
         setCloudLoading(false);
@@ -131,13 +137,12 @@ export const ExplorerTab = memo(function ExplorerTab({
             setTablebaseData(json);
           }
         } else if (mode === "openings" && !isTablebaseEligible) {
-          const res = await fetch(
-            `/api/explorer?fen=${encodeURIComponent(activeFen)}`,
-            { signal: controller.signal }
+          const json = await fetchExplorerMoves(
+            activeFen,
+            explorerSource,
+            controller.signal
           );
-          if (active && res.ok) {
-            const json = (await res.json()) as ExplorerResponse;
-            explorerClientCache.set(activeFen, json);
+          if (active) {
             setExplorerData(json);
           }
         }
@@ -146,14 +151,14 @@ export const ExplorerTab = memo(function ExplorerTab({
       } finally {
         if (active) setCloudLoading(false);
       }
-    }, 220);
+    }, 180);
 
     return () => {
       active = false;
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [activeFen, mode, isTablebaseEligible]);
+  }, [activeFen, mode, explorerSource, isTablebaseEligible]);
 
   if (mode === "engine") {
     return (
@@ -241,7 +246,7 @@ export const ExplorerTab = memo(function ExplorerTab({
 
   if (mode === "openings") {
     return (
-      <div className="space-y-3">
+      <div className="space-y-3" data-testid="analyze-explorer-openings">
         {openingInfo && localizedOpeningName && (
           <div className="rounded-lg bg-[var(--surface-2)]/70 border border-[var(--border-subtle)] p-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -255,7 +260,10 @@ export const ExplorerTab = memo(function ExplorerTab({
                 </div>
               </div>
             </div>
-            <span className="font-mono tabular-nums text-xs font-bold text-[var(--accent-primary)] shrink-0">
+            <span
+              dir="ltr"
+              className="font-mono tabular-nums text-xs font-bold text-[var(--accent-primary)] shrink-0"
+            >
               {openingInfo.eco}
             </span>
           </div>
@@ -267,9 +275,45 @@ export const ExplorerTab = memo(function ExplorerTab({
               <BookOpen className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
               <span>{t("explorer.title")}</span>
             </h3>
-            {cloudLoading && (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
-            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {cloudLoading && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
+              )}
+              <div
+                role="tablist"
+                aria-label={t("explorer.sourceToggleAria")}
+                className="inline-flex items-center gap-0.5 p-0.5 rounded-md bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={explorerSource === "masters"}
+                  data-testid="explorer-source-masters"
+                  onClick={() => setExplorerSource("masters")}
+                  className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
+                    explorerSource === "masters"
+                      ? "bg-[var(--accent-primary)] text-white font-bold"
+                      : "text-[var(--text-muted)] hover:text-white"
+                  }`}
+                >
+                  {t("explorer.source.masters")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={explorerSource === "lichess"}
+                  data-testid="explorer-source-lichess"
+                  onClick={() => setExplorerSource("lichess")}
+                  className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
+                    explorerSource === "lichess"
+                      ? "bg-[var(--accent-primary)] text-white font-bold"
+                      : "text-[var(--text-muted)] hover:text-white"
+                  }`}
+                >
+                  {t("explorer.source.lichess")}
+                </button>
+              </div>
+            </div>
           </div>
 
           {isTablebaseEligible ? (
@@ -278,18 +322,23 @@ export const ExplorerTab = memo(function ExplorerTab({
             </p>
           ) : explorerData && explorerData.moves.length > 0 ? (
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] gap-2">
                 <span className="truncate">
                   {explorerData.source === "masters"
                     ? t("explorer.source.masters")
-                    : t("explorer.source.lichess")}
+                    : explorerData.source === "local"
+                      ? t("explorer.source.local")
+                      : t("explorer.source.lichess")}
                   {explorerData.opening?.name
                     ? ` · ${explorerData.opening.name}`
                     : ""}
                 </span>
-                <span className="font-mono tabular-nums shrink-0">
+                <span
+                  dir="ltr"
+                  className="font-mono tabular-nums shrink-0"
+                >
                   {t("explorer.totalGames", {
-                    count: explorerData.totalGames.toLocaleString("en-US"),
+                    count: formatExplorerGameCount(explorerData.totalGames),
                   })}
                 </span>
               </div>
@@ -300,18 +349,39 @@ export const ExplorerTab = memo(function ExplorerTab({
                     key={m.uci}
                     type="button"
                     onClick={() => onApplyBestMove(m.uci)}
-                    className="w-full rounded-md bg-[var(--surface-1)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] px-2.5 py-2 space-y-1.5 text-xs"
+                    className="w-full rounded-md bg-[var(--surface-1)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] px-2.5 py-2 space-y-1.5 text-xs transition-colors"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span dir="ltr" className="font-mono font-bold text-white">
-                        {m.san}
-                      </span>
-                      <span className="font-mono tabular-nums text-[11px] text-[var(--text-muted)]">
-                        {m.whitePct}% / {m.drawsPct}% / {m.blackPct}% ·{" "}
-                        {m.totalGames.toLocaleString("en-US")}
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          dir="ltr"
+                          className="font-mono font-bold text-white"
+                        >
+                          {m.san}
+                        </span>
+                        {typeof m.averageRating === "number" && (
+                          <span
+                            dir="ltr"
+                            className="font-mono tabular-nums text-[10px] text-[var(--text-muted)]"
+                          >
+                            {m.averageRating}
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        dir="ltr"
+                        className="font-mono tabular-nums text-[11px] text-[var(--text-muted)] shrink-0"
+                      >
+                        {explorerData.source !== "local"
+                          ? `${m.whitePct}% / ${m.drawsPct}% / ${m.blackPct}% · `
+                          : ""}
+                        {formatExplorerGameCount(m.totalGames)}
                       </span>
                     </div>
-                    <div className="w-full h-1.5 rounded-full overflow-hidden flex bg-[var(--surface-2)]">
+                    <div
+                      dir="ltr"
+                      className="w-full h-1.5 rounded-full overflow-hidden flex bg-[var(--surface-2)]"
+                    >
                       <div
                         className="bg-[#EFF4F8]"
                         style={{ width: `${m.whitePct}%` }}
@@ -335,6 +405,10 @@ export const ExplorerTab = memo(function ExplorerTab({
             </p>
           )}
         </div>
+
+        <p className="text-center text-[10px] text-[var(--text-muted)]/85">
+          {t("attribution.openData")}
+        </p>
       </div>
     );
   }
@@ -366,12 +440,18 @@ export const ExplorerTab = memo(function ExplorerTab({
               {translateTablebaseCategory(tablebaseData.category, t)}
             </span>
             {typeof tablebaseData.dtm === "number" && (
-              <span className="font-mono tabular-nums text-[var(--text-muted)]">
+              <span
+                dir="ltr"
+                className="font-mono tabular-nums text-[var(--text-muted)]"
+              >
                 · {t("endgame.dtm")} {Math.abs(tablebaseData.dtm)}
               </span>
             )}
             {typeof tablebaseData.dtz === "number" && (
-              <span className="font-mono tabular-nums text-[var(--text-muted)]">
+              <span
+                dir="ltr"
+                className="font-mono tabular-nums text-[var(--text-muted)]"
+              >
                 · {t("endgame.dtz")} {Math.abs(tablebaseData.dtz)}
               </span>
             )}
@@ -393,7 +473,10 @@ export const ExplorerTab = memo(function ExplorerTab({
                   <span dir="ltr" className="font-mono font-bold text-white">
                     {m.san}
                   </span>
-                  <span className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
+                  <span
+                    dir="ltr"
+                    className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums"
+                  >
                     {translateTablebaseCategory(m.category, t)}
                     {typeof m.dtm === "number"
                       ? ` · M${Math.abs(m.dtm)}`

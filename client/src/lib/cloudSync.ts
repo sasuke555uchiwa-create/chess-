@@ -21,10 +21,12 @@ import type {
   LearningCourseProgress,
   LearningNodeStat,
   PlayerSummary,
+  PuzzleActivityState,
   TacticalPuzzle,
 } from "@shared/chess";
 import { normalizePgnForCache } from "./analysisCache";
 import { db, handleFirestoreError, OperationType } from "./firebase";
+import { sanitizePuzzleActivity } from "./puzzleSources";
 import {
   BOARD_THEMES,
   clampAnalysisDepth,
@@ -527,9 +529,57 @@ export async function fetchCloudPuzzles(uid: string): Promise<TacticalPuzzle[]> 
       limit(100)
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as TacticalPuzzle);
+    return snap.docs
+      .filter((d) => d.id !== "progress")
+      .map((d) => d.data() as TacticalPuzzle);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function fetchCloudPuzzleActivity(
+  uid: string
+): Promise<PuzzleActivityState | null> {
+  const path = `users/${uid}/puzzles/progress`;
+  try {
+    const snap = await getDoc(doc(db, "users", uid, "puzzles", "progress"));
+    if (!snap.exists()) return null;
+    return sanitizePuzzleActivity(snap.data() as Partial<PuzzleActivityState>);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveCloudPuzzleActivity(
+  uid: string,
+  state: PuzzleActivityState
+): Promise<void> {
+  const path = `users/${uid}/puzzles/progress`;
+  const ref = doc(db, "users", uid, "puzzles", "progress");
+  const clean = sanitizePuzzleActivity(state);
+  const payload = {
+    id: "progress" as const,
+    rating: clean.rating,
+    solvedIds: clean.solvedIds.slice(-500),
+    attemptedIds: clean.attemptedIds.slice(-500),
+    dailyStatus: clean.dailyStatus ?? null,
+    updatedAt: clean.updatedAt.slice(0, 64),
+  };
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, payload);
+    } else {
+      await updateDoc(ref, {
+        rating: payload.rating,
+        solvedIds: payload.solvedIds,
+        attemptedIds: payload.attemptedIds,
+        dailyStatus: payload.dailyStatus,
+        updatedAt: payload.updatedAt,
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
