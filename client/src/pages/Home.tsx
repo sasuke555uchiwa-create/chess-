@@ -45,6 +45,8 @@ import type {
   LearningCourseProgress,
   PlayerProfileInfo,
   PuzzleActivityState,
+  RepertoireCourseOverrides,
+  RepertoireOverrideEntry,
   TacticalPuzzle,
 } from "@shared/chess";
 import { useAuth } from "@/contexts/AuthContext";
@@ -69,6 +71,7 @@ import {
   clearCloudGeminiApiKey,
   deleteCloudGame,
   deleteCloudPuzzle,
+  deleteCloudRepertoireOverrideDoc,
   fetchCloudCoachChat,
   fetchCloudCoachProfile,
   fetchCloudGames,
@@ -77,6 +80,7 @@ import {
   fetchCloudPreferences,
   fetchCloudPuzzleActivity,
   fetchCloudPuzzles,
+  fetchCloudRepertoireOverrides,
   fetchCloudSharedReview,
   filterAndSearchHistoryGames,
   loadLocalGeminiApiKey,
@@ -92,12 +96,20 @@ import {
   saveCloudPreferences,
   saveCloudPuzzleActivity,
   saveCloudPuzzles,
+  saveCloudRepertoireOverrides,
   saveCloudSharedReview,
   saveLocalGeminiApiKey,
   updateCloudGameFavorite,
   updateCloudPuzzleProgress,
   type HistoryFilterTab,
 } from "@/lib/cloudSync";
+import {
+  loadLocalRepertoireOverrides,
+  mergeRepertoireOverridesMaps,
+  removeCourseRepertoireOverrides,
+  saveLocalRepertoireOverrides,
+  upsertCourseRepertoireOverride,
+} from "@/lib/repertoireOverrides";
 import {
   fetchChessComLinkedGames,
   fetchLichessUserGames,
@@ -202,6 +214,11 @@ export default function Home() {
   const [learningProgress, setLearningProgress] = useState<
     Record<string, LearningCourseProgress>
   >(() => loadAllLearningProgress());
+  const [repertoireOverrides, setRepertoireOverrides] = useState<
+    Record<string, RepertoireCourseOverrides>
+  >(() => loadLocalRepertoireOverrides());
+  const repertoireOverridesRef = useRef(repertoireOverrides);
+  repertoireOverridesRef.current = repertoireOverrides;
   const [coachProfile, setCoachProfile] = useState<CoachPlayerProfile | null>(
     () => loadLocalCoachProfile()
   );
@@ -432,6 +449,7 @@ export default function Home() {
       setHistory(loadSavedReviews());
       setPuzzles(loadLocalPuzzles());
       setLearningProgress(loadAllLearningProgress());
+      setRepertoireOverrides(loadLocalRepertoireOverrides());
       setCoachProfile(loadLocalCoachProfile());
       setCoachChat(loadLocalCoachChat());
       if (wasSignedInUidRef.current) {
@@ -458,6 +476,7 @@ export default function Home() {
       fetchCloudCoachChat(uid),
       fetchCloudGeminiApiKey(uid),
       fetchCloudPuzzleActivity(uid),
+      fetchCloudRepertoireOverrides(uid),
     ])
       .then(
         ([
@@ -469,6 +488,7 @@ export default function Home() {
           coachChatRes,
           geminiKeyRes,
           puzzleActivityRes,
+          repertoireRes,
         ]) => {
           if (cancelled) return;
 
@@ -542,6 +562,21 @@ export default function Home() {
             saveAllLearningProgress(merged);
             for (const item of unsyncedLocal.slice(0, 10)) {
               void saveCloudLearningProgress(uid, item).catch(() => {});
+            }
+          }
+
+          if (repertoireRes.status === "fulfilled") {
+            const cloudOverrides = repertoireRes.value;
+            const localOverrides = loadLocalRepertoireOverrides();
+            const { merged, unsyncedLocal } = mergeRepertoireOverridesMaps(
+              cloudOverrides,
+              localOverrides
+            );
+            repertoireOverridesRef.current = merged;
+            setRepertoireOverrides(merged);
+            saveLocalRepertoireOverrides(merged);
+            for (const item of unsyncedLocal.slice(0, 10)) {
+              void saveCloudRepertoireOverrides(uid, item).catch(() => {});
             }
           }
 
@@ -1553,6 +1588,46 @@ export default function Home() {
         }
         return nextMap;
       });
+    },
+    []
+  );
+
+  const handleSaveRepertoireOverride = useCallback(
+    (courseId: string, entry: RepertoireOverrideEntry) => {
+      const { nextMap, updatedCourse } = upsertCourseRepertoireOverride(
+        repertoireOverridesRef.current,
+        courseId,
+        entry
+      );
+      repertoireOverridesRef.current = nextMap;
+      setRepertoireOverrides(nextMap);
+      saveLocalRepertoireOverrides(nextMap);
+      const uid = userRef.current?.uid;
+      if (uid) {
+        void saveCloudRepertoireOverrides(uid, updatedCourse).catch(() => {});
+      }
+    },
+    []
+  );
+
+  const handleResetRepertoireOverrides = useCallback(
+    (courseId: string, fenKeys: string[]) => {
+      const { nextMap, updatedCourse } = removeCourseRepertoireOverrides(
+        repertoireOverridesRef.current,
+        courseId,
+        fenKeys
+      );
+      repertoireOverridesRef.current = nextMap;
+      setRepertoireOverrides(nextMap);
+      saveLocalRepertoireOverrides(nextMap);
+      const uid = userRef.current?.uid;
+      if (uid) {
+        if (updatedCourse) {
+          void saveCloudRepertoireOverrides(uid, updatedCourse).catch(() => {});
+        } else {
+          void deleteCloudRepertoireOverrideDoc(uid, courseId).catch(() => {});
+        }
+      }
     },
     []
   );
@@ -3126,6 +3201,7 @@ export default function Home() {
           <LotusLearnView
             linkedGames={effectiveLearnGames}
             progressMap={learningProgress}
+            repertoireOverrides={repertoireOverrides}
             themeKey={prefs.boardTheme}
             pieceStyle={prefs.pieceStyle}
             soundPack={prefs.soundPack}
@@ -3138,6 +3214,8 @@ export default function Home() {
             focusWeakestThree={learnFocusWeakest}
             onToggleFocusWeakest={setLearnFocusWeakest}
             onRecordDrillResult={handleRecordDrillResult}
+            onSaveRepertoireOverride={handleSaveRepertoireOverride}
+            onResetRepertoireOverrides={handleResetRepertoireOverrides}
             onGoToLinkedAccounts={() => {
               setActiveSection("analyze");
               setAnalyzeSubTab("linked");

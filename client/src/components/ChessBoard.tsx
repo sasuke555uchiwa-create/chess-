@@ -59,6 +59,12 @@ interface ChessBoardProps {
   lastMove?: { from: string; to: string } | null;
   moveClassification?: MoveClassification | null;
   bestMoveArrow?: { from: string; to: string } | null;
+  altMoveArrow?: {
+    from: string;
+    to: string;
+    color?: string;
+    opacity?: number;
+  } | null;
   threatArrow?: { from: string; to: string; color?: "orange" | "red" } | null;
   hintSquare?: string | null;
   showCoordinates?: boolean;
@@ -217,6 +223,7 @@ export const ChessBoard = memo(function ChessBoard({
   lastMove,
   moveClassification,
   bestMoveArrow,
+  altMoveArrow = null,
   threatArrow,
   hintSquare = null,
   showCoordinates = true,
@@ -1033,6 +1040,16 @@ export const ChessBoard = memo(function ChessBoard({
             <polygon points="0 0, 4 2, 0 4" fill="#6BB644" />
           </marker>
           <marker
+            id="arrow-alt-green"
+            markerWidth="4"
+            markerHeight="4"
+            refX="2.4"
+            refY="2"
+            orient="auto"
+          >
+            <polygon points="0 0, 4 2, 0 4" fill="#9ED870" />
+          </marker>
+          <marker
             id="arrow-green"
             markerWidth="4"
             markerHeight="4"
@@ -1105,6 +1122,44 @@ export const ChessBoard = memo(function ChessBoard({
                   strokeLinecap="round"
                   strokeOpacity="0.92"
                   markerEnd="url(#arrow-best)"
+                />
+              </g>
+            );
+          })()}
+
+        {altMoveArrow &&
+          (() => {
+            const p1 = squareToCoords(altMoveArrow.from, orientation);
+            const p2 = squareToCoords(altMoveArrow.to, orientation);
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            const len = Math.hypot(dx, dy) || 1;
+            const endX = p2.x - (dx / len) * 24;
+            const endY = p2.y - (dy / len) * 24;
+            const arrowColor = altMoveArrow.color || "#9ED870";
+            const arrowOpacity = altMoveArrow.opacity ?? 0.58;
+            return (
+              <g data-alt-arrow={`${altMoveArrow.from}-${altMoveArrow.to}`}>
+                <line
+                  x1={p1.x}
+                  y1={p1.y}
+                  x2={endX}
+                  y2={endY}
+                  stroke="#041E2E"
+                  strokeWidth="17"
+                  strokeLinecap="round"
+                  strokeOpacity="0.16"
+                />
+                <line
+                  x1={p1.x}
+                  y1={p1.y}
+                  x2={endX}
+                  y2={endY}
+                  stroke={arrowColor}
+                  strokeWidth="13"
+                  strokeLinecap="round"
+                  strokeOpacity={arrowOpacity}
+                  markerEnd="url(#arrow-alt-green)"
                 />
               </g>
             );

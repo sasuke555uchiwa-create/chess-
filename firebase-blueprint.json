@@ -311,6 +311,28 @@
         "updatedAt"
       ]
     },
+    "RepertoireCourseOverrides": {
+      "title": "RepertoireCourseOverrides",
+      "description": "Per-course personal repertoire move overrides keyed by normalized transposition FEN key.",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "overrides": {
+          "type": "object",
+          "description": "Map of normalized FEN key -> { fenKey, moveSan, moveUci, userEvalPawns, engineEvalPawns, updatedAt } (capped at 100 entries)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        }
+      },
+      "required": ["courseId", "overrides", "updatedAt"]
+    },
     "CoachPlayerProfile": {
       "title": "CoachPlayerProfile",
       "description": "Bulk 100-500 game Stockfish & statistical player profile for the AI Coach.",
@@ -469,6 +491,10 @@
     "/users/{userId}/learningProgress/{courseId}": {
       "schema": { "$ref": "#/entities/LearningCourseProgress" },
       "description": "Per-user opening trainer course progress, daily streak, XP, and spaced-repetition mastery."
+    },
+    "/users/{userId}/repertoireOverrides/{courseId}": {
+      "schema": { "$ref": "#/entities/RepertoireCourseOverrides" },
+      "description": "Per-user personal opening repertoire move overrides keyed by normalized FEN key (max 100 entries per course)."
     },
     "/users/{userId}/coachProfile/{profileId}": {
       "schema": { "$ref": "#/entities/CoachPlayerProfile" },

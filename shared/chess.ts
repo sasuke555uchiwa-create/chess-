@@ -508,6 +508,21 @@ export interface LearningCourseProgress {
   updatedAt: string;
 }
 
+export interface RepertoireOverrideEntry {
+  fenKey: string;
+  moveSan: string;
+  moveUci: string;
+  userEvalPawns: number;
+  engineEvalPawns: number;
+  updatedAt: string;
+}
+
+export interface RepertoireCourseOverrides {
+  courseId: string;
+  overrides: Record<string, RepertoireOverrideEntry>;
+  updatedAt: string;
+}
+
 export type CoachMistakePatternKey =
   | "hanging_pieces"
   | "king_safety"

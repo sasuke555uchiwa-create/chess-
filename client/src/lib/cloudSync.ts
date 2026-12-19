@@ -22,11 +22,13 @@ import type {
   LearningNodeStat,
   PlayerSummary,
   PuzzleActivityState,
+  RepertoireCourseOverrides,
   TacticalPuzzle,
 } from "@shared/chess";
 import { normalizePgnForCache } from "./analysisCache";
 import { db, handleFirestoreError, OperationType } from "./firebase";
 import { sanitizePuzzleActivity } from "./puzzleSources";
+import { sanitizeRepertoireCourseOverrides } from "./repertoireOverrides";
 import {
   BOARD_THEMES,
   clampAnalysisDepth,
@@ -795,6 +797,61 @@ export async function saveCloudLearningProgress(
     await setDoc(doc(db, "users", uid, "learningProgress", clean.courseId), clean);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchCloudRepertoireOverrides(
+  uid: string
+): Promise<Record<string, RepertoireCourseOverrides>> {
+  const path = `users/${uid}/repertoireOverrides`;
+  try {
+    const q = query(collection(db, "users", uid, "repertoireOverrides"), limit(40));
+    const snap = await getDocs(q);
+    const out: Record<string, RepertoireCourseOverrides> = {};
+    for (const d of snap.docs) {
+      const data = d.data() as Partial<RepertoireCourseOverrides>;
+      if (data && typeof d.id === "string") {
+        const clean = sanitizeRepertoireCourseOverrides(data, d.id);
+        if (Object.keys(clean.overrides).length > 0) {
+          out[clean.courseId] = clean;
+        }
+      }
+    }
+    return out;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function saveCloudRepertoireOverrides(
+  uid: string,
+  courseOverrides: RepertoireCourseOverrides
+): Promise<void> {
+  const clean = sanitizeRepertoireCourseOverrides(
+    courseOverrides,
+    courseOverrides.courseId
+  );
+  const path = `users/${uid}/repertoireOverrides/${clean.courseId}`;
+  try {
+    await setDoc(
+      doc(db, "users", uid, "repertoireOverrides", clean.courseId),
+      clean
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCloudRepertoireOverrideDoc(
+  uid: string,
+  courseId: string
+): Promise<void> {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(courseId)) return;
+  const path = `users/${uid}/repertoireOverrides/${courseId}`;
+  try {
+    await deleteDoc(doc(db, "users", uid, "repertoireOverrides", courseId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 

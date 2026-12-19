@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Loader2, Play } from "lucide-react";
-import type { ExplorerResponse } from "@shared/chess";
+import { Loader2, Play, RotateCcw } from "lucide-react";
+import type {
+  ExplorerResponse,
+  RepertoireCourseOverrides,
+} from "@shared/chess";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
   fetchExplorerMoves,
@@ -12,15 +15,22 @@ import {
   replayOpeningMovesToFen,
   type OpeningCourseLine,
 } from "@/lib/openingCourses";
+import { inspectLineRepertoireOverrides } from "@/lib/repertoireOverrides";
 
 interface LearnLinesListProps {
   lines: OpeningCourseLine[];
+  playerColor?: "w" | "b";
+  courseOverrides?: RepertoireCourseOverrides | null;
   onPracticeLine: (line: OpeningCourseLine) => void;
+  onResetLineOverride?: (fenKeys: string[]) => void;
 }
 
 export function LearnLinesList({
   lines,
+  playerColor = "w",
+  courseOverrides = null,
   onPracticeLine,
+  onResetLineOverride,
 }: LearnLinesListProps) {
   const { language, t } = useLanguage();
   const [source, setSource] = useState<ExplorerSourceMode>("masters");
@@ -125,6 +135,11 @@ export function LearnLinesList({
         const live = statsByLineId[line.id];
         const hasLiveMoves = live && live.moves.length > 0 && live.totalGames > 0;
         const totalGames = hasLiveMoves ? live.totalGames : 0;
+        const overrideInfo = inspectLineRepertoireOverrides(
+          line,
+          playerColor,
+          courseOverrides
+        );
 
         // Compute aggregate W/D/L from live moves when available, otherwise use line's baseline stats
         let wPct = line.masterStats.whitePct;
@@ -152,11 +167,16 @@ export function LearnLinesList({
           <div
             key={line.id}
             data-testid={`learn-line-${line.id}`}
-            className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3.5 sm:px-4 space-y-2.5"
+            data-custom-line={overrideInfo.isCustom ? "true" : "false"}
+            className={`rounded-xl bg-[var(--surface-1)] border p-3.5 sm:px-4 space-y-2.5 ${
+              overrideInfo.isCustom
+                ? "border-[#81B64C]/55"
+                : "border-[var(--border-subtle)]"
+            }`}
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span
                     dir="ltr"
                     className="font-mono text-[11px] font-bold text-[#A7E16C] shrink-0"
@@ -169,6 +189,14 @@ export function LearnLinesList({
                   <h3 className="text-xs sm:text-sm font-bold text-white truncate">
                     {getLocalizedCopy(line.name, language)}
                   </h3>
+                  {overrideInfo.isCustom && (
+                    <span
+                      data-testid={`learn-line-custom-badge-${line.id}`}
+                      className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-[#81B64C]/20 text-[#A7E16C] border border-[#81B64C]/40 shrink-0"
+                    >
+                      {t("learn.lines.customBadge")}
+                    </span>
+                  )}
                   {totalGames > 0 && live?.source !== "local" && (
                     <span
                       dir="ltr"
@@ -183,7 +211,9 @@ export function LearnLinesList({
                   dir="ltr"
                   className="font-mono text-[11px] text-[var(--text-secondary)] truncate"
                 >
-                  {line.lineMovesSan.join(" ")}
+                  {overrideInfo.isCustom
+                    ? overrideInfo.displayMovesSan.join(" ")
+                    : line.lineMovesSan.join(" ")}
                 </div>
 
                 <div className="space-y-1 max-w-md">
@@ -215,14 +245,28 @@ export function LearnLinesList({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onPracticeLine(line)}
-                className="btn-chess-secondary px-4 py-2 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <Play className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                <span>{t("learn.practiceBtn")}</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {overrideInfo.isCustom && onResetLineOverride && (
+                  <button
+                    type="button"
+                    data-testid={`learn-line-reset-${line.id}`}
+                    onClick={() => onResetLineOverride(overrideInfo.overriddenKeys)}
+                    className="btn-chess-secondary px-3 py-2 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap text-[#FDE68A] border-[#F7C631]/35 hover:border-[#F7C631]/60"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{t("learn.lines.resetDefault")}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onPracticeLine(line)}
+                  className="btn-chess-secondary px-4 py-2 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                >
+                  <Play className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <span>{t("learn.practiceBtn")}</span>
+                </button>
+              </div>
             </div>
 
             {/* Live Candidate Next Moves from Opening Explorer */}

@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Flame,
   Lightbulb,
+  Loader2,
   Play,
   RotateCcw,
   Search,
@@ -18,10 +19,13 @@ import {
   Sparkles,
   Trophy,
 } from "lucide-react";
+import { toast } from "sonner";
 import type {
   CoachOpeningStat,
   ExternalLinkedGame,
   LearningCourseProgress,
+  RepertoireCourseOverrides,
+  RepertoireOverrideEntry,
 } from "@shared/chess";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
@@ -60,6 +64,14 @@ import {
 import { ChessBoard } from "@/components/ChessBoard";
 import { LearnLinesList } from "@/components/learn/LearnLinesList";
 import { MiniChessBoard } from "@/components/MiniChessBoard";
+import { fetchExplorerMoves, getCachedExplorerMoves } from "@/lib/explorerApi";
+import {
+  buildLinkedGameOpeningMoveCounts,
+  evaluateDrillMoveTier,
+  fetchDynamicContinuationStep,
+  findLinkedGameRepertoireSuggestion,
+  normalizeRepertoireFenKey,
+} from "@/lib/repertoireOverrides";
 
 type LearnSubTab = "course" | "critical" | "lines";
 type CompareViewMode = "both" | "best" | "played";
@@ -75,6 +87,21 @@ interface WrongMoveComparison {
   bestEval: number;
   playedEval: number;
   explanation: string;
+}
+
+interface AltMoveComparison {
+  source: "played" | "linked_games";
+  fenBefore: string;
+  fenAfterBest: string;
+  fenAfterAlt: string;
+  bestSan: string;
+  altSan: string;
+  altUci: string;
+  bestArrow: { from: string; to: string };
+  altArrow: { from: string; to: string };
+  engineEval: number;
+  userEval: number;
+  linkedGameCount: number;
 }
 
 interface ActiveDrillSession {
@@ -97,6 +124,7 @@ interface ActiveDrillSession {
 interface LotusLearnViewProps {
   linkedGames: ExternalLinkedGame[];
   progressMap: Record<string, LearningCourseProgress>;
+  repertoireOverrides?: Record<string, RepertoireCourseOverrides>;
   themeKey: BoardThemeKey;
   pieceStyle: PieceStyleKey;
   soundPack: SoundPackKey;
@@ -113,6 +141,11 @@ interface LotusLearnViewProps {
     nodeId: string,
     cleanSolve: boolean
   ) => void;
+  onSaveRepertoireOverride?: (
+    courseId: string,
+    entry: RepertoireOverrideEntry
+  ) => void;
+  onResetRepertoireOverrides?: (courseId: string, fenKeys: string[]) => void;
   onGoToLinkedAccounts: () => void;
   onDrillFocusChange?: (focused: boolean) => void;
 }
@@ -131,6 +164,7 @@ const ALL_STATIC_COURSES: OpeningCourseDefinition[] = [
 export function LotusLearnView({
   linkedGames,
   progressMap,
+  repertoireOverrides = {},
   themeKey,
   pieceStyle,
   soundPack,
@@ -143,6 +177,8 @@ export function LotusLearnView({
   focusWeakestThree = false,
   onToggleFocusWeakest,
   onRecordDrillResult,
+  onSaveRepertoireOverride,
+  onResetRepertoireOverrides,
   onGoToLinkedAccounts,
   onDrillFocusChange,
 }: LotusLearnViewProps) {
@@ -184,14 +220,19 @@ export function LotusLearnView({
     to: string;
   } | null>(null);
   const [wrongComparison, setWrongComparison] = useState<WrongMoveComparison | null>(null);
+  const [altComparison, setAltComparison] = useState<AltMoveComparison | null>(null);
+  const [switchLineSheetOpen, setSwitchLineSheetOpen] = useState(false);
+  const [loadingContinuation, setLoadingContinuation] = useState(false);
   const [compareView, setCompareView] = useState<CompareViewMode>("both");
   const [drillStatus, setDrillStatus] = useState<
-    "playing" | "wrong" | "waiting_reply" | "completed"
+    "playing" | "wrong" | "alternative" | "waiting_reply" | "completed"
   >("playing");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [usedHelpInDrill, setUsedHelpInDrill] = useState(false);
 
   const timersRef = useRef<number[]>([]);
+  const dismissedSuggestionsRef = useRef<Set<string>>(new Set());
+  const continuationAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     onDrillFocusChange?.(Boolean(activeDrill));
@@ -227,6 +268,35 @@ export function LotusLearnView({
       allCourses.find((c) => c.id === selectedCourseId) ??
       OPENING_HUB_COURSES[0],
     [allCourses, selectedCourseId]
+  );
+
+  const courseOverrides = useMemo(
+    () => repertoireOverrides[activeCourse.id] ?? null,
+    [repertoireOverrides, activeCourse.id]
+  );
+
+  const linkedGameMoveCounts = useMemo(
+    () => buildLinkedGameOpeningMoveCounts(linkedGames),
+    [linkedGames]
+  );
+
+  const resolveExpectedSanWithOverride = useCallback(
+    (fenBefore: string, fallbackSan: string, overridesDoc?: RepertoireCourseOverrides | null) => {
+      const targetOverrides = overridesDoc ?? courseOverrides;
+      if (!targetOverrides?.overrides) return fallbackSan;
+      const key = normalizeRepertoireFenKey(fenBefore);
+      const custom = targetOverrides.overrides[key];
+      if (!custom?.moveSan) return fallbackSan;
+      try {
+        const c = new Chess(fenBefore);
+        const mv = c.move(custom.moveSan);
+        if (mv) return mv.san;
+      } catch {
+        // fallback if illegal for this position
+      }
+      return fallbackSan;
+    },
+    [courseOverrides]
   );
 
   const courseProgress = useMemo(
@@ -308,6 +378,8 @@ export function LotusLearnView({
         startFen = replayOpeningMovesToFen([], session.setupFen);
       }
 
+      continuationAbortRef.current?.abort();
+      continuationAbortRef.current = null;
       setActiveDrill(session);
       setBoardFen(startFen);
       setStepIdx(0);
@@ -315,6 +387,9 @@ export function LotusLearnView({
       setHintSquare(null);
       setBestMoveArrow(null);
       setWrongComparison(null);
+      setAltComparison(null);
+      setSwitchLineSheetOpen(false);
+      setLoadingContinuation(false);
       setCompareView("both");
       setDrillStatus("playing");
       setFeedback(null);
@@ -322,6 +397,75 @@ export function LotusLearnView({
     },
     [clearTimers]
   );
+
+  // Pre-warm Explorer Masters cache for the active drill position so Tier 2 checks are instant
+  useEffect(() => {
+    if (!activeDrill || !boardFen) return;
+    if (drillStatus !== "playing" && drillStatus !== "alternative") return;
+    const targetFen =
+      drillStatus === "alternative" && altComparison
+        ? altComparison.fenBefore
+        : boardFen;
+    if (getCachedExplorerMoves(targetFen, "masters")) return;
+    const controller = new AbortController();
+    void fetchExplorerMoves(targetFen, "masters", controller.signal).catch(
+      () => {}
+    );
+    return () => controller.abort();
+  }, [activeDrill, boardFen, drillStatus, altComparison]);
+
+  // Proactive Smart Suggestion from user's Linked Games (>= 3x solid alternative)
+  useEffect(() => {
+    if (!activeDrill || drillStatus !== "playing") return;
+    if (altComparison || wrongComparison || switchLineSheetOpen || usedHelpInDrill) return;
+    const currentStep = activeDrill.steps[stepIdx];
+    if (!currentStep || !boardFen) return;
+
+    const fenKey = normalizeRepertoireFenKey(boardFen);
+    // Do not nag if user already adopted a custom line or dismissed this session
+    if (courseOverrides?.overrides?.[fenKey]) return;
+    if (dismissedSuggestionsRef.current.has(fenKey)) return;
+
+    const cached = getCachedExplorerMoves(boardFen, "masters");
+    const suggestion = findLinkedGameRepertoireSuggestion({
+      fenBefore: boardFen,
+      expectedSan: currentStep.expectedSan,
+      linkedGameCounts: linkedGameMoveCounts,
+      minCount: 3,
+      explorerMoves: cached?.moves ?? null,
+    });
+    if (!suggestion) return;
+
+    const r = suggestion.evalResult;
+    setAltComparison({
+      source: "linked_games",
+      fenBefore: r.fenBefore,
+      fenAfterBest: r.fenAfterBest,
+      fenAfterAlt: r.fenAfterPlayed,
+      bestSan: r.bestSan,
+      altSan: r.playedSan,
+      altUci: r.playedUci,
+      bestArrow: r.bestArrow,
+      altArrow: r.playedArrow,
+      engineEval: r.engineEvalPawns,
+      userEval: r.userEvalPawns,
+      linkedGameCount: suggestion.count,
+    });
+    setCompareView("both");
+    setBestMoveArrow(r.bestArrow);
+    setDrillStatus("alternative");
+  }, [
+    activeDrill,
+    altComparison,
+    boardFen,
+    courseOverrides,
+    drillStatus,
+    linkedGameMoveCounts,
+    stepIdx,
+    switchLineSheetOpen,
+    usedHelpInDrill,
+    wrongComparison,
+  ]);
 
   const startNodeDrill = useCallback(
     (node: OpeningCourseNode, courseOverride?: OpeningCourseDefinition) => {
@@ -473,17 +617,177 @@ export function LotusLearnView({
     setFeedback(null);
   }, [wrongComparison]);
 
+  const handleStayOnTrack = useCallback(() => {
+    if (!altComparison) return;
+    const fenKey = normalizeRepertoireFenKey(altComparison.fenBefore);
+    dismissedSuggestionsRef.current.add(fenKey);
+    setSwitchLineSheetOpen(false);
+    setBoardFen(altComparison.fenBefore);
+    setLastMove(null);
+    setBestMoveArrow(null);
+    setAltComparison(null);
+    setCompareView("both");
+    setDrillStatus("playing");
+    setFeedback(null);
+  }, [altComparison]);
+
+  const handleAdoptNewLine = useCallback(async () => {
+    if (!altComparison || !activeDrill) return;
+    const target = altComparison;
+    const fenKey = normalizeRepertoireFenKey(target.fenBefore);
+    const nowIso = new Date().toISOString();
+
+    // 1) Save personal repertoire override (localStorage + Cloud Firestore)
+    onSaveRepertoireOverride?.(activeCourse.id, {
+      fenKey,
+      moveSan: target.altSan,
+      moveUci: target.altUci,
+      userEvalPawns: target.userEval,
+      engineEvalPawns: target.engineEval,
+      updatedAt: nowIso,
+    });
+
+    toast.success(t("learn.switch.savedToast", { move: target.altSan }));
+
+    // 2) Immediately play the adopted move on the board & close modal
+    setSwitchLineSheetOpen(false);
+    setAltComparison(null);
+    setWrongComparison(null);
+    setHintSquare(null);
+    setBestMoveArrow(null);
+    setCompareView("both");
+    setBoardFen(target.fenAfterAlt);
+    setLastMove({ from: target.altArrow.from, to: target.altArrow.to });
+    playChessSound(
+      target.altSan.includes("x") ? "capture" : "move",
+      soundEnabled,
+      soundPack
+    );
+
+    // 3) Dynamically fetch next continuation moves from Lichess Explorer (with local CC0 book / 1-ply fallback)
+    setLoadingContinuation(true);
+    setDrillStatus("waiting_reply");
+    setFeedback(t("learn.lines.loadingContinuation"));
+
+    continuationAbortRef.current?.abort();
+    const controller = new AbortController();
+    continuationAbortRef.current = controller;
+
+    try {
+      const cont = await fetchDynamicContinuationStep(
+        target.fenAfterAlt,
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
+
+      if (!cont.opponentReplySan) {
+        setLoadingContinuation(false);
+        setDrillStatus("completed");
+        setFeedback(t("learn.correctMove", { san: target.altSan }));
+        playChessSound("brilliant", soundEnabled, soundPack);
+        onRecordDrillResult(activeCourse.id, activeDrill.id, true);
+        setDailyWorkout(
+          recordDailyWorkoutCompletion(`${activeCourse.id}:${activeDrill.id}`)
+        );
+        return;
+      }
+
+      // Play opponent reply immediately with subtle animation
+      let fenAfterOpp = target.fenAfterAlt;
+      let oppFromTo: { from: string; to: string } | null = null;
+      let oppSanPlayed = cont.opponentReplySan;
+      try {
+        const c2 = new Chess(target.fenAfterAlt);
+        const oppMove = c2.move(cont.opponentReplySan);
+        if (oppMove) {
+          fenAfterOpp = c2.fen();
+          oppFromTo = { from: oppMove.from, to: oppMove.to };
+          oppSanPlayed = oppMove.san;
+        }
+      } catch {
+        // ignore
+      }
+
+      const replyTimer = window.setTimeout(() => {
+        if (controller.signal.aborted) return;
+        setBoardFen(fenAfterOpp);
+        if (oppFromTo) setLastMove(oppFromTo);
+        playChessSound(
+          oppSanPlayed.includes("x") ? "capture" : "move",
+          soundEnabled,
+          soundPack
+        );
+        setLoadingContinuation(false);
+
+        if (cont.nextExpectedSan) {
+          const nextStepIdx = stepIdx + 1;
+          setActiveDrill((prev) => {
+            if (!prev) return prev;
+            const kept = prev.steps.slice(0, stepIdx);
+            kept.push({
+              expectedSan: target.altSan,
+              opponentReplySan: oppSanPlayed,
+              explanation: `${t("learn.lines.customBadge")}: ${target.altSan}`,
+            });
+            kept.push({
+              expectedSan: cont.nextExpectedSan!,
+              opponentReplySan: cont.nextOpponentReplySan ?? undefined,
+              explanation: `${t("learn.lines.customBadge")}: ${cont.nextExpectedSan}`,
+            });
+            return { ...prev, steps: kept };
+          });
+          setStepIdx(nextStepIdx);
+          setDrillStatus("playing");
+          setFeedback(t("learn.yourTurn"));
+        } else {
+          setDrillStatus("completed");
+          setFeedback(t("learn.correctMove", { san: target.altSan }));
+          playChessSound("brilliant", soundEnabled, soundPack);
+          onRecordDrillResult(activeCourse.id, activeDrill.id, true);
+          setDailyWorkout(
+            recordDailyWorkoutCompletion(`${activeCourse.id}:${activeDrill.id}`)
+          );
+        }
+      }, 360);
+      timersRef.current.push(replyTimer);
+    } catch {
+      if (!controller.signal.aborted) {
+        setLoadingContinuation(false);
+        setDrillStatus("completed");
+        setFeedback(t("learn.correctMove", { san: target.altSan }));
+      }
+    }
+  }, [
+    activeCourse.id,
+    activeDrill,
+    altComparison,
+    onRecordDrillResult,
+    onSaveRepertoireOverride,
+    soundEnabled,
+    soundPack,
+    stepIdx,
+    t,
+  ]);
+
   const handleDrillMove = useCallback(
     (from: string, to: string, promotion?: string): boolean => {
       if (!activeDrill) return false;
-      if (drillStatus !== "playing" && drillStatus !== "wrong") return false;
+      if (
+        drillStatus !== "playing" &&
+        drillStatus !== "wrong" &&
+        drillStatus !== "alternative"
+      ) {
+        return false;
+      }
       const currentStep = activeDrill.steps[stepIdx];
       if (!currentStep) return false;
 
       const baseFen =
         drillStatus === "wrong" && wrongComparison
           ? wrongComparison.fenBefore
-          : boardFen;
+          : drillStatus === "alternative" && altComparison
+            ? altComparison.fenBefore
+            : boardFen;
 
       let chess: Chess;
       try {
@@ -500,27 +804,65 @@ export function LotusLearnView({
       }
       if (!played) return false;
 
-      const isExpected = played.san === currentStep.expectedSan;
+      const effectiveExpectedSan = resolveExpectedSanWithOverride(
+        baseFen,
+        currentStep.expectedSan
+      );
+      const fenKey = normalizeRepertoireFenKey(baseFen);
+      const cachedExplorer = getCachedExplorerMoves(baseFen, "masters");
+      const tierEval = evaluateDrillMoveTier({
+        fenBefore: baseFen,
+        playedSan: played.san,
+        expectedSan: effectiveExpectedSan,
+        explorerMoves: cachedExplorer?.moves ?? null,
+        linkedGameAltCounts: linkedGameMoveCounts[fenKey] ?? null,
+      });
 
+      const isExpected = played.san === effectiveExpectedSan;
+
+      // TIER 2 — Good Alternative (do NOT mark red/wrong!)
+      if (!isExpected && tierEval && tierEval.tier === "alternative") {
+        setWrongComparison(null);
+        setAltComparison({
+          source: "played",
+          fenBefore: baseFen,
+          fenAfterBest: tierEval.fenAfterBest,
+          fenAfterAlt: tierEval.fenAfterPlayed,
+          bestSan: tierEval.bestSan,
+          altSan: tierEval.playedSan,
+          altUci: tierEval.playedUci,
+          bestArrow: tierEval.bestArrow,
+          altArrow: tierEval.playedArrow,
+          engineEval: tierEval.engineEvalPawns,
+          userEval: tierEval.userEvalPawns,
+          linkedGameCount: tierEval.linkedGameCount,
+        });
+        setSwitchLineSheetOpen(false);
+        setCompareView("both");
+        setBoardFen(baseFen);
+        setLastMove(null);
+        setHintSquare(null);
+        setBestMoveArrow(tierEval.bestArrow);
+        setDrillStatus("alternative");
+        setFeedback(
+          t("learn.alt.prompt", {
+            best: tierEval.bestSan,
+            played: tierEval.playedSan,
+          })
+        );
+        playChessSound("move", soundEnabled, soundPack);
+        return true;
+      }
+
+      // TIER 3 — True Mistake / Blunder
       if (!isExpected) {
-        // Compute exact best move arrow & fenAfterBest for interactive comparison
-        let bestArrow = { from: played.from, to: played.to };
-        let fenAfterBest = baseFen;
-        try {
-          const bestChess = new Chess(baseFen);
-          const bestMove = bestChess.move(currentStep.expectedSan);
-          if (bestMove) {
-            bestArrow = { from: bestMove.from, to: bestMove.to };
-            fenAfterBest = bestChess.fen();
-          }
-        } catch {
-          // fallback
-        }
+        const bestArrow = tierEval?.bestArrow ?? { from: played.from, to: played.to };
+        const fenAfterBest = tierEval?.fenAfterBest ?? baseFen;
 
         const refutation = computeOpeningDrillRefutation({
           fenBeforeWrong: baseFen,
           playedSan: played.san,
-          expectedSan: currentStep.expectedSan,
+          expectedSan: effectiveExpectedSan,
           blunderSan: currentStep.blunderSan,
           opponentPunishmentSan: currentStep.opponentReplySan,
           explanation: currentStep.explanation,
@@ -532,18 +874,20 @@ export function LotusLearnView({
           fenBefore: baseFen,
           fenAfterBest,
           fenAfterPlayed: playedFen,
-          bestSan: currentStep.expectedSan,
+          bestSan: effectiveExpectedSan,
           playedSan: played.san,
           bestArrow,
           playedArrow: { from: played.from, to: played.to, color: "red" },
-          bestEval: estimatePositionEvalPawns(fenAfterBest),
-          playedEval: estimatePositionEvalPawns(playedFen),
+          bestEval: tierEval?.engineEvalPawns ?? estimatePositionEvalPawns(fenAfterBest),
+          playedEval: tierEval?.userEvalPawns ?? estimatePositionEvalPawns(playedFen),
           explanation:
             currentStep.blunderSan && played.san === currentStep.blunderSan
               ? currentStep.explanation
               : refutation.whyFails,
         };
 
+        setAltComparison(null);
+        setSwitchLineSheetOpen(false);
         setWrongComparison(comparison);
         setCompareView("both");
         setBoardFen(baseFen);
@@ -555,15 +899,17 @@ export function LotusLearnView({
         setFeedback(
           t("learn.focus.mistakeBetter", {
             played: played.san,
-            best: currentStep.expectedSan,
+            best: effectiveExpectedSan,
           })
         );
         playChessSound("blunder", soundEnabled, soundPack);
         return true;
       }
 
-      // Exact repertoire move!
+      // TIER 1 — Exact repertoire move!
       setWrongComparison(null);
+      setAltComparison(null);
+      setSwitchLineSheetOpen(false);
       setCompareView("both");
       setHintSquare(null);
       setBestMoveArrow(null);
@@ -645,10 +991,13 @@ export function LotusLearnView({
     [
       activeCourse.id,
       activeDrill,
+      altComparison,
       boardFen,
       drillStatus,
       language,
+      linkedGameMoveCounts,
       onRecordDrillResult,
+      resolveExpectedSanWithOverride,
       soundEnabled,
       soundPack,
       stepIdx,
@@ -665,12 +1014,15 @@ export function LotusLearnView({
     const targetFen =
       drillStatus === "wrong" && wrongComparison
         ? wrongComparison.fenBefore
-        : boardFen;
+        : drillStatus === "alternative" && altComparison
+          ? altComparison.fenBefore
+          : boardFen;
+    const expected = resolveExpectedSanWithOverride(targetFen, step.expectedSan);
     try {
       const chess = new Chess(targetFen);
       const match = chess
         .moves({ verbose: true })
-        .find((m) => m.san === step.expectedSan);
+        .find((m) => m.san === expected);
       if (match) {
         setBoardFen(targetFen);
         setHintSquare(match.from);
@@ -680,13 +1032,20 @@ export function LotusLearnView({
     } catch {
       // ignore
     }
-  }, [activeDrill, boardFen, drillStatus, stepIdx, wrongComparison]);
+  }, [
+    activeDrill,
+    altComparison,
+    boardFen,
+    drillStatus,
+    resolveExpectedSanWithOverride,
+    stepIdx,
+    wrongComparison,
+  ]);
 
   const handleSelectComparePill = useCallback(
     (mode: "best" | "played") => {
       if (!wrongComparison) return;
       if (compareView === mode) {
-        // Toggle back to dual-arrow comparison on the position before the move
         setCompareView("both");
         setBoardFen(wrongComparison.fenBefore);
         setLastMove(null);
@@ -708,6 +1067,36 @@ export function LotusLearnView({
       }
     },
     [compareView, wrongComparison]
+  );
+
+  const handleSelectAltPill = useCallback(
+    (mode: "best" | "alt") => {
+      if (!altComparison) return;
+      if (mode === "alt") {
+        // Preview the alternative move and immediately open the Switch Line confirmation bottom sheet
+        setCompareView("played");
+        setBoardFen(altComparison.fenAfterAlt);
+        setLastMove({
+          from: altComparison.altArrow.from,
+          to: altComparison.altArrow.to,
+        });
+        setSwitchLineSheetOpen(true);
+        return;
+      }
+      if (compareView === "best") {
+        setCompareView("both");
+        setBoardFen(altComparison.fenBefore);
+        setLastMove(null);
+      } else {
+        setCompareView("best");
+        setBoardFen(altComparison.fenAfterBest);
+        setLastMove({
+          from: altComparison.bestArrow.from,
+          to: altComparison.bestArrow.to,
+        });
+      }
+    },
+    [altComparison, compareView]
   );
 
   const nodesByTier = useMemo(() => {
@@ -807,7 +1196,21 @@ export function LotusLearnView({
         ? null
         : wrongComparison
           ? wrongComparison.bestArrow
-          : bestMoveArrow;
+          : altComparison && compareView === "played"
+            ? null
+            : altComparison
+              ? altComparison.bestArrow
+              : bestMoveArrow;
+
+    const activeAltGreenArrow =
+      altComparison && (compareView === "both" || compareView === "played")
+        ? {
+            from: altComparison.altArrow.from,
+            to: altComparison.altArrow.to,
+            color: "#9ED870",
+            opacity: compareView === "both" ? 0.58 : 0.88,
+          }
+        : null;
 
     const activePlayedRedArrow =
       wrongComparison && (compareView === "both" || compareView === "played")
@@ -821,7 +1224,11 @@ export function LotusLearnView({
           ? "mistake"
           : wrongComparison && compareView === "best"
             ? "best"
-            : null;
+            : altComparison && compareView === "played"
+              ? "good"
+              : altComparison && compareView === "best"
+                ? "best"
+                : null;
 
     return (
       <section
@@ -871,38 +1278,91 @@ export function LotusLearnView({
         <div
           dir="ltr"
           data-testid="learn-focus-eval-bar"
+          style={{ direction: "ltr" }}
           className="flex items-center justify-between px-1 text-[11px] sm:text-xs font-mono tabular-nums"
         >
-          {wrongComparison ? (
-            <>
-              <span className="text-[#A7E16C] font-bold">
-                {t("learn.focus.bestEval", {
-                  val: formatEvalPawns(wrongComparison.bestEval),
-                })}
-              </span>
-              <span className="text-[#FCA5A5] font-bold">
-                {t("learn.focus.playedEval", {
-                  val: formatEvalPawns(wrongComparison.playedEval),
-                })}
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="text-[var(--text-muted)]">
-                {activeDrill.playerColor === "w"
-                  ? t("learn.playAsWhite")
-                  : t("learn.playAsBlack")}
-              </span>
-              <span
-                className="text-white font-bold"
-                style={{ unicodeBidi: "isolate" }}
-              >
-                {t("learn.focus.evalLabel", {
-                  val: `\u2066${formatEvalPawns(liveEvalPawns)}\u2069`,
-                })}
-              </span>
-            </>
-          )}
+          {(() => {
+            const renderEvalReadout = (
+              key: "learn.eval.engineMove" | "learn.eval.userMove",
+              val: number,
+              colorClass: string
+            ) => {
+              const sentinel = "__EVAL__";
+              const [before = "", after = ""] = t(key, {
+                eval: sentinel,
+              }).split(sentinel);
+              const formatted = formatEvalPawns(val);
+              return (
+                <span
+                  dir={isRtl ? "rtl" : "ltr"}
+                  style={{ unicodeBidi: "isolate" }}
+                  className={`inline-flex items-baseline gap-1 font-bold ${colorClass}`}
+                >
+                  <span className="font-sans">{before.trim()}</span>
+                  <span
+                    dir="ltr"
+                    style={{ direction: "ltr", unicodeBidi: "isolate" }}
+                    className="font-mono tabular-nums"
+                  >
+                    {formatted}
+                  </span>
+                  {after.trim() ? (
+                    <span className="font-sans">{after.trim()}</span>
+                  ) : null}
+                </span>
+              );
+            };
+
+            if (wrongComparison) {
+              return (
+                <>
+                  {renderEvalReadout(
+                    "learn.eval.engineMove",
+                    wrongComparison.bestEval,
+                    "text-[#A7E16C]"
+                  )}
+                  {renderEvalReadout(
+                    "learn.eval.userMove",
+                    wrongComparison.playedEval,
+                    "text-[#FCA5A5]"
+                  )}
+                </>
+              );
+            }
+            if (altComparison) {
+              return (
+                <>
+                  {renderEvalReadout(
+                    "learn.eval.userMove",
+                    altComparison.userEval,
+                    "text-[#D9F99D]"
+                  )}
+                  {renderEvalReadout(
+                    "learn.eval.engineMove",
+                    altComparison.engineEval,
+                    "text-[#A7E16C]"
+                  )}
+                </>
+              );
+            }
+            return (
+              <>
+                <span className="text-[var(--text-muted)] font-sans">
+                  {activeDrill.playerColor === "w"
+                    ? t("learn.playAsWhite")
+                    : t("learn.playAsBlack")}
+                </span>
+                <span
+                  className="text-white font-bold"
+                  style={{ unicodeBidi: "isolate" }}
+                >
+                  {t("learn.focus.evalLabel", {
+                    val: `\u2066${formatEvalPawns(liveEvalPawns)}\u2069`,
+                  })}
+                </span>
+              </>
+            );
+          })()}
         </div>
 
         {/* Responsive Board + Controls Layout */}
@@ -918,6 +1378,7 @@ export function LotusLearnView({
               moveClassification={activeClassification}
               hintSquare={hintSquare}
               bestMoveArrow={activeBestArrow}
+              altMoveArrow={activeAltGreenArrow}
               threatArrow={activePlayedRedArrow}
               animationsEnabled={animationsEnabled}
               showCoordinates={showCoordinates}
@@ -926,7 +1387,80 @@ export function LotusLearnView({
             />
 
             {/* Comparison Banner + Clickable Move Pills right below the board */}
-            {wrongComparison ? (
+            {altComparison ? (
+              <div
+                data-testid="learn-alt-comparison"
+                className="space-y-2.5"
+              >
+                <div className="rounded-xl bg-[#81B64C]/14 border border-[#81B64C]/45 px-3.5 py-2.5 text-center space-y-1">
+                  <p className="text-xs sm:text-sm font-bold text-[#ECFCCB]">
+                    {altComparison.source === "linked_games"
+                      ? t("learn.alt.fromGamesPrompt", {
+                          best: altComparison.bestSan,
+                          alt: altComparison.altSan,
+                        })
+                      : t("learn.alt.prompt", {
+                          best: altComparison.bestSan,
+                          played: altComparison.altSan,
+                        })}
+                  </p>
+                  <p className="text-[11px] text-[#D9F99D]/85">
+                    {altComparison.source === "linked_games"
+                      ? t("learn.alt.fromGamesCount", {
+                          count: altComparison.linkedGameCount,
+                        })
+                      : t("learn.alt.tapToSwitch", {
+                          alt: altComparison.altSan,
+                        })}
+                  </p>
+                </div>
+
+                {/* 2 Clickable Comparison Pills + Hint Button */}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="learn-alt-best-pill"
+                    onClick={() => handleSelectAltPill("best")}
+                    aria-pressed={compareView === "best" || compareView === "both"}
+                    className={`flex-1 h-11 rounded-xl font-mono text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors ${
+                      compareView === "best" || compareView === "both"
+                        ? "bg-[#81B64C] text-[#11150F] shadow-[0_3px_0_#45753C]"
+                        : "bg-[var(--surface-2)] text-[#A7E16C] border border-[#81B64C]/45"
+                    }`}
+                  >
+                    <span dir="ltr" style={{ direction: "ltr" }}>
+                      {altComparison.bestSan}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="learn-alt-switch-pill"
+                    onClick={() => handleSelectAltPill("alt")}
+                    aria-pressed={compareView === "played"}
+                    className={`flex-1 h-11 rounded-xl font-mono text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors ${
+                      compareView === "played"
+                        ? "bg-[#9ED870] text-[#11150F] shadow-[0_3px_0_#4D7C0F]"
+                        : "bg-[var(--surface-2)] text-[#D9F99D] border border-[#9ED870]/50 hover:bg-[#363932]"
+                    }`}
+                  >
+                    <span dir="ltr" style={{ direction: "ltr" }}>
+                      {altComparison.altSan}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDrillHint}
+                    data-testid="learn-hint-button"
+                    aria-label={t("learn.focus.hintAria")}
+                    className="w-11 h-11 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-strong)] text-[#F7C631] flex items-center justify-center shrink-0"
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ) : wrongComparison ? (
               <div
                 data-testid="learn-wrong-comparison"
                 className="space-y-2.5"
@@ -1020,7 +1554,11 @@ export function LotusLearnView({
                     data-testid="learn-drill-feedback"
                     className="rounded-xl bg-[#22C55E]/15 border border-[#22C55E]/45 text-[#DCFCE7] px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2"
                   >
-                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#81B64C]" />
+                    {loadingContinuation ? (
+                      <Loader2 className="w-4 h-4 shrink-0 mt-0.5 text-[#81B64C] animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#81B64C]" />
+                    )}
                     <span>{feedback}</span>
                   </div>
                 ) : (
@@ -1085,13 +1623,23 @@ export function LotusLearnView({
             </div>
             <h3 className="text-base font-bold text-white">{activeDrill.title}</h3>
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              {wrongComparison
-                ? t("learn.focus.playBestPrompt", {
-                    best: wrongComparison.bestSan,
-                  })
-                : drillStatus === "completed"
-                  ? t("learn.completedNode")
-                  : t("learn.yourTurn")}
+              {altComparison
+                ? altComparison.source === "linked_games"
+                  ? t("learn.alt.fromGamesPrompt", {
+                      best: altComparison.bestSan,
+                      alt: altComparison.altSan,
+                    })
+                  : t("learn.alt.prompt", {
+                      best: altComparison.bestSan,
+                      played: altComparison.altSan,
+                    })
+                : wrongComparison
+                  ? t("learn.focus.playBestPrompt", {
+                      best: wrongComparison.bestSan,
+                    })
+                  : drillStatus === "completed"
+                    ? t("learn.completedNode")
+                    : t("learn.yourTurn")}
             </p>
             <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs font-mono tabular-nums text-[var(--text-muted)]">
               <span>{t("learn.streak", { count: totalStreak })}</span>
@@ -1099,6 +1647,106 @@ export function LotusLearnView({
             </div>
           </aside>
         </div>
+
+        {/* Switch Line Confirmation Bottom Sheet */}
+        {switchLineSheetOpen && altComparison && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="switch-line-title"
+            data-testid="learn-switch-line-sheet"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-[2px] p-0 sm:p-4"
+            onClick={() => setSwitchLineSheetOpen(false)}
+          >
+            <div
+              className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-[#262522] border border-white/15 shadow-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-10 h-1 rounded-full bg-white/20 mx-auto sm:hidden" />
+
+              <div className="text-center space-y-1.5">
+                <h3
+                  id="switch-line-title"
+                  className="text-base sm:text-lg font-extrabold text-white"
+                >
+                  {t("learn.switch.title")}
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {t("learn.switch.subtitle", { move: altComparison.altSan })}
+                </p>
+              </div>
+
+              {/* Side-by-Side Eval Comparison */}
+              <div
+                dir="ltr"
+                style={{ direction: "ltr" }}
+                className="grid grid-cols-2 rounded-xl bg-[#302E2B] border border-white/10 p-3"
+              >
+                <div className="flex flex-col items-center gap-0.5 px-2 min-w-0">
+                  <span
+                    dir="ltr"
+                    className="text-xs font-mono font-bold text-white/90"
+                  >
+                    {altComparison.altSan}
+                  </span>
+                  <span className="text-[11px] font-sans text-[var(--text-muted)]">
+                    {t("learn.eval.userMove", { eval: "" })
+                      .trim()
+                      .replace(/[:：]\s*$/, "")}
+                  </span>
+                  <span
+                    dir="ltr"
+                    style={{ direction: "ltr", unicodeBidi: "isolate" }}
+                    className="text-base font-mono tabular-nums font-extrabold text-[#D9F99D]"
+                  >
+                    {formatEvalPawns(altComparison.userEval)}
+                  </span>
+                </div>
+                <div className="flex flex-col items-center gap-0.5 px-2 min-w-0 border-l border-white/10">
+                  <span
+                    dir="ltr"
+                    className="text-xs font-mono font-bold text-white/90"
+                  >
+                    {altComparison.bestSan}
+                  </span>
+                  <span className="text-[11px] font-sans text-[var(--text-muted)]">
+                    {t("learn.eval.engineMove", { eval: "" })
+                      .trim()
+                      .replace(/[:：]\s*$/, "")}
+                  </span>
+                  <span
+                    dir="ltr"
+                    style={{ direction: "ltr", unicodeBidi: "isolate" }}
+                    className="text-base font-mono tabular-nums font-extrabold text-[#A7E16C]"
+                  >
+                    {formatEvalPawns(altComparison.engineEval)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  data-testid="learn-switch-stay-btn"
+                  onClick={handleStayOnTrack}
+                  className="h-12 rounded-xl bg-[#3C3A37] hover:bg-[#4A4743] text-white font-bold text-xs sm:text-sm transition-colors"
+                >
+                  {t("learn.switch.stay")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="learn-switch-adopt-btn"
+                  onClick={() => {
+                    void handleAdoptNewLine();
+                  }}
+                  className="h-12 rounded-xl bg-[#81B64C] hover:bg-[#91C85A] text-[#11150F] font-extrabold text-xs sm:text-sm shadow-[0_3px_0_#45753C] active:translate-y-[1px] transition-all"
+                >
+                  {t("learn.switch.adopt")}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
     );
   }
@@ -1786,7 +2434,13 @@ export function LotusLearnView({
       {subTab === "lines" && (
         <LearnLinesList
           lines={activeCourse.lines}
+          playerColor={activeCourse.playerColor}
+          courseOverrides={courseOverrides}
           onPracticeLine={startLineDrill}
+          onResetLineOverride={(fenKeys) => {
+            onResetRepertoireOverrides?.(activeCourse.id, fenKeys);
+            toast.success(t("learn.lines.resetToast"));
+          }}
         />
       )}
     </section>

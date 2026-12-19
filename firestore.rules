@@ -454,6 +454,26 @@ service cloud.firestore {
         && data.updatedAt.size() <= 64;
     }
 
+    function isValidRepertoireOverrides(data, courseId) {
+      return data.keys().hasAll([
+          'courseId',
+          'overrides',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'courseId',
+          'overrides',
+          'updatedAt'
+        ])
+        && data.courseId is string
+        && data.courseId == courseId
+        && isValidId(data.courseId)
+        && data.overrides is map
+        && data.overrides.size() <= 100
+        && data.updatedAt is string
+        && data.updatedAt.size() <= 64;
+    }
+
     function isValidCoachProfile(data, profileId) {
       return profileId == 'latest'
         && data.keys().hasAll([
@@ -726,6 +746,25 @@ service cloud.firestore {
           'xp',
           'completedNodes',
           'nodeStats',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
+    }
+
+    match /users/{userId}/repertoireOverrides/{courseId} {
+      allow get: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId)
+        && isValidId(courseId)
+        && isOwner(userId)
+        && isValidRepertoireOverrides(incoming(), courseId);
+      allow update: if isValidId(userId)
+        && isValidId(courseId)
+        && isOwner(userId)
+        && isValidRepertoireOverrides(incoming(), courseId)
+        && incoming().courseId == existing().courseId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'overrides',
           'updatedAt'
         ]);
       allow delete: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
