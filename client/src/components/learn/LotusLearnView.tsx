@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
+import { motion } from "framer-motion";
+import { Drawer } from "vaul";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -8,6 +10,7 @@ import {
   BookOpen,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   Flame,
   Lightbulb,
   Loader2,
@@ -222,6 +225,7 @@ export function LotusLearnView({
   const [wrongComparison, setWrongComparison] = useState<WrongMoveComparison | null>(null);
   const [altComparison, setAltComparison] = useState<AltMoveComparison | null>(null);
   const [switchLineSheetOpen, setSwitchLineSheetOpen] = useState(false);
+  const [coursePickerOpen, setCoursePickerOpen] = useState(false);
   const [loadingContinuation, setLoadingContinuation] = useState(false);
   const [compareView, setCompareView] = useState<CompareViewMode>("both");
   const [drillStatus, setDrillStatus] = useState<
@@ -985,7 +989,26 @@ export function LotusLearnView({
       );
       playChessSound("brilliant", soundEnabled, soundPack);
       onRecordDrillResult(activeCourse.id, activeDrill.id, !usedHelpInDrill);
-      setDailyWorkout(recordDailyWorkoutCompletion(`${activeCourse.id}:${activeDrill.id}`));
+      const nextWorkout = recordDailyWorkoutCompletion(`${activeCourse.id}:${activeDrill.id}`);
+      setDailyWorkout(nextWorkout);
+      const xpGain = !usedHelpInDrill ? 25 : 15;
+      const reachedDaily = nextWorkout.completedIds.length === nextWorkout.goal;
+      toast.success(
+        reachedDaily
+          ? language === "ar"
+            ? `أنجزت تمرين اليوم! +${xpGain} XP`
+            : language === "fr"
+              ? `Entraînement du jour terminé ! +${xpGain} XP`
+              : `Daily workout complete! +${xpGain} XP`
+          : language === "ar"
+            ? `أحسنت! +${xpGain} XP`
+            : language === "fr"
+              ? `Bien joué ! +${xpGain} XP`
+              : `Great drill! +${xpGain} XP`,
+        {
+          icon: <Trophy className="w-4 h-4 text-[#F59E0B]" />,
+        }
+      );
       return true;
     },
     [
@@ -1648,105 +1671,110 @@ export function LotusLearnView({
           </aside>
         </div>
 
-        {/* Switch Line Confirmation Bottom Sheet */}
-        {switchLineSheetOpen && altComparison && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="switch-line-title"
-            data-testid="learn-switch-line-sheet"
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-[2px] p-0 sm:p-4"
-            onClick={() => setSwitchLineSheetOpen(false)}
-          >
-            <div
-              className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-[#262522] border border-white/15 shadow-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4"
-              onClick={(e) => e.stopPropagation()}
+        {/* Switch Line Confirmation Bottom Sheet (vaul native drawer) */}
+        <Drawer.Root
+          open={switchLineSheetOpen && Boolean(altComparison)}
+          onOpenChange={setSwitchLineSheetOpen}
+        >
+          <Drawer.Portal>
+            <Drawer.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-md" />
+            <Drawer.Content
+              data-testid="learn-switch-line-sheet"
+              aria-describedby="switch-line-desc"
+              className="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md rounded-t-3xl bg-[#262522] border border-white/15 shadow-[var(--shadow-elevated)] outline-none"
             >
-              <div className="w-10 h-1 rounded-full bg-white/20 mx-auto sm:hidden" />
+              {altComparison && (
+                <div className="p-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4">
+                  <div className="w-10 h-1.5 rounded-full bg-white/25 mx-auto" />
 
-              <div className="text-center space-y-1.5">
-                <h3
-                  id="switch-line-title"
-                  className="text-base sm:text-lg font-extrabold text-white"
-                >
-                  {t("learn.switch.title")}
-                </h3>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  {t("learn.switch.subtitle", { move: altComparison.altSan })}
-                </p>
-              </div>
+                  <div className="text-center space-y-1.5">
+                    <Drawer.Title
+                      id="switch-line-title"
+                      className="text-base sm:text-lg font-extrabold text-white"
+                    >
+                      {t("learn.switch.title")}
+                    </Drawer.Title>
+                    <Drawer.Description
+                      id="switch-line-desc"
+                      className="text-xs text-[var(--text-secondary)]"
+                    >
+                      {t("learn.switch.subtitle", { move: altComparison.altSan })}
+                    </Drawer.Description>
+                  </div>
 
-              {/* Side-by-Side Eval Comparison */}
-              <div
-                dir="ltr"
-                style={{ direction: "ltr" }}
-                className="grid grid-cols-2 rounded-xl bg-[#302E2B] border border-white/10 p-3"
-              >
-                <div className="flex flex-col items-center gap-0.5 px-2 min-w-0">
-                  <span
+                  {/* Side-by-Side Eval Comparison */}
+                  <div
                     dir="ltr"
-                    className="text-xs font-mono font-bold text-white/90"
+                    style={{ direction: "ltr" }}
+                    className="grid grid-cols-2 rounded-xl bg-[#302E2B] border border-white/10 p-3"
                   >
-                    {altComparison.altSan}
-                  </span>
-                  <span className="text-[11px] font-sans text-[var(--text-muted)]">
-                    {t("learn.eval.userMove", { eval: "" })
-                      .trim()
-                      .replace(/[:：]\s*$/, "")}
-                  </span>
-                  <span
-                    dir="ltr"
-                    style={{ direction: "ltr", unicodeBidi: "isolate" }}
-                    className="text-base font-mono tabular-nums font-extrabold text-[#D9F99D]"
-                  >
-                    {formatEvalPawns(altComparison.userEval)}
-                  </span>
+                    <div className="flex flex-col items-center gap-0.5 px-2 min-w-0">
+                      <span
+                        dir="ltr"
+                        className="text-xs font-mono font-bold text-white/90"
+                      >
+                        {altComparison.altSan}
+                      </span>
+                      <span className="text-[11px] font-sans text-[var(--text-muted)]">
+                        {t("learn.eval.userMove", { eval: "" })
+                          .trim()
+                          .replace(/[:：]\s*$/, "")}
+                      </span>
+                      <span
+                        dir="ltr"
+                        style={{ direction: "ltr", unicodeBidi: "isolate" }}
+                        className="text-base font-mono tabular-nums font-extrabold text-[#D9F99D]"
+                      >
+                        {formatEvalPawns(altComparison.userEval)}
+                      </span>
+                    </div>
+                    <div className="flex flex-col items-center gap-0.5 px-2 min-w-0 border-l border-white/10">
+                      <span
+                        dir="ltr"
+                        className="text-xs font-mono font-bold text-white/90"
+                      >
+                        {altComparison.bestSan}
+                      </span>
+                      <span className="text-[11px] font-sans text-[var(--text-muted)]">
+                        {t("learn.eval.engineMove", { eval: "" })
+                          .trim()
+                          .replace(/[:：]\s*$/, "")}
+                      </span>
+                      <span
+                        dir="ltr"
+                        style={{ direction: "ltr", unicodeBidi: "isolate" }}
+                        className="text-base font-mono tabular-nums font-extrabold text-[#A7E16C]"
+                      >
+                        {formatEvalPawns(altComparison.engineEval)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      data-testid="learn-switch-stay-btn"
+                      onClick={handleStayOnTrack}
+                      className="h-12 rounded-xl bg-[#3C3A37] hover:bg-[#4A4743] text-white font-bold text-xs sm:text-sm interactive-surface"
+                    >
+                      {t("learn.switch.stay")}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="learn-switch-adopt-btn"
+                      onClick={() => {
+                        void handleAdoptNewLine();
+                      }}
+                      className="h-12 rounded-xl bg-[#81B64C] hover:bg-[#91C85A] text-[#11150F] font-extrabold text-xs sm:text-sm shadow-[0_3px_0_#45753C] active:translate-y-[1px] interactive-surface"
+                    >
+                      {t("learn.switch.adopt")}
+                    </button>
+                  </div>
                 </div>
-                <div className="flex flex-col items-center gap-0.5 px-2 min-w-0 border-l border-white/10">
-                  <span
-                    dir="ltr"
-                    className="text-xs font-mono font-bold text-white/90"
-                  >
-                    {altComparison.bestSan}
-                  </span>
-                  <span className="text-[11px] font-sans text-[var(--text-muted)]">
-                    {t("learn.eval.engineMove", { eval: "" })
-                      .trim()
-                      .replace(/[:：]\s*$/, "")}
-                  </span>
-                  <span
-                    dir="ltr"
-                    style={{ direction: "ltr", unicodeBidi: "isolate" }}
-                    className="text-base font-mono tabular-nums font-extrabold text-[#A7E16C]"
-                  >
-                    {formatEvalPawns(altComparison.engineEval)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  data-testid="learn-switch-stay-btn"
-                  onClick={handleStayOnTrack}
-                  className="h-12 rounded-xl bg-[#3C3A37] hover:bg-[#4A4743] text-white font-bold text-xs sm:text-sm transition-colors"
-                >
-                  {t("learn.switch.stay")}
-                </button>
-                <button
-                  type="button"
-                  data-testid="learn-switch-adopt-btn"
-                  onClick={() => {
-                    void handleAdoptNewLine();
-                  }}
-                  className="h-12 rounded-xl bg-[#81B64C] hover:bg-[#91C85A] text-[#11150F] font-extrabold text-xs sm:text-sm shadow-[0_3px_0_#45753C] active:translate-y-[1px] transition-all"
-                >
-                  {t("learn.switch.adopt")}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+              )}
+            </Drawer.Content>
+          </Drawer.Portal>
+        </Drawer.Root>
       </section>
     );
   }
@@ -1785,51 +1813,57 @@ export function LotusLearnView({
                 aria-selected={active}
                 data-testid={`learn-hub-tab-${tab.key}`}
                 onClick={() => setHubCategory(tab.key)}
-                className={`relative py-2.5 px-2 text-xs sm:text-sm font-bold whitespace-nowrap transition-colors ${
+                className={`relative py-2.5 px-2 text-xs sm:text-sm font-bold whitespace-nowrap interactive-surface ${
                   active
-                    ? "text-[#A7E16C]"
+                    ? "text-[#FCD34D]"
                     : "text-[var(--text-muted)] hover:text-white"
                 }`}
               >
                 {tab.label}
                 {active && (
-                  <span className="absolute bottom-0 inset-x-4 h-[3px] rounded-t-full bg-[#81B64C]" />
+                  <motion.span
+                    layoutId="learnHubTabUnderline"
+                    transition={{ type: "spring", stiffness: 480, damping: 36 }}
+                    className="absolute bottom-0 inset-x-4 h-[3px] rounded-t-full bg-[#F59E0B]"
+                  />
                 )}
               </button>
             );
           })}
         </div>
 
-        {/* Highlight Card: Daily Workout */}
+        {/* Highlight Card: Daily Workout (warm amber accent + subtle chessboard texture) */}
         <div
           data-testid="learn-daily-workout-card"
-          className="rounded-2xl bg-gradient-to-br from-[#233522] via-[#1C2A1E] to-[#19231B] border border-[#81B64C]/40 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg"
+          className="relative overflow-hidden rounded-2xl bg-[#262522] border border-[#F59E0B]/35 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[var(--shadow-card)] chess-pattern-texture"
         >
-          <div className="min-w-0 flex-1 space-y-2">
+          <div className="min-w-0 flex-1 space-y-2 relative z-10">
             <div className="flex items-center justify-between sm:justify-start gap-2.5">
               <h2 className="text-base sm:text-lg font-extrabold text-white">
                 {t("learn.hub.dailyWorkout")}
               </h2>
-              <span className="font-mono tabular-nums text-xs font-bold text-[#F7C631]">
+              <span className="font-mono tabular-nums text-xs font-bold text-[#FCD34D]">
                 {workoutDone}/{dailyWorkout.goal}
               </span>
             </div>
 
-            <p className="text-xs text-[#D5E6CE]">
+            <p className="text-xs text-[var(--text-secondary)]">
               {workoutDone >= dailyWorkout.goal
                 ? t("learn.hub.dailyDone")
                 : t("learn.hub.dailySub")}
             </p>
 
             {/* Progress bar */}
-            <div className="h-2 w-full max-w-sm rounded-full bg-black/35 overflow-hidden">
-              <div
-                className="h-full bg-[#81B64C] transition-all duration-300"
-                style={{ width: `${Math.max(4, workoutPct)}%` }}
+            <div className="h-2 w-full max-w-sm rounded-full bg-black/40 overflow-hidden">
+              <motion.div
+                initial={false}
+                animate={{ width: `${Math.max(4, workoutPct)}%` }}
+                transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                className="h-full bg-[#F59E0B]"
               />
             </div>
 
-            <div className="text-xs text-[#A7E16C] font-semibold">
+            <div className="text-xs text-[#FCD34D] font-semibold">
               {dailyTarget.isWeakestMatch
                 ? t("learn.hub.dailyTargetWeak", {
                     name: getLocalizedCopy(dailyTarget.course.title, language),
@@ -1840,7 +1874,7 @@ export function LotusLearnView({
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-3 shrink-0 relative z-10">
             <button
               type="button"
               data-testid="learn-daily-start-btn"
@@ -1962,18 +1996,28 @@ export function LotusLearnView({
             <BackIcon className="w-4 h-4" />
           </button>
 
-          <div className="min-w-0">
-            <div className="text-sm sm:text-base font-extrabold text-white truncate">
-              {getLocalizedCopy(activeCourse.title, language)}
+          <button
+            type="button"
+            data-testid="learn-course-picker-btn"
+            onClick={() => setCoursePickerOpen(true)}
+            className="min-w-0 text-start group flex items-center gap-1.5 rounded-lg hover:bg-white/[0.04] px-1.5 py-0.5 interactive-surface"
+          >
+            <div className="min-w-0">
+              <div className="text-sm sm:text-base font-extrabold text-white truncate flex items-center gap-1">
+                <span className="truncate">
+                  {getLocalizedCopy(activeCourse.title, language)}
+                </span>
+                <ChevronDown className="w-4 h-4 text-[#FCD34D] shrink-0" />
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
+                {activeCourse.eco} ·{" "}
+                {t("learn.mastered", {
+                  done: completedSet.size,
+                  total: Math.max(1, activeCourse.nodes.length),
+                })}
+              </div>
             </div>
-            <div className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
-              {activeCourse.eco} ·{" "}
-              {t("learn.mastered", {
-                done: completedSet.size,
-                total: Math.max(1, activeCourse.nodes.length),
-              })}
-            </div>
-          </div>
+          </button>
         </div>
 
         <div className="flex items-center gap-2 font-mono tabular-nums text-xs shrink-0">
@@ -2016,15 +2060,19 @@ export function LotusLearnView({
               aria-selected={active}
               data-testid={`learn-tab-${tab.key}`}
               onClick={() => setSubTab(tab.key)}
-              className={`relative px-3 py-2 text-xs sm:text-sm font-bold whitespace-nowrap transition-colors ${
+              className={`relative px-3 py-2 text-xs sm:text-sm font-bold whitespace-nowrap interactive-surface ${
                 active
-                  ? "text-[#A7E16C]"
+                  ? "text-[#FCD34D]"
                   : "text-[var(--text-muted)] hover:text-white"
               }`}
             >
               {tab.label}
               {active && (
-                <span className="absolute bottom-0 inset-x-3 h-[3px] rounded-t-full bg-[#81B64C]" />
+                <motion.span
+                  layoutId="learnSubTabUnderline"
+                  transition={{ type: "spring", stiffness: 480, damping: 36 }}
+                  className="absolute bottom-0 inset-x-3 h-[3px] rounded-t-full bg-[#F59E0B]"
+                />
               )}
             </button>
           );
@@ -2443,6 +2491,61 @@ export function LotusLearnView({
           }}
         />
       )}
+      {/* Quick Course Selector Drawer (vaul) */}
+      <Drawer.Root open={coursePickerOpen} onOpenChange={setCoursePickerOpen}>
+        <Drawer.Portal>
+          <Drawer.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-md" />
+          <Drawer.Content
+            data-testid="learn-course-picker-drawer"
+            className="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-lg rounded-t-3xl bg-[#262522] border border-white/15 shadow-[var(--shadow-elevated)] outline-none max-h-[75vh] flex flex-col"
+          >
+            <div className="p-4 pt-3 border-b border-[var(--border-subtle)] space-y-2 shrink-0">
+              <div className="w-10 h-1.5 rounded-full bg-white/25 mx-auto" />
+              <Drawer.Title className="text-center text-sm font-extrabold text-white">
+                {t("learn.hub.openings")}
+              </Drawer.Title>
+            </div>
+            <div className="overflow-y-auto p-3 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-1.5">
+              {allCourses.map((course) => {
+                const isSelected = course.id === activeCourse.id;
+                const done = progressMap[course.id]?.completedNodes?.length ?? 0;
+                const total = Math.max(1, course.nodes.length);
+                return (
+                  <button
+                    key={course.id}
+                    type="button"
+                    onClick={() => {
+                      clearTimers();
+                      setActiveDrill(null);
+                      setSelectedCourseId(course.id);
+                      setSubTab("course");
+                      setSelectedTierFilter("all");
+                      setCoursePickerOpen(false);
+                    }}
+                    className={`w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 text-start interactive-surface ${
+                      isSelected
+                        ? "bg-[#F59E0B]/15 border border-[#F59E0B]/45 text-white"
+                        : "bg-[var(--surface-2)]/50 hover:bg-[var(--surface-2)] border border-transparent text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold truncate">
+                        {getLocalizedCopy(course.title, language)}
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--text-muted)]">
+                        {course.eco} · {done}/{total}
+                      </div>
+                    </div>
+                    {isSelected && (
+                      <CheckCircle2 className="w-4 h-4 text-[#FCD34D] shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </Drawer.Content>
+        </Drawer.Portal>
+      </Drawer.Root>
     </section>
   );
 }

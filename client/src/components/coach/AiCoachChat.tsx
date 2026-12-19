@@ -1590,11 +1590,11 @@ export function AiCoachChat({
           className="p-3 sm:p-5 space-y-3 sm:space-y-4 flex-1 min-h-0 overflow-y-auto"
         >
           {dedupedMessages.length === 0 && !streamingReply ? (
-            <div className="py-6 text-center max-w-lg mx-auto space-y-2">
-              <div className="w-10 h-10 rounded-xl bg-[#81B64C]/15 border border-[#81B64C]/30 flex items-center justify-center text-[#A7E16C] mx-auto">
+            <div className="my-4 p-5 sm:p-6 text-center max-w-lg mx-auto rounded-2xl bg-[#262522] border border-[#8B95F6]/30 shadow-[var(--shadow-card)] chess-pattern-texture space-y-2.5">
+              <div className="w-11 h-11 rounded-xl bg-[#8B95F6]/15 border border-[#8B95F6]/35 flex items-center justify-center text-[#C7CEFF] mx-auto">
                 <Sparkles className="w-5 h-5" />
               </div>
-              <h3 className="text-sm font-bold text-white">
+              <h3 className="text-sm sm:text-base font-bold text-white">
                 {t("coach2.chat.emptyTitle")}
               </h3>
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">

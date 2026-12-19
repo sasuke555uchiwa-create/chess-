@@ -1,4 +1,5 @@
 import React from "react";
+import { MotionConfig } from "framer-motion";
 import { Route, Switch } from "wouter";
 import { Toaster } from "sonner";
 import { AuthProvider } from "./contexts/AuthContext";
@@ -13,15 +14,18 @@ function AppContent() {
       : '"Inter", "IBM Plex Sans Arabic", system-ui, sans-serif';
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <Toaster
         position="bottom-center"
         toastOptions={{
           style: {
-            background: "#041E2E",
-            color: "#E6F2F8",
-            border: "1px solid rgba(32, 197, 199, 0.35)",
+            background: "#262522",
+            color: "#F3F4F6",
+            border: "1px solid rgba(255, 255, 255, 0.14)",
+            boxShadow:
+              "0 14px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06)",
             fontFamily: toastFont,
+            borderRadius: "12px",
           },
         }}
       />
@@ -29,7 +33,7 @@ function AppContent() {
         <Route path="/" component={Home} />
         <Route component={Home} />
       </Switch>
-    </>
+    </MotionConfig>
   );
 }
 
@@ -42,4 +46,3 @@ export default function App() {
     </LanguageProvider>
   );
 }
-

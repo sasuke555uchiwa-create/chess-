@@ -12,7 +12,7 @@ import {
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
 import type { ParsedMoveStep } from "@/lib/pgnUtils";
-import { EvalChart } from "../EvalChart";
+import { EvalChart } from "./EvalChart";
 import { MoveBadgeIcon } from "../MoveBadgeIcon";
 import { CoachCard } from "./CoachCard";
 

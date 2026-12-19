@@ -1,32 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess, DEFAULT_POSITION } from "chess.js";
+import { AnimatePresence, motion } from "framer-motion";
 import {
-  BookOpen,
-  Bot,
-  ChevronDown,
   ChevronFirst,
   ChevronLast,
   ChevronLeft,
   ChevronRight,
-  Cloud,
   FlipVertical2,
   History,
   Import,
   LayoutGrid,
   Link2,
-  LogIn,
-  LogOut,
   Navigation,
   Pause,
   Play,
-  Puzzle,
   RotateCcw,
   Settings,
   SmilePlus,
   Sparkles,
-  User as UserIcon,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -123,7 +114,6 @@ import {
   saveAllLearningProgress,
 } from "@/lib/openingCourses";
 import { nanoid } from "nanoid";
-import { LANGUAGE_LABELS, SUPPORTED_LANGUAGES } from "@/lib/i18n";
 import { detectOpening } from "@/lib/openingBook";
 import {
   exportAnnotatedPgn,
@@ -157,24 +147,26 @@ import {
   mergePuzzleActivityStates,
   saveLocalPuzzleActivity,
 } from "@/lib/puzzleSources";
-import { AiCoachView } from "@/components/AiCoachView";
+import { AiCoachView } from "@/components/coach/AiCoachView";
 import {
   BoardAnnotationPalette,
   type BoardStampId,
 } from "@/components/BoardAnnotationPalette";
 import { ChessBoard } from "@/components/ChessBoard";
 import { ChessPieceSvg } from "@/components/ChessPieces";
-import { EvalBar } from "@/components/EvalBar";
+import { AppHeader } from "@/components/layout/AppHeader";
+import { CommandPalette } from "@/components/layout/CommandPalette";
+import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
+import { EvalBar } from "@/components/review/EvalBar";
 import { ImportPanel, type LoadedGameMeta } from "@/components/ImportPanel";
 import { LinkedGamesView } from "@/components/LinkedGamesView";
 import { LotusLearnView } from "@/components/learn/LotusLearnView";
 import { HistoryModal } from "@/components/modals/HistoryModal";
 import { SettingsModal } from "@/components/modals/SettingsModal";
-import { MirqabLogo } from "@/components/MirqabLogo";
 import { PlayerCrest, PlayerTitleBadge } from "@/components/PlayerCrest";
-import { PuzzleTrainerModal } from "@/components/PuzzleTrainerModal";
+import { PuzzleTrainerModal } from "@/components/puzzles/PuzzleTrainerModal";
 import { PuzzlesView } from "@/components/puzzles/PuzzlesView";
-import { ReviewPanel, type RetryState } from "@/components/ReviewPanel";
+import { ReviewPanel, type RetryState } from "@/components/review/ReviewPanel";
 
 type ActiveModal = "import" | "history" | "settings" | "puzzles" | null;
 type AnalyzeSubTab = "board" | "linked";
@@ -197,6 +189,7 @@ export default function Home() {
   const [activeSection, setActiveSection] = useState<AppSection>("analyze");
   const [analyzeSubTab, setAnalyzeSubTab] = useState<AnalyzeSubTab>("board");
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [pgnInput, setPgnInput] = useState("");
 
@@ -2805,323 +2798,36 @@ export default function Home() {
           : "min-h-screen"
       } bg-[var(--background)] text-[var(--foreground)] flex flex-col`}
     >
-      {/* Slim Top Navbar */}
-      <header className="h-12 sm:h-14 border-b border-[var(--border-subtle)] bg-[var(--surface-1)] sticky top-0 z-30 shrink-0">
-        <div className="max-w-[1360px] mx-auto w-full h-full px-2.5 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-2">
-          {/* Logo Start + Desktop Unified Nav */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveSection("analyze");
-                setAnalyzeSubTab("board");
-              }}
-              className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-start"
-            >
-              <MirqabLogo className="w-6 h-6 sm:w-8 sm:h-8 shrink-0" />
-              <h1 className="text-xs sm:text-base font-bold text-white whitespace-nowrap">
-                <span className="sm:hidden">{t("nav.shortName")}</span>
-                <span className="hidden sm:inline">{t("app.name")}</span>
-              </h1>
-            </button>
-
-            <nav
-              aria-label={t("app.name")}
-              className="hidden md:flex items-center gap-1 p-1 rounded-lg bg-[var(--background)] border border-[var(--border-subtle)]"
-            >
-              {(
-                [
-                  {
-                    id: "analyze" as const,
-                    label: t("section.analyze"),
-                    icon: Sparkles,
-                  },
-                  {
-                    id: "learn" as const,
-                    label: t("section.learn"),
-                    icon: BookOpen,
-                  },
-                  {
-                    id: "puzzles" as const,
-                    label: t("section.puzzles"),
-                    icon: Puzzle,
-                    badge: puzzles.length > 0 ? puzzles.length : undefined,
-                  },
-                  {
-                    id: "coach" as const,
-                    label: t("section.coach"),
-                    icon: Bot,
-                  },
-                ] as const
-              ).map((item) => {
-                const Icon = item.icon;
-                const active = activeSection === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setActiveSection(item.id)}
-                    aria-current={active ? "page" : undefined}
-                    data-testid={`nav-section-${item.id}`}
-                    className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                      active
-                        ? "bg-[var(--accent-primary)] text-white font-bold shadow-xs"
-                        : "text-[var(--text-muted)] hover:text-white"
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span>{item.label}</span>
-                    {"badge" in item && item.badge !== undefined && (
-                      <span
-                        className={`font-mono tabular-nums text-[10px] ${
-                          active ? "text-white/90" : "text-[#A7E16C]"
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-
-            {engineReady && (
-              <span
-                data-testid="engine-ready-badge"
-                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] whitespace-nowrap"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-[#81B64C]" />
-                <span>{t("engine.ready")}</span>
-              </span>
-            )}
-          </div>
-
-          {/* Action Buttons + Language Switcher */}
-          <nav className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveModal("import")}
-              aria-label={t("nav.import")}
-              data-testid="navbar-import-button"
-              className="btn-chess-primary px-2 py-1.5 text-[11px] sm:px-3 sm:text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <Import className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">{t("nav.import")}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveSection("puzzles")}
-              aria-label={t("nav.puzzles")}
-              title={t("puzzles.title")}
-              data-testid="navbar-puzzles-button"
-              className="md:hidden btn-chess-secondary px-2 py-1.5 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
-            >
-              <Puzzle className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-              {puzzles.length > 0 && (
-                <span className="font-mono tabular-nums text-[10px] text-[#A7E16C]">
-                  {puzzles.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModal("history")}
-              aria-label={t("nav.history")}
-              title={t("nav.history")}
-              data-testid="navbar-history-button"
-              className="btn-chess-secondary px-2 py-1.5 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <History className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-              <span className="hidden lg:inline">{t("nav.history")}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModal("settings")}
-              aria-label={t("nav.settings")}
-              title={t("nav.settings")}
-              data-testid="navbar-settings-button"
-              className="btn-chess-secondary px-2 py-1.5 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <Settings className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-              <span className="hidden lg:inline">{t("nav.settings")}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                updatePrefs({ soundEnabled: !prefs.soundEnabled })
-              }
-              title={prefs.soundEnabled ? t("nav.muteSound") : t("nav.enableSound")}
-              aria-label={prefs.soundEnabled ? t("nav.muteSound") : t("nav.enableSound")}
-              className="hidden sm:inline-flex btn-chess-secondary p-1.5 sm:p-2 text-[var(--accent-primary)] shrink-0"
-            >
-              {prefs.soundEnabled ? (
-                <Volume2 className="w-4 h-4" />
-              ) : (
-                <VolumeX className="w-4 h-4 text-[var(--text-muted)]" />
-              )}
-            </button>
-
-            {/* Compact EN | FR | AR Language Switcher */}
-            <div
-              role="group"
-              aria-label={t("nav.language")}
-              dir="ltr"
-              data-testid="navbar-language-switcher"
-              className="inline-flex items-center rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] p-0.5 shrink-0"
-            >
-              {SUPPORTED_LANGUAGES.map((code) => {
-                const active = language === code;
-                return (
-                  <button
-                    key={code}
-                    type="button"
-                    onClick={() => updatePrefs({ language: code })}
-                    aria-pressed={active}
-                    aria-label={LANGUAGE_LABELS[code].native}
-                    data-testid={`navbar-lang-${code}`}
-                    className={`px-1.5 py-0.5 sm:px-2 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-tight transition-colors whitespace-nowrap ${
-                      active
-                        ? "bg-[#81B64C] text-[#141711] shadow-xs"
-                        : "text-[var(--text-muted)] hover:text-white"
-                    }`}
-                  >
-                    {LANGUAGE_LABELS[code].code}
-                  </button>
-                );
-              })}
-            </div>
-
-            {!user ? (
-              <button
-                type="button"
-                disabled={authLoading}
-                onClick={() => void signInWithGoogle()}
-                data-testid="google-signin-button"
-                aria-label={t("nav.signIn")}
-                className="btn-chess-secondary px-2 py-1.5 sm:px-3 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
-              >
-                <LogIn className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                <span className="hidden sm:inline">{t("nav.signIn")}</span>
-              </button>
-            ) : (
-              <div ref={accountMenuRef} className="relative shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setAccountMenuOpen((prev) => !prev)}
-                  aria-expanded={accountMenuOpen}
-                  aria-haspopup="menu"
-                  data-testid="user-menu-button"
-                  className="btn-chess-secondary px-1.5 py-1 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                >
-                  {user.photoURL ? (
-                    <img
-                      src={user.photoURL}
-                      alt={user.displayName || t("nav.defaultUser")}
-                      referrerPolicy="no-referrer"
-                      className="w-5 h-5 rounded-full object-cover border border-white/20 shrink-0"
-                    />
-                  ) : (
-                    <span className="w-5 h-5 rounded-full bg-[#81B64C]/25 text-[#A7E16C] flex items-center justify-center shrink-0">
-                      <UserIcon className="w-3 h-3" />
-                    </span>
-                  )}
-                  <span className="hidden sm:inline truncate max-w-[120px] text-white">
-                    {user.displayName || t("nav.accountFallback")}
-                  </span>
-                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
-                </button>
-
-                {accountMenuOpen && (
-                  <div
-                    role="menu"
-                    className="absolute end-0 mt-2 w-56 rounded-xl bg-[var(--surface-1)] border border-[var(--border-strong)] shadow-2xl p-1.5 z-50 space-y-1"
-                  >
-                    <div className="px-2.5 py-2 border-b border-[var(--border-subtle)] text-start">
-                      <div className="text-xs font-bold text-white truncate">
-                        {user.displayName || t("nav.defaultUser")}
-                      </div>
-                      {user.email && (
-                        <div
-                          dir="ltr"
-                          className="text-[11px] text-[var(--text-muted)] truncate text-start"
-                        >
-                          {user.email}
-                        </div>
-                      )}
-                      <div className="mt-1 inline-flex items-center gap-1 text-[10px] text-[#81B64C]">
-                        <Cloud className="w-3 h-3" />
-                        <span>{t("nav.cloudSyncActive")}</span>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        setActiveModal("history");
-                      }}
-                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white flex items-center gap-2 text-start"
-                    >
-                      <History className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                      <span>{t("nav.myGames")}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        setActiveSection("analyze");
-                        setAnalyzeSubTab("linked");
-                      }}
-                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white flex items-center gap-2 text-start"
-                    >
-                      <Link2 className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                      <span>{t("analyze.sub.linkedGames")}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        setActiveSection("puzzles");
-                      }}
-                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white flex items-center justify-between gap-2 text-start"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Puzzle className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                        <span>{t("puzzles.title")}</span>
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded bg-[var(--surface-2)] font-mono tabular-nums text-[10px] text-[#A7E16C]">
-                        {puzzles.length}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        void signOut();
-                      }}
-                      className="w-full px-2.5 py-2 rounded-lg text-xs text-[#FCA5A5] hover:bg-[#EF4444]/15 flex items-center gap-2 text-start"
-                    >
-                      <LogOut className="w-3.5 h-3.5 shrink-0" />
-                      <span>{t("nav.signOut")}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </nav>
-        </div>
-      </header>
+      <AppHeader
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
+        onLogoClick={() => {
+          setActiveSection("analyze");
+          setAnalyzeSubTab("board");
+        }}
+        onOpenImport={() => setActiveModal("import")}
+        onOpenHistory={() => setActiveModal("history")}
+        onOpenSettings={() => setActiveModal("settings")}
+        onOpenLinkedGames={() => {
+          setActiveSection("analyze");
+          setAnalyzeSubTab("linked");
+        }}
+        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        onToggleSound={() => updatePrefs({ soundEnabled: !prefs.soundEnabled })}
+        onChangeLanguage={(code) => updatePrefs({ language: code })}
+        onSignIn={() => void signInWithGoogle()}
+        onSignOut={() => void signOut()}
+        soundEnabled={prefs.soundEnabled}
+        engineReady={engineReady}
+        puzzlesCount={puzzles.length}
+        language={language}
+        user={user}
+        authLoading={authLoading}
+        accountMenuOpen={accountMenuOpen}
+        setAccountMenuOpen={setAccountMenuOpen}
+        accountMenuRef={accountMenuRef}
+        t={t}
+      />
 
       {/* Main Content Container (padded for Mobile Bottom Nav) */}
       <div
@@ -3186,6 +2892,25 @@ export default function Home() {
           </div>
         )}
 
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeSection === "analyze" ? `analyze-${analyzeSubTab}` : activeSection}
+            initial={
+              activeSection === "coach" ? { opacity: 0 } : { opacity: 0, y: 6 }
+            }
+            animate={
+              activeSection === "coach" ? { opacity: 1 } : { opacity: 1, y: 0 }
+            }
+            exit={
+              activeSection === "coach" ? { opacity: 0 } : { opacity: 0, y: -4 }
+            }
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className={
+              activeSection === "coach"
+                ? "flex-1 min-h-0 flex flex-col"
+                : "w-full"
+            }
+          >
         {activeSection === "analyze" && analyzeSubTab === "linked" ? (
           <LinkedGamesView
             linkedLichessUsername={prefs.linkedLichessUsername}
@@ -3701,60 +3426,17 @@ export default function Home() {
         />
           </div>
         )}
+          </motion.div>
+        </AnimatePresence>
       </div>
 
       {/* Mobile Bottom Navigation Bar (hidden in distraction-free Learn Focus Mode) */}
       {!(activeSection === "learn" && learnDrillFocused) && (
-        <nav
-          aria-label={t("app.name")}
-          data-testid="mobile-bottom-nav"
-          className="md:hidden fixed bottom-0 inset-x-0 z-40 h-14 bg-[var(--surface-1)]/95 backdrop-blur-xs border-t border-[var(--border-subtle)] grid grid-cols-4 px-1"
-        >
-          {(
-            [
-              {
-                id: "analyze" as const,
-                label: t("section.analyze"),
-                icon: Sparkles,
-              },
-              {
-                id: "learn" as const,
-                label: t("section.learn"),
-                icon: BookOpen,
-              },
-              {
-                id: "puzzles" as const,
-                label: t("section.puzzles"),
-                icon: Puzzle,
-              },
-              {
-                id: "coach" as const,
-                label: t("section.coach"),
-                icon: Bot,
-              },
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            const active = activeSection === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveSection(item.id)}
-                aria-current={active ? "page" : undefined}
-                data-testid={`mobile-nav-${item.id}`}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
-                  active
-                    ? "text-[#A7E16C]"
-                    : "text-[var(--text-muted)] hover:text-white"
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        <MobileBottomNav
+          activeSection={activeSection}
+          onSelectSection={setActiveSection}
+          t={t}
+        />
       )}
 
       {/* Modal Overlay for Import / History / Settings */}
@@ -3763,13 +3445,13 @@ export default function Home() {
           role="dialog"
           aria-modal="true"
           onClick={() => setActiveModal(null)}
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
             className={`w-full ${
               activeModal === "settings" ? "max-w-xl" : "max-w-lg"
-            } rounded-xl bg-[var(--surface-1)] border border-[var(--border-strong)] p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto`}
+            } rounded-xl surface-elevated p-5 space-y-4 max-h-[85vh] overflow-y-auto`}
           >
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
               <h2 className="text-sm font-bold text-white flex items-center gap-2">
@@ -3895,6 +3577,61 @@ export default function Home() {
           </div>
         </div>
       )}
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onOpenChange={setCommandPaletteOpen}
+        language={language}
+        soundEnabled={prefs.soundEnabled}
+        boardTheme={prefs.boardTheme}
+        recentGames={history}
+        onSelectSection={setActiveSection}
+        onOpenOpeningCourse={(courseId) => {
+          setLearnPreferredCourseId(courseId);
+          setLearnFocusWeakest(false);
+          setLearnPreferredTrigger((n) => n + 1);
+          setActiveSection("learn");
+        }}
+        onLoadRecentGame={(item) => {
+          try {
+            const loadedGame = parsePgnGame(item.pgn, languageRef.current);
+            setGameSourceHint("pgn");
+            setPlayerProfiles({
+              w: {
+                avatarUrl: item.white.avatarUrl ?? null,
+                title: item.white.title ?? null,
+              },
+              b: {
+                avatarUrl: item.black.avatarUrl ?? null,
+                title: item.black.title ?? null,
+              },
+            });
+            abortAllBranchEvaluations();
+            setParsedGame(loadedGame);
+            setReview(item);
+            setPgnInput(item.pgn);
+            setCurrentPly(0);
+            setFollowUpStack([]);
+            setVariations([]);
+            setActiveVariationId(null);
+            setActiveVariationStepIdx(-1);
+            setRetryState(null);
+            setActiveSection("analyze");
+            setAnalyzeSubTab("board");
+          } catch (err) {
+            toast.error(
+              err instanceof Error ? err.message : t("history.openError")
+            );
+          }
+        }}
+        onOpenImport={() => setActiveModal("import")}
+        onOpenHistory={() => setActiveModal("history")}
+        onOpenSettings={() => setActiveModal("settings")}
+        onChangeLanguage={(code) => updatePrefs({ language: code })}
+        onChangeBoardTheme={(theme) => updatePrefs({ boardTheme: theme })}
+        onToggleSound={() => updatePrefs({ soundEnabled: !prefs.soundEnabled })}
+        t={t}
+      />
 
       <PuzzleTrainerModal
         open={activeModal === "puzzles"}

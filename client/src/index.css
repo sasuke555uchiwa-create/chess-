@@ -29,21 +29,48 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-accent-analyze: var(--accent-analyze);
+  --color-accent-learn: var(--accent-learn);
+  --color-accent-puzzles: var(--accent-puzzles);
+  --color-accent-coach: var(--accent-coach);
 }
 
 :root,
 .dark {
+  /* Calm dark Chess.com-inspired base */
   --background: #302E2B;
   --foreground: #F3F4F6;
   --surface-1: #262522;
   --surface-2: #3C3A37;
   --surface-3: #4A4844;
+
+  /* Core brand accent (Emerald) */
   --accent-primary: #81B64C;
   --accent-primary-hover: #95BB4A;
-  --accent-teal: #81B64C;
-  --accent-teal-hover: #95BB4A;
+  --accent-teal: #26C2A3;
+  --accent-teal-hover: #2FD4B4;
   --accent-green: #81B64C;
   --accent-green-hover: #95BB4A;
+
+  /* Semantic section accents */
+  --accent-analyze: #81B64C;
+  --accent-learn: #F59E0B;
+  --accent-puzzles: #26C2A3;
+  --accent-coach: #8B95F6;
+
+  /* Chess move evaluation status tokens */
+  --eval-good: #81B64C;
+  --eval-brilliant: #26C2A3;
+  --eval-inaccuracy: #F7C631;
+  --eval-mistake: #E6912C;
+  --eval-blunder: #E05252;
+
+  /* Elevation & rim lighting */
+  --rim-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.24), var(--rim-highlight);
+  --shadow-elevated: 0 14px 36px rgba(0, 0, 0, 0.42), var(--rim-highlight);
+
+  /* Typography & borders */
   --text-primary: #F3F4F6;
   --text-secondary: #E5E5E5;
   --text-muted: #A8A6A1;
@@ -115,20 +142,39 @@
     cursor: pointer;
   }
 
-  button,
-  a {
-    transition:
-      background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-      border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-      color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-      box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1),
-      transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
-      opacity 150ms ease;
-  }
-
   button:not(:disabled):not(.btn-chess-primary):not(.btn-chess-secondary):active {
     transform: scale(0.98);
   }
+}
+
+/* Elevation & subtle frosted glass (reserved strictly for chrome & modal backdrops) */
+.surface-card {
+  background-color: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.surface-elevated {
+  background-color: var(--surface-1);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-elevated);
+}
+
+.surface-glass {
+  background-color: rgba(38, 37, 34, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* Subtle 2.5% chessboard-pattern texture for hero highlight cards */
+.chess-pattern-texture {
+  background-image: conic-gradient(
+    rgba(255, 255, 255, 0.028) 25%,
+    transparent 25% 50%,
+    rgba(255, 255, 255, 0.028) 50% 75%,
+    transparent 75%
+  );
+  background-size: 28px 28px;
 }
 
 /* Chess.com Signature 3D Tactile Buttons */
@@ -137,8 +183,11 @@
   color: #FFFFFF;
   font-weight: 700;
   border-radius: 8px;
-  box-shadow: 0 4px 0 #45753C;
-  transition: all 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 4px 0 #45753C, inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition:
+    background-color 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .btn-chess-primary:hover:not(:disabled) {
@@ -154,8 +203,12 @@
   background-color: #3C3A37;
   color: #E5E5E5;
   border-radius: 8px;
-  box-shadow: 0 3px 0 #21201D;
-  transition: all 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 3px 0 #21201D, inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition:
+    background-color 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .btn-chess-secondary:hover:not(:disabled) {
@@ -166,6 +219,15 @@
 .btn-chess-secondary:active:not(:disabled) {
   transform: translateY(2px);
   box-shadow: 0 1px 0 #21201D;
+}
+
+/* Interactive transition opt-in utility (keeps dense move lists silky fast) */
+.interactive-surface {
+  transition:
+    background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 150ms ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -321,3 +383,12 @@
   animation: sparkle-twinkle 700ms ease-out 120ms both;
 }
 
+/* Command palette subtle animations via cmdk + tw-animate-css */
+[cmdk-root] {
+  font-family: inherit;
+}
+
+[cmdk-item][data-selected="true"] {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+}

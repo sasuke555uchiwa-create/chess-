@@ -9,7 +9,7 @@ import {
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedCoachVerdict } from "@/lib/chessEngine";
 import type { TranslationKey } from "@/lib/i18n";
-import { EvalChart } from "../EvalChart";
+import { EvalChart } from "./EvalChart";
 import { MirqabLogo } from "../MirqabLogo";
 import { MoveBadgeIcon } from "../MoveBadgeIcon";
 import { PlayerCrest, PlayerTitleBadge } from "../PlayerCrest";

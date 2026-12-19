@@ -27,9 +27,9 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { formatEvalDisplay, type EngineLine } from "@/lib/chessEngine";
 import { getLocalizedOpeningName } from "@/lib/openingBook";
 import type { ParsedMoveStep } from "@/lib/pgnUtils";
-import { ExplorerTab } from "./review/ExplorerTab";
-import { MoveListTab, type MoveFilter } from "./review/MoveListTab";
-import { ReportTab } from "./review/ReportTab";
+import { ExplorerTab } from "./ExplorerTab";
+import { MoveListTab, type MoveFilter } from "./MoveListTab";
+import { ReportTab } from "./ReportTab";
 
 type PanelTab = "moves" | "report" | "engine" | "openings" | "tablebase";
 

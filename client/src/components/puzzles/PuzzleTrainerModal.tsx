@@ -39,7 +39,7 @@ import {
   isPuzzleDue,
   isValidPuzzleMove,
 } from "@/lib/puzzleExtractor";
-import { ChessBoard } from "./ChessBoard";
+import { ChessBoard } from "../ChessBoard";
 
 type PuzzleFilter = "due" | "all" | "solved";
 type TrainerStatus = "playing" | "wrong" | "solved" | "revealed";

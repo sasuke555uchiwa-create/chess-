@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
+import { motion } from "framer-motion";
+import { Drawer } from "vaul";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,6 +18,7 @@ import {
   Puzzle,
   RotateCcw,
   Shield,
+  SlidersHorizontal,
   Sparkles,
   Target,
   XCircle,
@@ -65,7 +69,7 @@ import {
   MiniChessBoard,
   type MiniBoardCropWindow,
 } from "@/components/MiniChessBoard";
-import { PuzzleTrainerModal } from "@/components/PuzzleTrainerModal";
+import { PuzzleTrainerModal } from "./PuzzleTrainerModal";
 
 type PuzzlesHubMode = "themes" | "openings" | "blunders";
 type SolverStatus = "playing" | "wrong" | "solved" | "revealed";
@@ -305,6 +309,7 @@ export function PuzzlesView({
   const [queueIndex, setQueueIndex] = useState(0);
   const [sessionSeenIds, setSessionSeenIds] = useState<string[]>([]);
   const [loadingNextLive, setLoadingNextLive] = useState(false);
+  const [themeDrawerOpen, setThemeDrawerOpen] = useState(false);
 
   const [solutionStepIndex, setSolutionStepIndex] = useState(0);
   const [stepFen, setStepFen] = useState("");
@@ -702,6 +707,14 @@ export function PuzzlesView({
         setMoveClassification("best");
         setKeepGoingReplySan(null);
         if (!ratedThisPuzzle) {
+          const prevRating = activityRef.current.rating;
+          const nextRating = computePuzzleRatingUpdate(
+            prevRating,
+            activePuzzle.rating,
+            true,
+            hintLevel > 0
+          );
+          const delta = nextRating - prevRating;
           setRatedThisPuzzle(true);
           recordResult(
             activePuzzle.id,
@@ -709,6 +722,16 @@ export function PuzzlesView({
             true,
             hintLevel > 0,
             isDailySession
+          );
+          toast.success(
+            language === "ar"
+              ? `لغز محلول! ${delta >= 0 ? `+${delta}` : delta}`
+              : language === "fr"
+                ? `Problème résolu ! ${delta >= 0 ? `+${delta}` : delta}`
+                : `Puzzle solved! ${delta >= 0 ? `+${delta}` : delta}`,
+            {
+              icon: <Sparkles className="w-4 h-4 text-[#26C2A3]" />,
+            }
           );
         } else {
           // Ensure solvedId is recorded even after a previous wrong attempt
@@ -986,17 +1009,30 @@ export function PuzzlesView({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0" dir="ltr">
-            <span className="px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] text-xs font-bold font-mono tabular-nums text-white">
+            <button
+              type="button"
+              data-testid="puzzle-theme-drawer-btn"
+              aria-label={t("puzzles.hub.tabThemes")}
+              onClick={() => setThemeDrawerOpen(true)}
+              className="md:hidden w-8 h-8 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-[#5EEAD4] flex items-center justify-center shrink-0"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+            </button>
+            <span className="px-2.5 py-1 rounded-lg bg-[var(--surface-2)] border border-[#26C2A3]/35 text-xs font-bold font-mono tabular-nums text-[#5EEAD4]">
               {rating}
             </span>
             {ratingDelta !== null && ratingDelta !== 0 && (
-              <span
+              <motion.span
+                key={`delta-${activePuzzle.id}-${ratingDelta}`}
+                initial={{ opacity: 0, scale: 0.6, y: 4 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                transition={{ type: "spring", stiffness: 520, damping: 24 }}
                 className={`text-xs font-extrabold font-mono tabular-nums ${
-                  ratingDelta > 0 ? "text-[#A7E16C]" : "text-[#F87171]"
+                  ratingDelta > 0 ? "text-[#5EEAD4]" : "text-[#F87171]"
                 }`}
               >
                 {ratingDelta > 0 ? `+${ratingDelta}` : ratingDelta}
-              </span>
+              </motion.span>
             )}
           </div>
         </div>
@@ -1125,7 +1161,12 @@ export function PuzzlesView({
             )}
 
             {isSolved && (
-              <div className="rounded-lg bg-[#81B64C]/15 border border-[#81B64C]/40 px-3 py-2.5 flex items-center gap-2 text-xs font-bold text-[#A7E16C]">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.94, y: 4 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                transition={{ type: "spring", stiffness: 460, damping: 26 }}
+                className="rounded-lg bg-[#26C2A3]/15 border border-[#26C2A3]/45 px-3 py-2.5 flex items-center gap-2 text-xs font-bold text-[#5EEAD4]"
+              >
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>
                   {t("puzzles.hub.themeCorrect").replace(
@@ -1133,7 +1174,7 @@ export function PuzzlesView({
                     lastSolutionMoveSan
                   )}
                 </span>
-              </div>
+              </motion.div>
             )}
 
             {isRevealed && (
@@ -1240,6 +1281,51 @@ export function PuzzlesView({
         >
           {t("attribution.openData")}
         </p>
+
+        {/* Mobile Quick Theme Selector Drawer (vaul) */}
+        <Drawer.Root open={themeDrawerOpen} onOpenChange={setThemeDrawerOpen}>
+          <Drawer.Portal>
+            <Drawer.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-md" />
+            <Drawer.Content
+              data-testid="puzzle-theme-drawer"
+              className="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-lg rounded-t-3xl bg-[#262522] border border-white/15 shadow-[var(--shadow-elevated)] outline-none max-h-[75vh] flex flex-col"
+            >
+              <div className="p-4 pt-3 border-b border-[var(--border-subtle)] space-y-2 shrink-0">
+                <div className="w-10 h-1.5 rounded-full bg-white/25 mx-auto" />
+                <Drawer.Title className="text-center text-sm font-extrabold text-white">
+                  {t("puzzles.hub.tabThemes")}
+                </Drawer.Title>
+              </div>
+              <div className="overflow-y-auto p-3 pb-[calc(1rem+env(safe-area-inset-bottom))] grid grid-cols-2 gap-2">
+                {PUZZLE_THEME_CATALOG.map((meta) => {
+                  const active = activeThemeId === meta.id;
+                  return (
+                    <button
+                      key={meta.id}
+                      type="button"
+                      onClick={() => {
+                        setThemeDrawerOpen(false);
+                        openThemeQueue(meta.id);
+                      }}
+                      className={`px-3 py-2.5 rounded-xl text-start interactive-surface ${
+                        active
+                          ? "bg-[#26C2A3]/18 border border-[#26C2A3]/50 text-[#5EEAD4]"
+                          : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border border-transparent text-white"
+                      }`}
+                    >
+                      <div className="text-xs font-bold truncate">
+                        {getLocalizedCopy(meta.title, language)}
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)] truncate mt-0.5">
+                        {getLocalizedCopy(meta.subtitle, language)}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </Drawer.Content>
+          </Drawer.Portal>
+        </Drawer.Root>
       </div>
     );
   }

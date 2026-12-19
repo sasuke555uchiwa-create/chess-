@@ -11,8 +11,8 @@ import {
   runBulkGameProfiling,
 } from "@/lib/bulkGameProfiler";
 import type { BoardThemeKey, PieceStyleKey } from "@/lib/preferences";
-import { BulkProfilerSetup } from "./coach/BulkProfilerSetup";
-import { AiCoachChat } from "./coach/AiCoachChat";
+import { BulkProfilerSetup } from "./BulkProfilerSetup";
+import { AiCoachChat } from "./AiCoachChat";
 
 interface AiCoachViewProps {
   linkedLichessUsername: string | null;
