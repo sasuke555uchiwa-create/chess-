@@ -7,6 +7,11 @@ import {
   type CoachEvent,
 } from "@/lib/coach/coach-state-map";
 import { getCoachMotionClass } from "@/lib/coach/coachEventResolver";
+import {
+  finishCoachClip,
+  requestCoachClip,
+  type CoachQueueState,
+} from "@/lib/coach/coachAnimationQueue";
 import { MirqabLogo } from "../MirqabLogo";
 
 const preloadedCoaches = new Set<string>();
@@ -141,10 +146,22 @@ export const CoachAvatar = memo(function CoachAvatar({
 
   const isLoopingClip = LOOPING_STATES.has(targetClip);
 
-  // Playback state & smooth cross-fade without blank flicker
+  // Non-interrupting single-slot coalescing animation queue
   const playCounterRef = useRef(0);
   const fadeTimerRef = useRef<number | null>(null);
   const returnIdleTimerRef = useRef<number | null>(null);
+  const isAnimatingRef = useRef<boolean>(false);
+  const pendingReactionRef = useRef<{
+    clip: string;
+    triggerKey: string | number | null;
+  } | null>(null);
+  const queueStateRef = useRef<CoachQueueState>({
+    isAnimating: false,
+    playingClip: isLoopingClip ? targetClip : "idle_calm",
+    pendingReaction: null,
+    restingLoopClip: "idle_calm",
+  });
+  const lastCoachIdRef = useRef<string>(persona.id);
   const displayedSrcRef = useRef<string | null>(
     !persona.hasAvatarPack
       ? null
@@ -190,13 +207,66 @@ export const CoachAvatar = memo(function CoachAvatar({
     }, 180);
   };
 
-  useEffect(() => {
+  const clearReturnTimer = () => {
     if (returnIdleTimerRef.current !== null) {
       window.clearTimeout(returnIdleTimerRef.current);
       returnIdleTimerRef.current = null;
     }
+  };
+
+  const startOneShotClip = (clip: string) => {
+    playCounterRef.current += 1;
+    const oneShotSrc = `/coach/animations/${clip}.webp?t=${playCounterRef.current}`;
+    isAnimatingRef.current = true;
+    setActiveClip(clip);
+    setPlaybackMode("oneshot");
+    crossFadeTo(oneShotSrc);
+
+    clearReturnTimer();
+    returnIdleTimerRef.current = window.setTimeout(() => {
+      returnIdleTimerRef.current = null;
+      const { nextState, action } = finishCoachClip(queueStateRef.current, (c) =>
+        LOOPING_STATES.has(c)
+      );
+      queueStateRef.current = nextState;
+      pendingReactionRef.current = nextState.pendingReaction;
+      isAnimatingRef.current = nextState.isAnimating;
+
+      if (action.type === "play_oneshot") {
+        startOneShotClipRef.current(action.clip);
+      } else if (action.type === "play_loop") {
+        const loopSrc =
+          action.clip === "idle_calm"
+            ? IDLE_CALM_WEBP
+            : `/coach/animations/${action.clip}.webp`;
+        setActiveClip(action.clip);
+        setPlaybackMode(action.clip === "idle_calm" ? "idle_calm" : "loop");
+        crossFadeTo(loopSrc);
+      }
+    }, ONE_SHOT_DURATION_MS);
+  };
+  const startOneShotClipRef = useRef(startOneShotClip);
+  startOneShotClipRef.current = startOneShotClip;
+
+  useEffect(() => {
+    const coachChanged = lastCoachIdRef.current !== persona.id;
+    if (coachChanged) {
+      lastCoachIdRef.current = persona.id;
+      clearReturnTimer();
+      isAnimatingRef.current = false;
+      pendingReactionRef.current = null;
+      queueStateRef.current = {
+        isAnimating: false,
+        playingClip: "idle_calm",
+        pendingReaction: null,
+        restingLoopClip: "idle_calm",
+      };
+    }
 
     if (!persona.hasAvatarPack) {
+      clearReturnTimer();
+      isAnimatingRef.current = false;
+      pendingReactionRef.current = null;
       displayedSrcRef.current = null;
       setDisplayedSrc(null);
       setActiveClip("idle_calm");
@@ -206,6 +276,15 @@ export const CoachAvatar = memo(function CoachAvatar({
 
     // Static poster mode when animations disabled or prefers-reduced-motion
     if (!allowMotion) {
+      clearReturnTimer();
+      isAnimatingRef.current = false;
+      pendingReactionRef.current = null;
+      queueStateRef.current = {
+        isAnimating: false,
+        playingClip: targetClip,
+        pendingReaction: null,
+        restingLoopClip: targetClip,
+      };
       const posterSrc =
         targetClip === "idle_calm"
           ? IDLE_CALM_POSTER
@@ -216,38 +295,34 @@ export const CoachAvatar = memo(function CoachAvatar({
       return;
     }
 
-    // Looping states repeat continuously (idle_calm, idle_blink, thinking, talking)
-    if (LOOPING_STATES.has(targetClip)) {
+    const { nextState, action } = requestCoachClip(
+      queueStateRef.current,
+      targetClip,
+      triggerKey,
+      LOOPING_STATES.has(targetClip)
+    );
+    queueStateRef.current = nextState;
+    pendingReactionRef.current = nextState.pendingReaction;
+    isAnimatingRef.current = nextState.isAnimating;
+
+    if (action.type === "enqueue_only") {
+      // Keep active one-shot playing uninterrupted; pendingReactionRef will play when it ends
+      return;
+    }
+
+    if (action.type === "play_loop") {
+      clearReturnTimer();
       const loopSrc =
-        targetClip === "idle_calm"
+        action.clip === "idle_calm"
           ? IDLE_CALM_WEBP
-          : `/coach/animations/${targetClip}.webp`;
-      setActiveClip(targetClip);
-      setPlaybackMode(targetClip === "idle_calm" ? "idle_calm" : "loop");
+          : `/coach/animations/${action.clip}.webp`;
+      setActiveClip(action.clip);
+      setPlaybackMode(action.clip === "idle_calm" ? "idle_calm" : "loop");
       crossFadeTo(loopSrc);
       return;
     }
 
-    // One-shot reaction: play once from frame 0 with unique ?t=<counter>, then return to idle_calm.webp
-    playCounterRef.current += 1;
-    const oneShotSrc = `/coach/animations/${targetClip}.webp?t=${playCounterRef.current}`;
-    setActiveClip(targetClip);
-    setPlaybackMode("oneshot");
-    crossFadeTo(oneShotSrc);
-
-    returnIdleTimerRef.current = window.setTimeout(() => {
-      returnIdleTimerRef.current = null;
-      setActiveClip("idle_calm");
-      setPlaybackMode("idle_calm");
-      crossFadeTo(IDLE_CALM_WEBP);
-    }, ONE_SHOT_DURATION_MS);
-
-    return () => {
-      if (returnIdleTimerRef.current !== null) {
-        window.clearTimeout(returnIdleTimerRef.current);
-        returnIdleTimerRef.current = null;
-      }
-    };
+    startOneShotClipRef.current(action.clip);
   }, [
     persona.hasAvatarPack,
     persona.id,

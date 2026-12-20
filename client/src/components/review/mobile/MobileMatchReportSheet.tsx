@@ -182,6 +182,7 @@ export const MobileMatchReportSheet = memo(function MobileMatchReportSheet({
                 size="sm"
                 avatarUrl={resolvedWhiteAvatar}
                 altName={whiteName}
+                isWinner={review.result === "1-0"}
               />
               <div className="flex items-center justify-center gap-0.5 max-w-full min-w-0">
                 <PlayerTitleBadge title={resolvedWhiteTitle} />
@@ -200,6 +201,7 @@ export const MobileMatchReportSheet = memo(function MobileMatchReportSheet({
                 size="sm"
                 avatarUrl={resolvedBlackAvatar}
                 altName={blackName}
+                isWinner={review.result === "0-1"}
               />
               <div className="flex items-center justify-center gap-0.5 max-w-full min-w-0">
                 <PlayerTitleBadge title={resolvedBlackTitle} />

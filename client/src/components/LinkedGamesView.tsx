@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  Crown,
   ExternalLink,
   Link2,
   Loader2,
@@ -381,12 +382,20 @@ export function LinkedGamesView({
                       cls: "bg-white/[0.06] text-[var(--text-secondary)] border-white/15",
                     };
             const OutcomeIcon = outcomeBadge.icon;
+            const whiteWon = game.resultLabel === "1-0";
+            const blackWon = game.resultLabel === "0-1";
+            const isUserWin = game.userOutcome === "win";
 
             return (
               <div
                 key={game.id}
                 data-testid="linked-game-row"
-                className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
+                data-outcome={game.userOutcome}
+                className={`rounded-xl bg-[var(--surface-1)] border p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                  isUserWin
+                    ? "border-[#81B64C]/45 border-s-[3px] border-s-[#81B64C] shadow-[0_0_16px_rgba(129,182,76,0.12)]"
+                    : "border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
+                }`}
               >
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
@@ -408,16 +417,38 @@ export function LinkedGamesView({
                       ·
                     </span>
 
-                    <span className="text-xs font-semibold text-white truncate">
-                      {game.whiteTitle ? `${game.whiteTitle} ` : ""}
-                      {game.whiteName}
-                      {game.whiteRating ? ` (${game.whiteRating})` : ""}{" "}
+                    <span className="text-xs font-semibold text-white truncate inline-flex flex-wrap items-center gap-1">
+                      <span
+                        className={`inline-flex items-center gap-0.5 ${
+                          whiteWon ? "text-[#A7E16C] font-bold" : ""
+                        }`}
+                      >
+                        {whiteWon && (
+                          <Crown className="w-3 h-3 text-[#81B64C] fill-[#81B64C]/30 shrink-0" />
+                        )}
+                        <span>
+                          {game.whiteTitle ? `${game.whiteTitle} ` : ""}
+                          {game.whiteName}
+                          {game.whiteRating ? ` (${game.whiteRating})` : ""}
+                        </span>
+                      </span>
                       <span className="text-[var(--text-muted)] font-normal">
                         {t("board.vs")}
-                      </span>{" "}
-                      {game.blackTitle ? `${game.blackTitle} ` : ""}
-                      {game.blackName}
-                      {game.blackRating ? ` (${game.blackRating})` : ""}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-0.5 ${
+                          blackWon ? "text-[#A7E16C] font-bold" : ""
+                        }`}
+                      >
+                        {blackWon && (
+                          <Crown className="w-3 h-3 text-[#81B64C] fill-[#81B64C]/30 shrink-0" />
+                        )}
+                        <span>
+                          {game.blackTitle ? `${game.blackTitle} ` : ""}
+                          {game.blackName}
+                          {game.blackRating ? ` (${game.blackRating})` : ""}
+                        </span>
+                      </span>
                     </span>
                   </div>
 

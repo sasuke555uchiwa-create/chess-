@@ -27,7 +27,8 @@ import type { CoachPersonaId } from "@shared/coachPersonas";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { formatEvalDisplay, type EngineLine } from "@/lib/chessEngine";
 import { getLocalizedOpeningName } from "@/lib/openingBook";
-import type { ParsedMoveStep } from "@/lib/pgnUtils";
+import { getClocksAtPly, type ParsedMoveStep } from "@/lib/pgnUtils";
+import { PlayerClockBadge } from "../PlayerClockBadge";
 import { ExplorerTab } from "./ExplorerTab";
 import { MoveListTab, type MoveFilter } from "./MoveListTab";
 import { ReportTab } from "./ReportTab";
@@ -65,6 +66,7 @@ interface ReviewPanelProps {
   blackAvatar?: string | null;
   whiteTitle?: string | null;
   blackTitle?: string | null;
+  baseSeconds?: number | null;
   onSelectPly: (ply: number) => void;
   onStepNext?: () => void;
   onCancelAnalysis?: () => void;
@@ -117,6 +119,7 @@ export const ReviewPanel = memo(function ReviewPanel({
   blackAvatar,
   whiteTitle,
   blackTitle,
+  baseSeconds,
   onSelectPly,
   onStepNext,
   onCancelAnalysis,
@@ -349,6 +352,48 @@ export const ReviewPanel = memo(function ReviewPanel({
           </span>
         </div>
       )}
+
+      {/* Compact Live Player Clocks (hidden gracefully when PGN has no [%clk]) */}
+      {(() => {
+        const clocks = getClocksAtPly(
+          review ? review.moves : moves,
+          currentPly,
+          baseSeconds
+        );
+        if (!clocks.hasAnyClock) return null;
+        const turnIsWhite = currentPly % 2 === 0;
+        return (
+          <div
+            data-testid="review-panel-clocks"
+            className="flex items-center justify-between gap-2 px-0.5 shrink-0"
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[10.5px] font-semibold text-[var(--text-muted)] truncate max-w-[100px]">
+                {whiteName}
+              </span>
+              <PlayerClockBadge
+                side="w"
+                seconds={clocks.whiteSec}
+                active={turnIsWhite}
+                compact
+                testId="review-clock-white"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <PlayerClockBadge
+                side="b"
+                seconds={clocks.blackSec}
+                active={!turnIsWhite}
+                compact
+                testId="review-clock-black"
+              />
+              <span className="text-[10.5px] font-semibold text-[var(--text-muted)] truncate max-w-[100px]">
+                {blackName}
+              </span>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Standard -> On-Demand Deep Analysis Upgrade Bar */}
       {review &&

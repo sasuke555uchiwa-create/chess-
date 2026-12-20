@@ -43,7 +43,7 @@ export const MobileMoveStrip = memo(function MobileMoveStrip({
     return (
       <div
         data-testid="mobile-move-strip"
-        className="lg:hidden h-[38px] shrink-0 w-full rounded-lg bg-[#22211E] border border-[var(--border-subtle)] px-3 flex items-center justify-center text-[11px] text-[var(--text-muted)]"
+        className="lg:hidden h-[32px] shrink-0 w-full rounded-lg bg-[#22211E] border border-[var(--border-subtle)] px-2.5 flex items-center justify-center text-[11px] text-[var(--text-muted)]"
       >
         —
       </div>
@@ -55,7 +55,7 @@ export const MobileMoveStrip = memo(function MobileMoveStrip({
       ref={stripRef}
       dir="ltr"
       data-testid="mobile-move-strip"
-      className="lg:hidden h-[38px] shrink-0 w-full rounded-lg bg-[#22211E] border border-[var(--border-subtle)] px-1.5 flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar"
+      className="lg:hidden h-[32px] shrink-0 w-full rounded-lg bg-[#22211E] border border-[var(--border-subtle)] px-1 flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar"
     >
       {items.map((m, idx) => {
         const isActive = !isBranchMode && m.ply === currentPly;
@@ -84,7 +84,7 @@ export const MobileMoveStrip = memo(function MobileMoveStrip({
             onClick={() => onSelectPly(m.ply)}
             data-testid={`mobile-strip-ply-${m.ply}`}
             data-active={isActive ? "true" : "false"}
-            className={`shrink-0 h-[28px] px-2 rounded-md font-mono text-xs flex items-center gap-1 whitespace-nowrap transition-colors ${
+            className={`shrink-0 h-[24px] px-1.5 rounded-md font-mono text-[11.5px] flex items-center gap-1 whitespace-nowrap transition-colors ${
               isActive
                 ? "bg-[#81B64C]/28 text-white ring-1 ring-[#81B64C]/80 font-extrabold"
                 : "text-[var(--text-secondary)] hover:bg-white/[0.06] active:bg-white/[0.1]"

@@ -715,7 +715,7 @@ export const ChessBoard = memo(function ChessBoard({
         onPointerMove={handleBoardPointerMove}
         onPointerUp={(e) => finishPointerInteraction(e, false)}
         onPointerCancel={(e) => finishPointerInteraction(e, true)}
-        className="relative w-full h-full rounded-md overflow-hidden border-2 shadow-[0_18px_48px_rgba(0,0,0,0.45)] touch-none chess-board-surface"
+        className="relative w-full h-full rounded-md overflow-hidden border lg:border-2 shadow-[0_18px_48px_rgba(0,0,0,0.45)] touch-none chess-board-surface"
         style={{ borderColor: theme.frame }}
       >
       {/* 8x8 Square Grid (backgrounds, highlights, coordinates, legal indicators, classification badges) */}
@@ -776,8 +776,8 @@ export const ChessBoard = memo(function ChessBoard({
                 : "animate-badge-pop"
               : "";
 
-            const badgePosClass = `${rIdx === 0 ? "top-[3%]" : "-top-[14%]"} ${
-              cIdx === 7 ? "right-[3%]" : "-right-[14%]"
+            const badgePosClass = `${rIdx === 0 ? "top-[2%]" : "-top-[19%]"} ${
+              cIdx === 7 ? "right-[2%]" : "-right-[19%]"
             }`;
 
             return (
@@ -916,7 +916,7 @@ export const ChessBoard = memo(function ChessBoard({
                     aria-label={getStampLabel(customStamp, language)}
                     className={`absolute ${
                       showBadge
-                        ? `${rIdx === 0 ? "top-[3%]" : "-top-[14%]"} ${cIdx === 0 ? "left-[3%]" : "-left-[14%]"}`
+                        ? `${rIdx === 0 ? "top-[2%]" : "-top-[19%]"} ${cIdx === 0 ? "left-[2%]" : "-left-[19%]"}`
                         : badgePosClass
                     } w-[36%] h-[36%] z-30 pointer-events-none rounded-full flex items-center justify-center font-mono font-black shadow-lg ring-2 ring-black/35 ${
                       customStamp.isEmoji ? "text-xs sm:text-sm" : "text-[11px] sm:text-xs"
@@ -951,7 +951,7 @@ export const ChessBoard = memo(function ChessBoard({
                     }
                     className={`absolute ${
                       showBadge
-                        ? `${rIdx === 0 ? "top-[3%]" : "-top-[14%]"} ${cIdx === 0 ? "left-[3%]" : "-left-[14%]"}`
+                        ? `${rIdx === 0 ? "top-[2%]" : "-top-[19%]"} ${cIdx === 0 ? "left-[2%]" : "-left-[19%]"}`
                         : badgePosClass
                     } w-[36%] h-[36%] z-30 pointer-events-none rounded-full flex items-center justify-center text-white ring-2 ring-black/35 shadow-lg ${
                       animationsEnabled ? "animate-badge-pop" : ""

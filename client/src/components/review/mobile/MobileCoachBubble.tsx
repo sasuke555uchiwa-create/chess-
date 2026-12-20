@@ -252,13 +252,13 @@ export const MobileCoachBubble = memo(function MobileCoachBubble({
 
   return (
     <div className="lg:hidden shrink-0 w-full" data-testid="mobile-coach-bubble">
-      <div className="flex items-center gap-1.5 h-[68px] min-h-[68px]">
+      <div className="flex items-center gap-1.5 h-[54px] min-h-[54px]">
         {showCoachAvatar && (
           <button
             type="button"
             onClick={() => setSheetOpen(true)}
             aria-label={persona.name[language]}
-            className="shrink-0 relative rounded-lg overflow-hidden bg-[#1D1C19] border border-white/10 w-[64px] h-[68px] flex items-end justify-center active:scale-95 transition-transform"
+            className="shrink-0 relative rounded-lg overflow-hidden bg-[#1D1C19] border border-white/10 w-[52px] h-[54px] flex items-end justify-center active:scale-95 transition-transform"
           >
             <CoachAvatar
               coachId={persona.id}
@@ -268,7 +268,7 @@ export const MobileCoachBubble = memo(function MobileCoachBubble({
               speaking={isPlayingFollowUp}
               useGif={coachUseGif}
               variant="bust"
-              sizeClass="w-[64px] h-[62px]"
+              sizeClass="w-[52px] h-[50px]"
               triggerKey={triggerKey}
               alt={persona.name[language]}
             />
@@ -280,7 +280,7 @@ export const MobileCoachBubble = memo(function MobileCoachBubble({
           onClick={() => setSheetOpen(true)}
           aria-expanded={sheetOpen}
           data-testid="mobile-coach-bubble-trigger"
-          className="flex-1 min-w-0 h-[68px] min-h-[68px] relative rounded-xl px-2.5 py-1.5 text-start flex items-center justify-between gap-2 border shadow-[var(--shadow-card)] active:scale-[0.99] transition-transform"
+          className="flex-1 min-w-0 h-[54px] min-h-[54px] relative rounded-xl px-2 py-1 text-start flex items-center justify-between gap-1.5 border shadow-[var(--shadow-card)] active:scale-[0.99] transition-transform"
           style={{
             backgroundColor: "#262522",
             borderColor: meta ? meta.border : "rgba(255,255,255,0.14)",
@@ -340,7 +340,7 @@ export const MobileCoachBubble = memo(function MobileCoachBubble({
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2 leading-[1.3] mt-0.5">
+                  <p className="text-[10.5px] text-[var(--text-secondary)] line-clamp-1 leading-[1.2] mt-0.5">
                     {renderBiDiChessText(
                       localizedExplanation || personalityQuip || localizedTag || ""
                     )}
@@ -352,7 +352,7 @@ export const MobileCoachBubble = memo(function MobileCoachBubble({
                     {persona.shortName[language]}
                     {retryState?.active ? ` · ${t("review.retryBannerTitle")}` : ""}
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2 leading-[1.3] mt-0.5">
+                  <p className="text-[10.5px] text-[var(--text-secondary)] line-clamp-1 leading-[1.2] mt-0.5">
                     {renderBiDiChessText(
                       retryState?.active
                         ? retryState.messageAr || ""

@@ -120,6 +120,7 @@ import { nanoid } from "nanoid";
 import { detectOpening } from "@/lib/openingBook";
 import {
   exportAnnotatedPgn,
+  getClocksAtPly,
   parsePgnGame,
   SAMPLE_TRAINING_PGN,
   type ParsedGame,
@@ -167,6 +168,7 @@ import { LinkedGamesView } from "@/components/LinkedGamesView";
 import { LotusLearnView } from "@/components/learn/LotusLearnView";
 import { HistoryModal } from "@/components/modals/HistoryModal";
 import { SettingsModal } from "@/components/modals/SettingsModal";
+import { PlayerClockBadge } from "@/components/PlayerClockBadge";
 import { PlayerCrest, PlayerTitleBadge } from "@/components/PlayerCrest";
 import { PuzzleTrainerModal } from "@/components/puzzles/PuzzleTrainerModal";
 import { PuzzlesView } from "@/components/puzzles/PuzzlesView";
@@ -2682,8 +2684,69 @@ export default function Home() {
   const bottomAvatar = bottomSide === "w" ? whiteAvatar : blackAvatar;
   const topTitle = topSide === "w" ? whiteTitle : blackTitle;
   const bottomTitle = bottomSide === "w" ? whiteTitle : blackTitle;
+  const matchResult = review?.result ?? parsedGame.result;
+  const topIsWinner =
+    (topSide === "w" && matchResult === "1-0") ||
+    (topSide === "b" && matchResult === "0-1");
+  const bottomIsWinner =
+    (bottomSide === "w" && matchResult === "1-0") ||
+    (bottomSide === "b" && matchResult === "0-1");
+  const liveClocks = useMemo(
+    () =>
+      getClocksAtPly(
+        review ? review.moves : parsedGame.moves,
+        currentPly,
+        parsedGame.baseSeconds
+      ),
+    [review, parsedGame.moves, parsedGame.baseSeconds, currentPly]
+  );
+  const topClockSec =
+    topSide === "w" ? liveClocks.whiteSec : liveClocks.blackSec;
+  const bottomClockSec =
+    bottomSide === "w" ? liveClocks.whiteSec : liveClocks.blackSec;
+  const activeSideToMove: "w" | "b" =
+    activeFen.split(" ")[1] === "b" ? "b" : "w";
   const isMobileBoardReview =
     activeSection === "analyze" && analyzeSubTab === "board";
+
+  const mobileBoardSlotRef = useRef<HTMLDivElement | null>(null);
+  const [mobileBoardRowWidth, setMobileBoardRowWidth] = useState<number | null>(
+    null
+  );
+
+  useEffect(() => {
+    const slot = mobileBoardSlotRef.current;
+    if (!slot || typeof ResizeObserver === "undefined") {
+      setMobileBoardRowWidth(null);
+      return;
+    }
+
+    const computeFit = () => {
+      if (typeof window === "undefined" || window.innerWidth >= 1024) {
+        setMobileBoardRowWidth(null);
+        return;
+      }
+      const rect = slot.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      // EvalBar (14px) + mobile gap (3px) = 17px alongside square board
+      const chromeAlongsideBoard = 17;
+      const maxSquare = Math.floor(
+        Math.min(rect.width - chromeAlongsideBoard, rect.height)
+      );
+      if (maxSquare >= 160) {
+        setMobileBoardRowWidth(maxSquare + chromeAlongsideBoard);
+      }
+    };
+
+    computeFit();
+    const ro = new ResizeObserver(computeFit);
+    ro.observe(slot);
+    window.addEventListener("resize", computeFit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", computeFit);
+    };
+  }, [isMobileBoardReview, liveClocks.hasAnyClock, engineError]);
 
   useEffect(() => {
     if (
@@ -2977,7 +3040,7 @@ export default function Home() {
         ) : (
           <div
             data-testid="analyze-board-shell"
-            className="fixed inset-x-0 top-[var(--top-bar-height)] bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom))] z-20 px-1 pt-1 pb-1 flex flex-col gap-1 overflow-hidden lg:static lg:inset-auto lg:z-auto lg:px-0 lg:pt-0 lg:pb-0 lg:overflow-visible lg:w-full lg:grid lg:grid-cols-[minmax(0,auto)_minmax(360px,1fr)] lg:gap-5 lg:items-start"
+            className="fixed inset-x-0 top-[var(--top-bar-height)] bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom))] z-20 px-0.5 pt-0.5 pb-0.5 flex flex-col gap-0.5 overflow-hidden lg:static lg:inset-auto lg:z-auto lg:px-0 lg:pt-0 lg:pb-0 lg:overflow-visible lg:w-full lg:grid lg:grid-cols-[minmax(0,auto)_minmax(360px,1fr)] lg:gap-5 lg:items-start"
           >
             {/* Column 1: Board Stage */}
             <main className="w-full flex-1 min-h-0 flex flex-col items-center justify-start lg:flex-none">
@@ -2990,14 +3053,14 @@ export default function Home() {
                   } as React.CSSProperties)
                 : undefined
             }
-            className={`w-full h-full min-h-0 lg:h-auto mx-auto flex flex-col gap-1 lg:gap-2 ${
+            className={`w-full h-full min-h-0 lg:h-auto mx-auto flex flex-col gap-0.5 lg:gap-2 ${
               prefs.boardSizePx
                 ? "lg:w-[var(--board-stage-w)] lg:max-w-[calc(100vw-410px)]"
                 : "lg:w-[min(856px,calc(100vh-250px))] lg:max-w-[calc(100vw-410px)]"
             }`}
           >
             {/* Slim Mobile Top Strip (Sub-tab switch + Report + Tools) */}
-            <div className="lg:hidden h-[34px] shrink-0 flex items-center justify-between gap-1.5">
+            <div className="lg:hidden h-[28px] shrink-0 flex items-center justify-between gap-1 px-0.5">
               <div
                 role="tablist"
                 aria-label={t("section.analyze")}
@@ -3008,7 +3071,7 @@ export default function Home() {
                   role="tab"
                   aria-selected={true}
                   onClick={() => setAnalyzeSubTab("board")}
-                  className="px-2 py-1 rounded-md text-[11px] font-bold bg-[var(--accent-primary)] text-white flex items-center gap-1 whitespace-nowrap"
+                  className="px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-[var(--accent-primary)] text-white flex items-center gap-1 whitespace-nowrap"
                 >
                   <LayoutGrid className="w-3 h-3 shrink-0" />
                   <span>{t("analyze.sub.board")}</span>
@@ -3018,7 +3081,7 @@ export default function Home() {
                   role="tab"
                   aria-selected={false}
                   onClick={() => setAnalyzeSubTab("linked")}
-                  className="px-2 py-1 rounded-md text-[11px] font-semibold text-[var(--text-muted)] flex items-center gap-1 whitespace-nowrap"
+                  className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold text-[var(--text-muted)] flex items-center gap-1 whitespace-nowrap"
                 >
                   <Link2 className="w-3 h-3 shrink-0" />
                   <span>{t("analyze.sub.linkedGames")}</span>
@@ -3031,9 +3094,9 @@ export default function Home() {
                     type="button"
                     onClick={() => setMobileShowReport(true)}
                     data-testid="mobile-open-report-btn"
-                    className="h-[30px] px-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[#F59E0B] flex items-center gap-1 whitespace-nowrap"
+                    className="h-[26px] px-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)] text-[10.5px] font-semibold text-[#F59E0B] flex items-center gap-1 whitespace-nowrap"
                   >
-                    <Award className="w-3.5 h-3.5 shrink-0" />
+                    <Award className="w-3 h-3 shrink-0" />
                     <span>{t("review.tab.report")}</span>
                   </button>
                 )}
@@ -3042,9 +3105,9 @@ export default function Home() {
                   onClick={() => setMobileToolsOpen(true)}
                   aria-label={t("mobile.moreTools")}
                   data-testid="mobile-open-tools-btn"
-                  className="h-[30px] w-[30px] rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)] text-[var(--text-secondary)] flex items-center justify-center shrink-0"
+                  className="h-[26px] w-[26px] rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)] text-[var(--text-secondary)] flex items-center justify-center shrink-0"
                 >
-                  <MoreHorizontal className="w-4 h-4" />
+                  <MoreHorizontal className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -3092,6 +3155,7 @@ export default function Home() {
                   size="sm"
                   avatarUrl={topAvatar}
                   altName={topPlayerName}
+                  isWinner={topIsWinner}
                 />
                 <div className="min-w-0 flex-1">
                   <div className="h-5 flex items-center gap-1.5 min-w-0">
@@ -3127,33 +3191,84 @@ export default function Home() {
                   </div>
                 </div>
               </div>
-              {review ? (
-                <div
-                  title={t("board.accuracy")}
-                  className={`px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold shrink-0 whitespace-nowrap ${
-                    topSide === "w"
-                      ? "bg-[#F3F4F6] text-[#18181B]"
-                      : "bg-[#1E1D1B] text-[#F3F4F6] border border-white/15"
-                  }`}
-                >
-                  {(topSide === "w"
-                    ? review.white.accuracy
-                    : review.black.accuracy
-                  ).toFixed(1)}
-                  %
-                </div>
-              ) : (
-                <span className="text-xs text-[var(--text-muted)] truncate whitespace-nowrap max-w-[160px] shrink-0">
-                  {parsedGame.headers.Event || t("board.defaultEvent")}
-                </span>
-              )}
+              <div className="flex items-center gap-2 shrink-0">
+                {liveClocks.hasAnyClock && (
+                  <PlayerClockBadge
+                    side={topSide}
+                    seconds={topClockSec}
+                    active={activeSideToMove === topSide}
+                    testId="top-player-clock"
+                  />
+                )}
+                {review ? (
+                  <div
+                    title={t("board.accuracy")}
+                    className={`px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold shrink-0 whitespace-nowrap ${
+                      topSide === "w"
+                        ? "bg-[#F3F4F6] text-[#18181B]"
+                        : "bg-[#1E1D1B] text-[#F3F4F6] border border-white/15"
+                    }`}
+                  >
+                    {(topSide === "w"
+                      ? review.white.accuracy
+                      : review.black.accuracy
+                    ).toFixed(1)}
+                    %
+                  </div>
+                ) : (
+                  <span className="text-xs text-[var(--text-muted)] truncate whitespace-nowrap max-w-[160px] shrink-0">
+                    {parsedGame.headers.Event || t("board.defaultEvent")}
+                  </span>
+                )}
+              </div>
             </div>
 
+            {/* Slim Mobile Live Clock Strip (only rendered when PGN contains [%clk]) */}
+            {liveClocks.hasAnyClock && (
+              <div
+                data-testid="mobile-clock-strip"
+                className="lg:hidden h-[20px] shrink-0 w-full px-1 flex items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-[10.5px] font-semibold text-[var(--text-secondary)] truncate max-w-[105px]">
+                    {topPlayerName}
+                  </span>
+                  <PlayerClockBadge
+                    side={topSide}
+                    seconds={topClockSec}
+                    active={activeSideToMove === topSide}
+                    compact
+                    testId="mobile-top-clock"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <PlayerClockBadge
+                    side={bottomSide}
+                    seconds={bottomClockSec}
+                    active={activeSideToMove === bottomSide}
+                    compact
+                    testId="mobile-bottom-clock"
+                  />
+                  <span className="text-[10.5px] font-semibold text-[var(--text-secondary)] truncate max-w-[105px]">
+                    {bottomPlayerName}
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* EvalBar + ChessBoard strictly aligned edge-to-edge */}
-            <div className="flex-1 min-h-0 w-full flex items-center justify-center lg:flex-none lg:block">
+            <div
+              ref={mobileBoardSlotRef}
+              className="flex-1 min-h-0 w-full flex items-center justify-center lg:flex-none lg:block"
+            >
               <div
                 data-testid="board-row"
-                className="w-full max-w-[min(calc(100vw-6px),calc(100dvh-306px),520px)] lg:max-w-none flex items-stretch justify-center gap-1 lg:gap-2 mx-auto"
+                style={
+                  mobileBoardRowWidth
+                    ? ({ width: `${mobileBoardRowWidth}px` } as React.CSSProperties)
+                    : undefined
+                }
+                className="w-full max-w-full lg:!w-full lg:max-w-none flex items-stretch justify-center gap-[3px] lg:gap-2 mx-auto"
               >
               <EvalBar
                 evalScore={activeEvalScore}
@@ -3247,6 +3362,7 @@ export default function Home() {
                   size="sm"
                   avatarUrl={bottomAvatar}
                   altName={bottomPlayerName}
+                  isWinner={bottomIsWinner}
                 />
                 <div className="min-w-0 flex-1">
                   <div className="h-5 flex items-center gap-1.5 min-w-0">
@@ -3283,6 +3399,14 @@ export default function Home() {
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {liveClocks.hasAnyClock && (
+                  <PlayerClockBadge
+                    side={bottomSide}
+                    seconds={bottomClockSec}
+                    active={activeSideToMove === bottomSide}
+                    testId="bottom-player-clock"
+                  />
+                )}
                 <span className="font-mono tabular-nums text-xs text-[var(--text-muted)] whitespace-nowrap">
                   {parsedGame.result}
                 </span>
@@ -3517,6 +3641,7 @@ export default function Home() {
             blackAvatar={blackAvatar}
             whiteTitle={whiteTitle}
             blackTitle={blackTitle}
+            baseSeconds={parsedGame.baseSeconds}
             onSelectPly={handleSelectPlyFromPanel}
             onStepNext={handleStepNext}
             onCancelAnalysis={handleCancelAnalysis}

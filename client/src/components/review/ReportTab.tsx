@@ -98,6 +98,7 @@ export const ReportTab = memo(function ReportTab({
               size="sm"
               avatarUrl={resolvedWhiteAvatar}
               altName={whiteName}
+              isWinner={review.result === "1-0"}
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1 min-w-0">
@@ -147,6 +148,7 @@ export const ReportTab = memo(function ReportTab({
               size="sm"
               avatarUrl={resolvedBlackAvatar}
               altName={blackName}
+              isWinner={review.result === "0-1"}
             />
           </div>
         </div>

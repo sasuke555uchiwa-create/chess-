@@ -63,7 +63,7 @@ export const MobileReviewActionBar = memo(function MobileReviewActionBar({
     return (
       <div
         data-testid="mobile-review-action-bar"
-        className="lg:hidden h-[52px] shrink-0 w-full rounded-xl bg-[#22211E] border border-[var(--accent-primary)]/40 px-3 flex flex-col justify-center gap-1.5"
+        className="lg:hidden h-[44px] shrink-0 w-full rounded-xl bg-[#22211E] border border-[var(--accent-primary)]/40 px-2.5 flex flex-col justify-center gap-1"
       >
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="font-semibold text-[var(--accent-primary)] flex items-center gap-1.5 min-w-0 truncate">
@@ -104,12 +104,12 @@ export const MobileReviewActionBar = memo(function MobileReviewActionBar({
     return (
       <div
         data-testid="mobile-review-action-bar"
-        className="lg:hidden h-[52px] shrink-0 w-full flex items-center gap-1.5"
+        className="lg:hidden h-[44px] shrink-0 w-full flex items-center gap-1"
       >
         <button
           type="button"
           onClick={onStartAnalysis}
-          className="btn-chess-primary flex-1 h-[46px] px-3 text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap"
+          className="btn-chess-primary flex-1 h-[40px] px-3 text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap"
         >
           <Sparkles className="w-4 h-4 shrink-0" />
           <span>{t("analysis.startReview")}</span>
@@ -121,7 +121,7 @@ export const MobileReviewActionBar = memo(function MobileReviewActionBar({
             disabled={!canStepPrev}
             onClick={onStepPrev}
             aria-label={t("board.prev")}
-            className="btn-chess-secondary w-10 h-[46px] flex items-center justify-center disabled:opacity-35"
+            className="btn-chess-secondary w-9 h-[40px] flex items-center justify-center disabled:opacity-35"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -130,7 +130,7 @@ export const MobileReviewActionBar = memo(function MobileReviewActionBar({
             disabled={!canStepNext}
             onClick={onStepNext}
             aria-label={t("board.next")}
-            className="btn-chess-secondary w-10 h-[46px] flex items-center justify-center disabled:opacity-35"
+            className="btn-chess-secondary w-9 h-[40px] flex items-center justify-center disabled:opacity-35"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -140,9 +140,9 @@ export const MobileReviewActionBar = memo(function MobileReviewActionBar({
           type="button"
           onClick={onFlipBoard}
           aria-label={t("board.flip")}
-          className="w-[46px] h-[46px] rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-secondary)] flex flex-col items-center justify-center gap-0.5 text-[10px] leading-none shrink-0"
+          className="w-[42px] h-[40px] rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-secondary)] flex flex-col items-center justify-center gap-0.5 text-[9.5px] leading-none shrink-0"
         >
-          <FlipVertical2 className="w-4 h-4 text-[var(--accent-primary)]" />
+          <FlipVertical2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
           <span>{t("board.flipShort")}</span>
         </button>
       </div>
@@ -179,14 +179,14 @@ export const MobileReviewActionBar = memo(function MobileReviewActionBar({
   return (
     <div
       data-testid="mobile-review-action-bar"
-      className="lg:hidden h-[52px] shrink-0 w-full flex items-center gap-1.5"
+      className="lg:hidden h-[44px] shrink-0 w-full flex items-center gap-1"
     >
       {/* Primary Emerald Next Button */}
       <button
         type="button"
         onClick={handlePrimaryClick}
         data-testid="mobile-next-btn"
-        className="btn-chess-primary flex-1 min-w-[82px] h-[46px] px-3 text-sm font-extrabold flex items-center justify-center gap-1 whitespace-nowrap"
+        className="btn-chess-primary flex-1 min-w-[78px] h-[40px] px-2.5 text-[13px] font-extrabold flex items-center justify-center gap-1 whitespace-nowrap"
       >
         <span>{primaryLabel}</span>
         {!isBranchMode && canStepNext && <ForwardIcon className="w-4 h-4 shrink-0" />}
@@ -199,7 +199,7 @@ export const MobileReviewActionBar = memo(function MobileReviewActionBar({
           disabled={!canStepPrev}
           onClick={onStepPrev}
           aria-label={t("board.prev")}
-          className="btn-chess-secondary w-9 h-[46px] flex items-center justify-center disabled:opacity-35"
+          className="btn-chess-secondary w-9 h-[40px] flex items-center justify-center disabled:opacity-35"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -208,7 +208,7 @@ export const MobileReviewActionBar = memo(function MobileReviewActionBar({
           disabled={!canStepNext}
           onClick={onStepNext}
           aria-label={t("board.next")}
-          className="btn-chess-secondary w-9 h-[46px] flex items-center justify-center disabled:opacity-35"
+          className="btn-chess-secondary w-9 h-[40px] flex items-center justify-center disabled:opacity-35"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
@@ -220,9 +220,9 @@ export const MobileReviewActionBar = memo(function MobileReviewActionBar({
         disabled={!canBest}
         onClick={onApplyBest}
         aria-label={t("coach.showBestMove")}
-        className="w-[46px] h-[46px] rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)] active:bg-[var(--surface-3)] disabled:opacity-35 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold leading-none shrink-0"
+        className="w-[42px] h-[40px] rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)] active:bg-[var(--surface-3)] disabled:opacity-35 flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold leading-none shrink-0"
       >
-        <Star className="w-4 h-4 text-[#81B64C]" />
+        <Star className="w-3.5 h-3.5 text-[#81B64C]" />
         <span>{t("mobile.bestShort")}</span>
       </button>
 
@@ -231,9 +231,9 @@ export const MobileReviewActionBar = memo(function MobileReviewActionBar({
         disabled={!canShowLine}
         onClick={onShowLine}
         aria-label={t("coach.showSequence")}
-        className="w-[46px] h-[46px] rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)] active:bg-[var(--surface-3)] disabled:opacity-35 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold leading-none shrink-0"
+        className="w-[42px] h-[40px] rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)] active:bg-[var(--surface-3)] disabled:opacity-35 flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold leading-none shrink-0"
       >
-        <FastForward className="w-4 h-4 text-[#26C2A3]" />
+        <FastForward className="w-3.5 h-3.5 text-[#26C2A3]" />
         <span>{t("mobile.showLineShort")}</span>
       </button>
 
@@ -242,14 +242,14 @@ export const MobileReviewActionBar = memo(function MobileReviewActionBar({
         disabled={!analyzedMove}
         onClick={onRetry}
         aria-label={t("coach.retryMove")}
-        className={`w-[46px] h-[46px] rounded-xl bg-[var(--surface-2)] border active:bg-[var(--surface-3)] disabled:opacity-35 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold leading-none shrink-0 ${
+        className={`w-[42px] h-[40px] rounded-xl bg-[var(--surface-2)] border active:bg-[var(--surface-3)] disabled:opacity-35 flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-semibold leading-none shrink-0 ${
           isImperfect
             ? "border-[#F59E0B]/45 text-[#FDE68A]"
             : "border-[var(--border-subtle)] text-[var(--text-primary)]"
         }`}
       >
         <RotateCcw
-          className={`w-4 h-4 ${isImperfect ? "text-[#F59E0B]" : "text-[var(--text-secondary)]"}`}
+          className={`w-3.5 h-3.5 ${isImperfect ? "text-[#F59E0B]" : "text-[var(--text-secondary)]"}`}
         />
         <span>{t("mobile.retryShort")}</span>
       </button>

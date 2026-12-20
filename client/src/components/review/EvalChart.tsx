@@ -39,6 +39,7 @@ interface StaticAreaChartProps {
   currentPly: number;
   language: AppLanguage;
   dir: "ltr" | "rtl";
+  showFloatingTooltip: boolean;
   onSelectPly: (ply: number) => void;
 }
 
@@ -58,6 +59,7 @@ const StaticEvalAreaChart = memo(function StaticEvalAreaChart({
   currentPly,
   language,
   dir,
+  showFloatingTooltip,
   onSelectPly,
 }: StaticAreaChartProps) {
   const totalCount = Math.max(1, data.length - 1);
@@ -110,44 +112,46 @@ const StaticEvalAreaChart = memo(function StaticEvalAreaChart({
       <XAxis dataKey="ply" hide />
       <YAxis domain={[-6, 6]} hide />
       <ReferenceLine y={0} stroke="rgba(255,255,255,0.22)" strokeWidth={1} />
-      <Tooltip
-        content={({ active, payload }) => {
-          if (!active || !payload || !payload[0]) return null;
-          const pt = payload[0].payload as ChartPoint;
-          const meta = pt.classification
-            ? CLASSIFICATION_META[pt.classification]
-            : null;
-          return (
-            <div
-              dir={dir}
-              className="rounded-md bg-[var(--surface-1)] border border-[var(--border-strong)] px-2.5 py-1.5 shadow-xl text-xs space-y-0.5"
-            >
-              <div className="flex items-center gap-1.5">
-                <span className="font-mono font-bold text-white" dir="ltr">
-                  {pt.label}
-                </span>
-                {meta && pt.classification && (
-                  <span
-                    className="text-[11px] font-semibold inline-flex items-center gap-1"
-                    style={{ color: meta.color }}
-                  >
-                    <span>{getClassificationLabel(pt.classification, language)}</span>
-                    <span dir="ltr" className="font-mono text-[10px]">
-                      {meta.symbol}
-                    </span>
-                  </span>
-                )}
-              </div>
+      {showFloatingTooltip && (
+        <Tooltip
+          content={({ active, payload }) => {
+            if (!active || !payload || !payload[0]) return null;
+            const pt = payload[0].payload as ChartPoint;
+            const meta = pt.classification
+              ? CLASSIFICATION_META[pt.classification]
+              : null;
+            return (
               <div
-                dir="ltr"
-                className="font-mono tabular-nums text-[11px] text-[var(--accent-teal)]"
+                dir={dir}
+                className="rounded-md bg-[var(--surface-1)] border border-[var(--border-strong)] px-2.5 py-1.5 shadow-xl text-xs space-y-0.5"
               >
-                {pt.displayEval}
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono font-bold text-white" dir="ltr">
+                    {pt.label}
+                  </span>
+                  {meta && pt.classification && (
+                    <span
+                      className="text-[11px] font-semibold inline-flex items-center gap-1"
+                      style={{ color: meta.color }}
+                    >
+                      <span>{getClassificationLabel(pt.classification, language)}</span>
+                      <span dir="ltr" className="font-mono text-[10px]">
+                        {meta.symbol}
+                      </span>
+                    </span>
+                  )}
+                </div>
+                <div
+                  dir="ltr"
+                  className="font-mono tabular-nums text-[11px] text-[var(--accent-teal)]"
+                >
+                  {pt.displayEval}
+                </div>
               </div>
-            </div>
-          );
-        }}
-      />
+            );
+          }}
+        />
+      )}
       <Area
         type="monotone"
         dataKey="cpClamped"
@@ -288,6 +292,19 @@ export const EvalChart = memo(function EvalChart({
     width: 0,
     height: 116,
   });
+  const [isDesktop, setIsDesktop] = useState<boolean>(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return true;
+    return window.matchMedia("(min-width: 1024px)").matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   // Explicit ResizeObserver measurement prevents zero-dimension Recharts warnings
   useEffect(() => {
@@ -367,19 +384,53 @@ export const EvalChart = memo(function EvalChart({
   const needleX =
     totalPlies > 0 ? 10 + (clampedPly / totalPlies) * plotWidth : 10;
 
+  const activePoint = data[clampedPly] ?? data[0];
+  const activeMeta = activePoint?.classification
+    ? CLASSIFICATION_META[activePoint.classification]
+    : null;
+
   return (
     <div className="rounded-lg bg-[var(--surface-1)]/90 border border-[var(--border-subtle)] p-2.5">
-      <div className="flex items-center justify-between mb-1.5 px-0.5">
-        <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+      <div className="flex items-center justify-between gap-2 mb-1.5 px-0.5">
+        <span className="text-[11px] font-semibold text-[var(--text-secondary)] shrink-0">
           {t("eval.chartTitle")}
         </span>
-        <span className="text-[10px] text-[var(--text-muted)]">
+        <span className="hidden lg:inline text-[10px] text-[var(--text-muted)]">
           {language === "ar"
             ? "اضغط للانتقال لأي نقلة"
             : language === "fr"
               ? "Cliquez sur un coup"
               : "Click any move to jump"}
         </span>
+        {/* Compact mobile strip above chart instead of floating tooltip over curve peaks */}
+        {activePoint && (
+          <div
+            data-testid="eval-chart-mobile-strip"
+            className="lg:hidden flex items-center gap-1.5 min-w-0 px-2 py-0.5 rounded-md bg-[#23221F] border border-white/10 text-[10.5px]"
+          >
+            <span
+              dir="ltr"
+              className="inline-block font-mono font-bold text-white truncate max-w-[82px]"
+            >
+              {activePoint.label}
+            </span>
+            {activeMeta && activePoint.classification && (
+              <span
+                dir="ltr"
+                className="inline-block font-mono font-extrabold text-[10px] shrink-0"
+                style={{ color: activeMeta.color }}
+              >
+                {activeMeta.symbol}
+              </span>
+            )}
+            <span
+              dir="ltr"
+              className="inline-block font-mono tabular-nums font-bold text-[var(--accent-teal)] shrink-0"
+            >
+              {activePoint.displayEval}
+            </span>
+          </div>
+        )}
       </div>
 
       <div
@@ -396,6 +447,7 @@ export const EvalChart = memo(function EvalChart({
               currentPly={clampedPly}
               language={language}
               dir={dir}
+              showFloatingTooltip={isDesktop}
               onSelectPly={onSelectPly}
             />
             {/* Lightweight CSS vertical playhead needle overlaid with zero chart redraw */}

@@ -44,6 +44,7 @@ export interface ParsedGame {
   headers: Record<string, string>;
   result: string;
   moves: ParsedMoveStep[];
+  baseSeconds?: number | null;
 }
 
 export interface ExtractedMoveClocks {
@@ -69,7 +70,7 @@ export function parseTimeControlHeader(
 }
 
 function parseClkTagSeconds(comment: string): number | null {
-  const m = /\[%clk\s+(\d+):(\d+)(?::(\d+(?:\.\d+)?))?\]/.exec(comment);
+  const m = /\[%clk\s+(\d+):(\d+)(?::(\d+(?:\.\d+)?))?\s*\]/i.exec(comment);
   if (!m) return null;
   const p1 = Number(m[1]);
   const p2 = Number(m[2]);
@@ -187,6 +188,73 @@ export function formatMoveTimeSpent(seconds: number): string {
   return `${safe.toFixed(1)}s`;
 }
 
+export function formatClockDisplay(seconds: number): string {
+  const safe = Math.max(0, seconds);
+  if (safe >= 3600) {
+    const hrs = Math.floor(safe / 3600);
+    const mins = Math.floor((safe % 3600) / 60);
+    const secs = Math.floor(safe % 60);
+    return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  if (safe < 10 && Math.abs(safe - Math.round(safe)) >= 0.05) {
+    const whole = Math.floor(safe);
+    const tenth = Math.floor((safe - whole) * 10);
+    return `0:${String(whole).padStart(2, "0")}.${tenth}`;
+  }
+  const mins = Math.floor(safe / 60);
+  const secs = Math.floor(safe % 60);
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+export interface PlayerClocksSnapshot {
+  whiteSec: number | null;
+  blackSec: number | null;
+  hasAnyClock: boolean;
+}
+
+export function getClocksAtPly(
+  moves: Array<{ ply: number; color: "w" | "b"; clockSec?: number | null }>,
+  currentPly: number,
+  baseSeconds?: number | null
+): PlayerClocksSnapshot {
+  const hasAnyClock = moves.some(
+    (m) => typeof m.clockSec === "number" && Number.isFinite(m.clockSec)
+  );
+  if (!hasAnyClock) {
+    return { whiteSec: null, blackSec: null, hasAnyClock: false };
+  }
+
+  let whiteSec: number | null =
+    typeof baseSeconds === "number" && Number.isFinite(baseSeconds) && baseSeconds > 0
+      ? baseSeconds
+      : null;
+  let blackSec: number | null = whiteSec;
+
+  for (const m of moves) {
+    if (m.ply > currentPly) break;
+    if (typeof m.clockSec === "number" && Number.isFinite(m.clockSec)) {
+      if (m.color === "w") whiteSec = m.clockSec;
+      else blackSec = m.clockSec;
+    }
+  }
+
+  // Fallback if PGN has clock comments but no TimeControl header: show each side's first recorded clock at ply 0
+  if (whiteSec === null) {
+    const firstW = moves.find(
+      (m) => m.color === "w" && typeof m.clockSec === "number" && Number.isFinite(m.clockSec)
+    );
+    if (firstW && typeof firstW.clockSec === "number") whiteSec = firstW.clockSec;
+  }
+  if (blackSec === null) {
+    const firstB = moves.find(
+      (m) => m.color === "b" && typeof m.clockSec === "number" && Number.isFinite(m.clockSec)
+    );
+    if (firstB && typeof firstB.clockSec === "number") blackSec = firstB.clockSec;
+  }
+
+  return { whiteSec, blackSec, hasAnyClock: true };
+}
+
 export function isTimeTroubleClock(
   clockSec: number | null | undefined,
   baseSeconds: number | null | undefined
@@ -281,6 +349,7 @@ export function parsePgnGame(rawPgn: string, lang: AppLanguage = "en"): ParsedGa
     headers,
     result,
     moves,
+    baseSeconds: extractedClocks.baseSeconds,
   };
 }
 

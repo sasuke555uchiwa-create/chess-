@@ -1,5 +1,5 @@
 import React from "react";
-import { Cloud, Puzzle, Search, Star, Trash2, X } from "lucide-react";
+import { Cloud, Crown, Puzzle, Search, Star, Trash2, X } from "lucide-react";
 import type { AppLanguage, GameReviewResult } from "@shared/chess";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { HistoryFilterTab } from "@/lib/cloudSync";
@@ -178,19 +178,49 @@ export function HistoryModal({
           {filteredHistory.map((item) => {
             const isDeep = item.analysisMode === "deep" || item.depth >= 16;
             const openingText = getLocalizedOpeningName(item.opening, language);
+            const whiteWon = item.result === "1-0";
+            const blackWon = item.result === "0-1";
+            const isDecisive = whiteWon || blackWon;
             return (
               <div
                 key={item.id}
                 data-testid="history-game-card"
-                className="rounded-lg bg-[var(--surface-2)]/75 border border-[var(--border-subtle)] p-2.5 flex items-center justify-between gap-2"
+                data-winner={whiteWon ? "w" : blackWon ? "b" : "draw"}
+                className={`rounded-lg bg-[var(--surface-2)]/75 border p-2.5 flex items-center justify-between gap-2 ${
+                  isDecisive
+                    ? "border-[var(--border-subtle)] border-s-[3px] border-s-[#81B64C]"
+                    : "border-[var(--border-subtle)]"
+                }`}
               >
                 <button
                   type="button"
                   onClick={() => onOpenGame(item)}
                   className="text-start flex-1 min-w-0"
                 >
-                  <div className="text-xs font-semibold text-white truncate">
-                    {item.white.name} × {item.black.name}
+                  <div className="text-xs font-semibold text-white truncate flex items-center gap-1">
+                    <span
+                      className={`inline-flex items-center gap-0.5 truncate ${
+                        whiteWon ? "text-[#A7E16C] font-bold" : ""
+                      }`}
+                    >
+                      {whiteWon && (
+                        <Crown className="w-3 h-3 text-[#81B64C] fill-[#81B64C]/30 shrink-0" />
+                      )}
+                      <span className="truncate">{item.white.name}</span>
+                    </span>
+                    <span className="text-[var(--text-muted)] font-normal shrink-0">
+                      ×
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-0.5 truncate ${
+                        blackWon ? "text-[#A7E16C] font-bold" : ""
+                      }`}
+                    >
+                      {blackWon && (
+                        <Crown className="w-3 h-3 text-[#81B64C] fill-[#81B64C]/30 shrink-0" />
+                      )}
+                      <span className="truncate">{item.black.name}</span>
+                    </span>
                   </div>
                   <div className="text-[11px] font-mono tabular-nums text-[var(--accent-primary)] mt-0.5 flex flex-wrap items-center gap-1.5">
                     <span>
