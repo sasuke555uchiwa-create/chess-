@@ -39,13 +39,18 @@ import {
   getNextRatingMilestone,
 } from "@/lib/curatedPuzzles";
 import {
+  MAX_PREFETCH_PER_THEME,
   OPENING_FILTER_CATALOG,
+  PUZZLE_FETCH_TIMEOUT_MS,
   PUZZLE_THEME_CATALOG,
   applyPuzzleSetupMove,
+  dequeuePrefetchPuzzle,
+  enqueuePrefetchPuzzle,
   fetchDailyPuzzle,
   fetchNextRatedPuzzle,
   getDailyFallbackPuzzle,
   getDifficultyFromRating,
+  getPrefetchQueueKey,
   getRecommendedOpeningTagsFromProfile,
   getRecommendedUnifiedThemes,
   getUtcDateKey,
@@ -134,6 +139,26 @@ function buildSolutionSanTokens(
     return solutionMoves;
   }
   return tokens;
+}
+
+function renderWithLtrSan(template: string, san: string): React.ReactNode {
+  const token = "{san}";
+  const idx = template.indexOf(token);
+  if (idx === -1) return template;
+  const before = template.slice(0, idx);
+  const after = template.slice(idx + token.length);
+  return (
+    <>
+      {before}
+      <span
+        dir="ltr"
+        className="inline-block font-mono [unicode-bidi:isolate]"
+      >
+        {san}
+      </span>
+      {after}
+    </>
+  );
 }
 
 function getThemeCardPreview(
@@ -336,6 +361,25 @@ export function PuzzlesView({
   const wrongSnapTimerRef = useRef<number | null>(null);
   const replyTimerRef = useRef<number | null>(null);
   const nextAbortRef = useRef<AbortController | null>(null);
+  const prefetchQueueRef = useRef<Map<string, UnifiedPuzzle[]>>(new Map());
+  const prefetchInFlightRef = useRef<Set<string>>(new Set());
+  const prefetchAbortRefs = useRef<Map<string, AbortController>>(new Map());
+  const sessionSeenIdsRef = useRef<string[]>([]);
+  const solvedIdsRef = useRef<string[]>(solvedIds);
+  const ratingRef = useRef<number>(rating);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    sessionSeenIdsRef.current = sessionSeenIds;
+  }, [sessionSeenIds]);
+
+  useEffect(() => {
+    solvedIdsRef.current = solvedIds;
+  }, [solvedIds]);
+
+  useEffect(() => {
+    ratingRef.current = rating;
+  }, [rating]);
 
   const clearTimers = useCallback(() => {
     if (wrongSnapTimerRef.current !== null) {
@@ -352,9 +396,80 @@ export function PuzzlesView({
     }
   }, []);
 
+  const cancelAllPrefetches = useCallback(() => {
+    prefetchAbortRefs.current.forEach((ctrl) => ctrl.abort());
+    prefetchAbortRefs.current.clear();
+    prefetchInFlightRef.current.clear();
+  }, []);
+
+  const schedulePrefetch = useCallback((themeId: UnifiedPuzzleThemeId | null) => {
+    const key = getPrefetchQueueKey(themeId);
+    const currentQueue = prefetchQueueRef.current.get(key) ?? [];
+    if (
+      currentQueue.length >= MAX_PREFETCH_PER_THEME ||
+      prefetchInFlightRef.current.has(key)
+    ) {
+      return;
+    }
+
+    prefetchInFlightRef.current.add(key);
+    const controller = new AbortController();
+    prefetchAbortRefs.current.set(key, controller);
+
+    const run = async () => {
+      try {
+        while (isMountedRef.current && !controller.signal.aborted) {
+          const queued = prefetchQueueRef.current.get(key) ?? [];
+          if (queued.length >= MAX_PREFETCH_PER_THEME) break;
+
+          const excludeIds = new Set<string>([
+            ...solvedIdsRef.current,
+            ...sessionSeenIdsRef.current,
+            ...queued.map((p) => p.id),
+          ]);
+
+          const res = await fetchNextRatedPuzzle({
+            theme: themeId,
+            rating: ratingRef.current,
+            excludeIds,
+            openingTag: null,
+            signal: controller.signal,
+            timeoutMs: PUZZLE_FETCH_TIMEOUT_MS,
+          });
+
+          if (!isMountedRef.current || controller.signal.aborted) break;
+
+          const added = enqueuePrefetchPuzzle(
+            prefetchQueueRef.current,
+            key,
+            res.puzzle,
+            MAX_PREFETCH_PER_THEME
+          );
+          if (!added) break;
+          // If upstream fell back to local seed, top off once and stop hammering
+          if (!res.live) break;
+        }
+      } catch {
+        // Prefetch is strictly silent; local seed bank remains ready at 0ms
+      } finally {
+        if (prefetchAbortRefs.current.get(key) === controller) {
+          prefetchAbortRefs.current.delete(key);
+        }
+        prefetchInFlightRef.current.delete(key);
+      }
+    };
+
+    void run();
+  }, []);
+
   useEffect(() => {
-    return () => clearTimers();
-  }, [clearTimers]);
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      clearTimers();
+      cancelAllPrefetches();
+    };
+  }, [clearTimers, cancelAllPrefetches]);
 
   const recommendedThemes = useMemo(
     () => getRecommendedUnifiedThemes(coachProfile),
@@ -467,8 +582,9 @@ export function PuzzlesView({
       setQueueIndex(0);
       setRatingDelta(null);
       loadUnifiedPuzzle(list[0]);
+      schedulePrefetch(themeId);
     },
-    [solvedSet, rating, language, loadUnifiedPuzzle]
+    [solvedSet, rating, language, loadUnifiedPuzzle, schedulePrefetch]
   );
 
   const openOpeningQueue = useCallback(
@@ -530,7 +646,8 @@ export function PuzzlesView({
     setQueueIndex(0);
     setRatingDelta(null);
     loadUnifiedPuzzle(prioritized[0]);
-  }, [solvedSet, recommendedThemes, rating, t, loadUnifiedPuzzle]);
+    schedulePrefetch(null);
+  }, [solvedSet, recommendedThemes, rating, t, loadUnifiedPuzzle, schedulePrefetch]);
 
   const handleCloseSolver = useCallback(() => {
     clearTimers();
@@ -848,78 +965,85 @@ export function PuzzlesView({
     recordResult,
   ]);
 
-  const handleNextPuzzle = useCallback(async () => {
+  const handleNextPuzzle = useCallback(() => {
     clearTimers();
     setRatingDelta(null);
     setIsDailySession(false);
 
-    const excludeSet = new Set([...solvedIds, ...sessionSeenIds]);
+    const excludeSet = new Set([
+      ...solvedIds,
+      ...sessionSeenIds,
+      ...(activePuzzle ? [activePuzzle.id] : []),
+    ]);
 
-    // Opening-filtered sessions use the local opening-tagged seed queue
-    if (activeOpeningTag) {
-      const nextIdx = activeQueue.length > 0 ? (queueIndex + 1) % activeQueue.length : 0;
-      const nextPuzzle =
-        activeQueue[nextIdx] ??
-        selectLocalSeedPuzzles({
-          openingTag: activeOpeningTag,
-          excludeIds: excludeSet,
-          targetRating: rating,
-          limit: 1,
-        })[0];
-      if (nextPuzzle) {
-        setQueueIndex(nextIdx);
-        loadUnifiedPuzzle(nextPuzzle);
-      }
-      return;
-    }
-
-    const controller = new AbortController();
-    nextAbortRef.current = controller;
-    setLoadingNextLive(true);
     try {
-      const res = await fetchNextRatedPuzzle({
-        theme: activeThemeId,
-        rating,
-        excludeIds: excludeSet,
-        openingTag: null,
-        signal: controller.signal,
-      });
-      if (!controller.signal.aborted) {
-        setQueueIndex((prev) => prev + 1);
-        loadUnifiedPuzzle(res.puzzle);
-      }
-    } catch {
-      if (!controller.signal.aborted) {
+      // Opening-filtered sessions advance instantly from the local opening-tagged seed queue
+      if (activeOpeningTag) {
         const nextIdx =
           activeQueue.length > 0 ? (queueIndex + 1) % activeQueue.length : 0;
-        const fallback =
+        const nextPuzzle =
           activeQueue[nextIdx] ??
           selectLocalSeedPuzzles({
-            theme: activeThemeId,
+            openingTag: activeOpeningTag,
             excludeIds: excludeSet,
             targetRating: rating,
             limit: 1,
           })[0];
-        if (fallback) {
+        if (nextPuzzle) {
           setQueueIndex(nextIdx);
-          loadUnifiedPuzzle(fallback);
+          loadUnifiedPuzzle(nextPuzzle);
         }
+        return;
       }
+
+      // 0ms instant serve from per-theme prefetch queue (live or local)
+      const queueKey = getPrefetchQueueKey(activeThemeId);
+      const prefetched = dequeuePrefetchPuzzle(
+        prefetchQueueRef.current,
+        queueKey,
+        excludeSet
+      );
+      if (prefetched) {
+        setQueueIndex((prev) => prev + 1);
+        loadUnifiedPuzzle(prefetched);
+        schedulePrefetch(activeThemeId);
+        return;
+      }
+
+      // Immediate local seed bank fallback (0ms, zero waiting)
+      const nextFromActive = activeQueue.find((p) => !excludeSet.has(p.id));
+      const fallback =
+        nextFromActive ??
+        selectLocalSeedPuzzles({
+          theme: activeThemeId,
+          excludeIds: excludeSet,
+          targetRating: rating,
+          limit: 1,
+        })[0] ??
+        (activeQueue.length > 0
+          ? activeQueue[(queueIndex + 1) % activeQueue.length]
+          : SEED_PUZZLES[0]);
+
+      if (fallback) {
+        setQueueIndex((prev) => prev + 1);
+        loadUnifiedPuzzle(fallback);
+      }
+      schedulePrefetch(activeThemeId);
     } finally {
-      if (!controller.signal.aborted) {
-        setLoadingNextLive(false);
-      }
+      setLoadingNextLive(false);
     }
   }, [
     clearTimers,
     solvedIds,
     sessionSeenIds,
+    activePuzzle,
     activeOpeningTag,
     activeThemeId,
     activeQueue,
     queueIndex,
     rating,
     loadUnifiedPuzzle,
+    schedulePrefetch,
   ]);
 
   const handleRetryCurrent = useCallback(() => {
@@ -1124,13 +1248,13 @@ export function PuzzlesView({
               />
               <span className="min-w-0">
                 {keepGoingReplySan
-                  ? t("puzzles.solver.keepGoing").replace(
-                      "{san}",
+                  ? renderWithLtrSan(
+                      t("puzzles.solver.keepGoing"),
                       keepGoingReplySan
                     )
                   : activeSetup.setupMove
-                    ? t("puzzles.solver.setupCaption").replace(
-                        "{san}",
+                    ? renderWithLtrSan(
+                        t("puzzles.solver.setupCaption"),
                         activeSetup.setupMove.san
                       )
                     : activeSetup.playerColor === "w"
@@ -1152,8 +1276,8 @@ export function PuzzlesView({
               <div className="rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/40 px-3 py-2.5 flex items-start gap-2 text-xs text-[#FECACA]">
                 <XCircle className="w-4 h-4 text-[#EF4444] shrink-0 mt-0.5" />
                 <span>
-                  {t("puzzles.hub.themeWrong").replace(
-                    "{san}",
+                  {renderWithLtrSan(
+                    t("puzzles.hub.themeWrong"),
                     wrongSan ?? ""
                   )}
                 </span>
@@ -1169,8 +1293,8 @@ export function PuzzlesView({
               >
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>
-                  {t("puzzles.hub.themeCorrect").replace(
-                    "{san}",
+                  {renderWithLtrSan(
+                    t("puzzles.hub.themeCorrect"),
                     lastSolutionMoveSan
                   )}
                 </span>
@@ -1255,15 +1379,14 @@ export function PuzzlesView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleNextPuzzle()}
-                    disabled={loadingNextLive}
+                    onClick={handleNextPuzzle}
                     data-testid="puzzle-next-btn"
-                    className="flex-1 min-h-[42px] px-4 py-2 rounded-lg btn-chess-primary text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-70"
+                    className="flex-1 min-h-[42px] px-4 py-2 rounded-lg btn-chess-primary text-sm font-bold flex items-center justify-center gap-2"
                   >
                     {loadingNextLive ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                        <span>{t("puzzles.solver.loadingLive")}</span>
+                        <span>{t("puzzles.solver.nextLiveBtn")}</span>
                       </>
                     ) : (
                       <span>{t("puzzles.solver.nextLiveBtn")}</span>

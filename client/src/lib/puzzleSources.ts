@@ -457,8 +457,85 @@ export function getDailyFallbackPuzzle(dateKey = getUtcDateKey()): UnifiedPuzzle
   return SEED_PUZZLES[hash % SEED_PUZZLES.length];
 }
 
+export const PUZZLE_FETCH_TIMEOUT_MS = 4000;
+export const MAX_PREFETCH_PER_THEME = 2;
+
+export function getPrefetchQueueKey(
+  themeId: UnifiedPuzzleThemeId | null | undefined
+): string {
+  return themeId ?? "__all__";
+}
+
+export function enqueuePrefetchPuzzle(
+  queues: Map<string, UnifiedPuzzle[]>,
+  key: string,
+  puzzle: UnifiedPuzzle,
+  maxItems = MAX_PREFETCH_PER_THEME
+): boolean {
+  const existing = queues.get(key) ?? [];
+  if (existing.some((p) => p.id === puzzle.id)) {
+    return false;
+  }
+  if (existing.length >= maxItems) {
+    return false;
+  }
+  queues.set(key, [...existing, puzzle]);
+  return true;
+}
+
+export function dequeuePrefetchPuzzle(
+  queues: Map<string, UnifiedPuzzle[]>,
+  key: string,
+  excludeIds?: Set<string>
+): UnifiedPuzzle | null {
+  const existing = queues.get(key);
+  if (!existing || existing.length === 0) return null;
+  const idx = excludeIds
+    ? existing.findIndex((p) => !excludeIds.has(p.id))
+    : 0;
+  if (idx === -1) return null;
+  const [picked] = existing.splice(idx, 1);
+  queues.set(key, existing);
+  return picked ?? null;
+}
+
+function createCombinedTimeoutSignal(
+  externalSignal: AbortSignal | undefined,
+  timeoutMs: number
+): { signal: AbortSignal; didTimeout: () => boolean; cleanup: () => void } {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error("Puzzle fetch timeout"));
+  }, timeoutMs);
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    cleanup: () => {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener("abort", onExternalAbort);
+    },
+  };
+}
+
 export async function fetchDailyPuzzle(
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  timeoutMs = PUZZLE_FETCH_TIMEOUT_MS
 ): Promise<{ puzzle: UnifiedPuzzle; live: boolean; rateLimited?: boolean }> {
   const dateKey = getUtcDateKey();
   const cacheKey = `${DAILY_PUZZLE_CACHE_PREFIX}${dateKey}`;
@@ -477,8 +554,9 @@ export async function fetchDailyPuzzle(
     }
   }
 
+  const combined = createCombinedTimeoutSignal(signal, timeoutMs);
   try {
-    const res = await fetch("/api/puzzles/daily", { signal });
+    const res = await fetch("/api/puzzles/daily", { signal: combined.signal });
     if (res.ok) {
       const json = (await res.json()) as PuzzleApiResponse;
       if (json.puzzle && json.puzzle.fen && json.puzzle.moves.length >= 2) {
@@ -502,9 +580,16 @@ export async function fetchDailyPuzzle(
       };
     }
   } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
+    if (
+      !combined.didTimeout() &&
+      signal?.aborted &&
+      err instanceof Error &&
+      err.name === "AbortError"
+    ) {
       throw err;
     }
+  } finally {
+    combined.cleanup();
   }
 
   return { puzzle: getDailyFallbackPuzzle(dateKey), live: false };
@@ -516,8 +601,16 @@ export async function fetchNextRatedPuzzle(options: {
   excludeIds?: Set<string>;
   openingTag?: string | null;
   signal?: AbortSignal;
+  timeoutMs?: number;
 }): Promise<{ puzzle: UnifiedPuzzle; live: boolean; rateLimited?: boolean }> {
-  const { theme, rating, excludeIds, openingTag, signal } = options;
+  const {
+    theme,
+    rating,
+    excludeIds,
+    openingTag,
+    signal,
+    timeoutMs = PUZZLE_FETCH_TIMEOUT_MS,
+  } = options;
   const difficulty = getDifficultyFromRating(rating);
   const themeMeta = theme
     ? PUZZLE_THEME_CATALOG.find((t) => t.id === theme)
@@ -529,9 +622,10 @@ export async function fetchNextRatedPuzzle(options: {
     if (themeMeta?.lichessAngle) params.set("theme", themeMeta.lichessAngle);
     params.set("difficulty", difficulty);
 
+    const combined = createCombinedTimeoutSignal(signal, timeoutMs);
     try {
       const res = await fetch(`/api/puzzles/next?${params.toString()}`, {
-        signal,
+        signal: combined.signal,
       });
       if (res.ok) {
         const json = (await res.json()) as PuzzleApiResponse;
@@ -549,9 +643,16 @@ export async function fetchNextRatedPuzzle(options: {
         }
       }
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
+      if (
+        !combined.didTimeout() &&
+        signal?.aborted &&
+        err instanceof Error &&
+        err.name === "AbortError"
+      ) {
         throw err;
       }
+    } finally {
+      combined.cleanup();
     }
   }
 

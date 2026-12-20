@@ -4,7 +4,6 @@ import remarkGfm from "remark-gfm";
 import {
   AlertCircle,
   BookOpen,
-  Bot,
   ChevronDown,
   ChevronUp,
   Eye,
@@ -34,6 +33,13 @@ import type {
   CoachPlayerProfile,
   CoachSampleGame,
 } from "@shared/chess";
+import {
+  DEFAULT_COACH_ID,
+  getCoachPersona,
+  type CoachPersonaId,
+} from "@shared/coachPersonas";
+import { CoachAvatar } from "./CoachAvatar";
+import { CoachPersonaSwitcher } from "./CoachPersonaSwitcher";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
   buildCoachRequestHeaders,
@@ -70,6 +76,14 @@ interface AiCoachChatProps {
   chatSession: CoachChatSession;
   themeKey?: BoardThemeKey;
   pieceStyle?: PieceStyleKey;
+  selectedCoachId?: CoachPersonaId;
+  coachUseGif?: boolean;
+  showCoachAvatar?: boolean;
+  onUpdateCoachPrefs?: (patch: {
+    selectedCoachId?: CoachPersonaId;
+    coachUseGif?: boolean;
+    showCoachAvatar?: boolean;
+  }) => void;
   onUpdateChat: (session: CoachChatSession) => void;
   onRequestReanalyze: () => void;
   onAnalyzeSampleGame: (game: CoachSampleGame) => void;
@@ -492,6 +506,10 @@ export function AiCoachChat({
   chatSession,
   themeKey = "tournament_green",
   pieceStyle = "neo",
+  selectedCoachId = DEFAULT_COACH_ID,
+  coachUseGif = true,
+  showCoachAvatar = true,
+  onUpdateCoachPrefs,
   onUpdateChat,
   onRequestReanalyze,
   onAnalyzeSampleGame,
@@ -500,6 +518,7 @@ export function AiCoachChat({
   onOpenSettings,
 }: AiCoachChatProps) {
   const { language, t } = useLanguage();
+  const activePersona = getCoachPersona(selectedCoachId);
   const [summaryExpanded, setSummaryExpanded] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth >= 768 : true
   );
@@ -764,6 +783,7 @@ export function AiCoachChat({
           })),
           language,
           courseFilters: activeFilters,
+          coachId: activePersona.id,
           stream: true,
         }),
       });
@@ -1020,15 +1040,42 @@ export function AiCoachChat({
         className="shrink-0 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-2.5 py-1.5 sm:px-5 sm:py-3 flex items-center justify-between gap-2"
       >
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-          <span className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-[#81B64C]/20 border border-[#81B64C]/40 flex items-center justify-center text-[#A7E16C] shrink-0">
-            <Bot className="w-4 h-4 sm:w-5 sm:h-5" />
-          </span>
+          {showCoachAvatar && (
+            <CoachAvatar
+              coachId={activePersona.id}
+              variant="portrait"
+              sizeClass="w-8 h-8 sm:w-10 sm:h-10"
+              useGif={coachUseGif}
+              isThinking={isSending && !streamingReply}
+              speaking={Boolean(streamingReply)}
+              event={isSending && !streamingReply ? "waiting_analysis" : null}
+              alt={activePersona.name[language]}
+            />
+          )}
           <div className="min-w-0 flex-1">
-            {/* Mobile compact single-line title + stat badge */}
+            {/* Mobile compact single-line title + switcher */}
             <div className="flex sm:hidden items-center gap-1.5 min-w-0">
-              <h2 className="text-[13px] font-bold text-white truncate">
-                {t("section.coach")}
-              </h2>
+              {onUpdateCoachPrefs ? (
+                <CoachPersonaSwitcher
+                  selectedCoachId={activePersona.id}
+                  coachUseGif={coachUseGif}
+                  showCoachAvatar={showCoachAvatar}
+                  compact
+                  onSelectCoach={(nextId) =>
+                    onUpdateCoachPrefs({ selectedCoachId: nextId })
+                  }
+                  onToggleGif={(next) =>
+                    onUpdateCoachPrefs({ coachUseGif: next })
+                  }
+                  onToggleAvatar={(next) =>
+                    onUpdateCoachPrefs({ showCoachAvatar: next })
+                  }
+                />
+              ) : (
+                <h2 className="text-[13px] font-bold text-white truncate">
+                  {activePersona.name[language]}
+                </h2>
+              )}
               <span
                 dir="ltr"
                 data-testid="coach-mobile-stat-badge"
@@ -1038,11 +1085,30 @@ export function AiCoachChat({
               </span>
             </div>
 
-            {/* Desktop full title + metadata + non-clipped LTR handle */}
+            {/* Desktop full title + switcher + metadata */}
             <div className="hidden sm:block min-w-0">
-              <h2 className="text-base font-bold text-white truncate">
-                {t("coachView.title")}
-              </h2>
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="text-base font-bold text-white truncate">
+                  {activePersona.name[language]}
+                </h2>
+                {onUpdateCoachPrefs && (
+                  <CoachPersonaSwitcher
+                    selectedCoachId={activePersona.id}
+                    coachUseGif={coachUseGif}
+                    showCoachAvatar={showCoachAvatar}
+                    compact
+                    onSelectCoach={(nextId) =>
+                      onUpdateCoachPrefs({ selectedCoachId: nextId })
+                    }
+                    onToggleGif={(next) =>
+                      onUpdateCoachPrefs({ coachUseGif: next })
+                    }
+                    onToggleAvatar={(next) =>
+                      onUpdateCoachPrefs({ showCoachAvatar: next })
+                    }
+                  />
+                )}
+              </div>
               <div className="text-xs text-[var(--text-secondary)] tabular-nums flex flex-wrap items-center gap-x-1.5 min-w-0">
                 <span className="shrink-0">
                   {t("coach2.chat.headerMeta", {
@@ -1590,16 +1656,34 @@ export function AiCoachChat({
           className="p-3 sm:p-5 space-y-3 sm:space-y-4 flex-1 min-h-0 overflow-y-auto"
         >
           {dedupedMessages.length === 0 && !streamingReply ? (
-            <div className="my-4 p-5 sm:p-6 text-center max-w-lg mx-auto rounded-2xl bg-[#262522] border border-[#8B95F6]/30 shadow-[var(--shadow-card)] chess-pattern-texture space-y-2.5">
-              <div className="w-11 h-11 rounded-xl bg-[#8B95F6]/15 border border-[#8B95F6]/35 flex items-center justify-center text-[#C7CEFF] mx-auto">
-                <Sparkles className="w-5 h-5" />
+            <div className="my-4 p-5 sm:p-6 text-center max-w-lg mx-auto rounded-2xl bg-[#262522] border border-[#26C2A3]/30 shadow-[var(--shadow-card)] chess-pattern-texture space-y-2.5">
+              {showCoachAvatar ? (
+                <div className="flex justify-center">
+                  <CoachAvatar
+                    coachId={activePersona.id}
+                    variant="bust"
+                    sizeClass="w-[126px] h-[86px]"
+                    useGif={coachUseGif}
+                    classification="best"
+                    alt={activePersona.name[language]}
+                  />
+                </div>
+              ) : (
+                <div className="w-11 h-11 rounded-xl bg-[#8B95F6]/15 border border-[#8B95F6]/35 flex items-center justify-center text-[#C7CEFF] mx-auto">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+              )}
+              <div className="space-y-1">
+                <h3 className="text-sm sm:text-base font-bold text-white">
+                  {activePersona.hasAvatarPack
+                    ? activePersona.eventQuips.idle_welcome?.[language] ||
+                      t("coach2.chat.emptyTitle")
+                    : t("coach2.chat.emptyTitle")}
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  {t("coach2.chat.emptyBody")}
+                </p>
               </div>
-              <h3 className="text-sm sm:text-base font-bold text-white">
-                {t("coach2.chat.emptyTitle")}
-              </h3>
-              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                {t("coach2.chat.emptyBody")}
-              </p>
             </div>
           ) : (
             dedupedMessages.map((msg, msgIdx) => {
@@ -1617,10 +1701,19 @@ export function AiCoachChat({
                   key={msg.id}
                   ref={isLatestAssistant ? latestAssistantMsgRef : undefined}
                   data-testid={`coach-message-${msg.role}`}
-                  className={`flex ${isUser ? "justify-end" : "justify-start"}`}
+                  className={`flex items-start gap-2 ${isUser ? "justify-end" : "justify-start"}`}
                 >
+                  {!isUser && showCoachAvatar && (
+                    <CoachAvatar
+                      coachId={activePersona.id}
+                      variant="chip"
+                      sizeClass="w-7 h-7 mt-1"
+                      useGif={isLatestAssistant && coachUseGif}
+                      classification={isLatestAssistant ? "best" : null}
+                    />
+                  )}
                   <div
-                    className={`max-w-[92%] sm:max-w-[82%] rounded-xl px-4 py-3 space-y-2.5 ${
+                    className={`max-w-[90%] sm:max-w-[80%] rounded-xl px-4 py-3 space-y-2.5 ${
                       isUser
                         ? "bg-[#81B64C]/20 border border-[#81B64C]/40 text-white"
                         : "bg-[var(--surface-2)]/70 border border-[var(--border-subtle)] text-[var(--text-secondary)]"
@@ -1692,19 +1785,41 @@ export function AiCoachChat({
             <div
               ref={latestAssistantMsgRef}
               data-testid="coach-message-streaming"
-              className="flex justify-start"
+              className="flex items-start gap-2 justify-start"
             >
-              <div className="max-w-[92%] sm:max-w-[82%] rounded-xl px-4 py-3 space-y-2 bg-[var(--surface-2)]/70 border border-[#81B64C]/40 text-[var(--text-secondary)]">
+              {showCoachAvatar && (
+                <CoachAvatar
+                  coachId={activePersona.id}
+                  variant="chip"
+                  sizeClass="w-7 h-7 mt-1"
+                  useGif={coachUseGif}
+                  speaking
+                />
+              )}
+              <div className="max-w-[90%] sm:max-w-[80%] rounded-xl px-4 py-3 space-y-2 bg-[var(--surface-2)]/70 border border-[#26C2A3]/45 text-[var(--text-secondary)]">
                 <CoachMessageBody text={streamingReply.text} streaming />
               </div>
             </div>
           )}
 
           {isSending && !streamingReply && (
-            <div className="flex justify-start" data-testid="coach-chat-loading">
+            <div className="flex items-center gap-2 justify-start" data-testid="coach-chat-loading">
+              {showCoachAvatar && (
+                <CoachAvatar
+                  coachId={activePersona.id}
+                  variant="portrait"
+                  sizeClass="w-9 h-9"
+                  useGif={coachUseGif}
+                  isThinking
+                  event="waiting_analysis"
+                />
+              )}
               <div className="rounded-xl bg-[var(--surface-2)]/70 border border-[var(--border-subtle)] px-4 py-3 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                <Loader2 className="w-4 h-4 text-[#81B64C] animate-spin shrink-0" />
-                <span>{t("coach2.chat.thinking")}</span>
+                <Loader2 className="w-4 h-4 text-[#26C2A3] animate-spin shrink-0" />
+                <span>
+                  {activePersona.eventQuips.waiting_analysis?.[language] ||
+                    t("coach2.chat.thinking")}
+                </span>
               </div>
             </div>
           )}

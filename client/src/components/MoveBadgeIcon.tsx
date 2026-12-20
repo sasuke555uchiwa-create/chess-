@@ -124,6 +124,29 @@ export function MoveBadgeIcon({
     );
   }
 
+  if (classification === "tricky") {
+    const textSizeClass =
+      size === "xs"
+        ? "text-[9px]"
+        : size === "sm"
+          ? "text-[10px]"
+          : size === "md"
+            ? "text-xs"
+            : "text-sm";
+    return (
+      <span
+        title={label}
+        aria-label={label}
+        data-badge-classification="tricky"
+        className={`inline-flex items-center justify-center shrink-0 rounded-full font-mono ${textSizeClass} font-black tracking-tighter text-white select-none bg-gradient-to-br from-[#B46BF9] to-[#9333EA] ${SIZE_MAP[size]} ${ringClass} ${className}`}
+      >
+        <span dir="ltr" className="leading-none">
+          !?
+        </span>
+      </span>
+    );
+  }
+
   return (
     <span
       title={label}

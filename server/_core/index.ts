@@ -42,6 +42,10 @@ import {
   testGeminiKeyWithFallback,
 } from "../coachChatHelper";
 import {
+  getCoachSystemStylePrompt,
+  sanitizeCoachId,
+} from "../../shared/coachPersonas";
+import {
   fetchChessComPlayerProfile,
   fetchChessComUserGames,
   importGameFromUrl,
@@ -715,6 +719,7 @@ export function createApp() {
       evalAfter,
       cpLoss,
       language: rawLanguage,
+      coachId: rawCoachId,
     } = (req.body || {}) as {
       fenBefore?: string;
       moveSan?: string;
@@ -726,9 +731,11 @@ export function createApp() {
       evalAfter?: EvalScore;
       cpLoss?: number;
       language?: AppLanguage;
+      coachId?: string;
     };
 
     const lang = normalizeCoachLanguage(rawLanguage);
+    const coachId = sanitizeCoachId(rawCoachId);
 
     if (!fenBefore || !moveSan) {
       return res.status(400).json({
@@ -793,7 +800,7 @@ export function createApp() {
     }
 
     const model = extractGeminiModelFromRequest(req);
-    const cacheKey = `${fenBefore}_${moveSan}_${lang}_${model}`;
+    const cacheKey = `${fenBefore}_${moveSan}_${lang}_${model}_${coachId}`;
     if (!keyInfo.fromUserHeader) {
       const cachedHit = coachCache.get(cacheKey);
       if (cachedHit) {
@@ -869,12 +876,13 @@ export function createApp() {
                 .filter(Boolean)
                 .join("\n");
 
-      const systemInstruction =
+      const baseInstruction =
         lang === "fr"
           ? "Vous êtes un entraîneur d'échecs expert qui explique en français clair et direct. Basez-vous uniquement sur les faits extraits de l'échiquier et les lignes de Stockfish sans inventer de coups. Répondez en 2 à 3 phrases concises et utiles sans formule d'introduction."
           : lang === "en"
             ? "You are an expert chess coach explaining in clear, direct English. Stick strictly to the extracted board facts and Stockfish lines without inventing moves. Answer in 2 to 3 focused, helpful sentences with no filler preamble."
             : "أنت مدرب شطرنج خبير يشرح باللغة العربية الفصحى السلسة والمباشرة. التزم بالحقائق المستخلصة من الرقعة وخطوط Stockfish فقط دون اختراع نقلات. أجب في جملتين إلى ثلاث جمل مركّزة ومفيدة للاعب دون مقدمات إنشائية.";
+      const systemInstruction = `${getCoachSystemStylePrompt(coachId, lang)}\n${baseInstruction}`;
 
       const { text, modelUsed } = await generateCoachContentWithFallback({
         ai,
@@ -953,10 +961,12 @@ export function createApp() {
       history?: unknown;
       language?: unknown;
       courseFilters?: unknown;
+      coachId?: unknown;
       stream?: unknown;
     };
 
     const lang = normalizeCoachLanguage(body.language);
+    const coachId = sanitizeCoachId(body.coachId);
     const message =
       typeof body.message === "string" ? body.message.trim().slice(0, 4000) : "";
 
@@ -1025,6 +1035,7 @@ export function createApp() {
       profile,
       language: lang,
       courseFilters,
+      coachId,
     });
 
     const contents = buildCoachGenerateContents(history, message);
@@ -1184,6 +1195,30 @@ export function createApp() {
     keyPrefix: "explorer",
   });
 
+  const PUZZLE_UPSTREAM_TIMEOUT_MS = 4000;
+
+  async function fetchWithTimeout(
+    url: string,
+    init: RequestInit,
+    timeoutMs: number
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const clampedMs = Math.max(100, Math.min(PUZZLE_UPSTREAM_TIMEOUT_MS, timeoutMs));
+    const timer = setTimeout(() => controller.abort(), clampedMs);
+    try {
+      return await fetch(url, {
+        ...init,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function isHardPuzzleFallbackStatus(status: number): boolean {
+    return status === 401 || status === 403 || status === 404 || status === 429;
+  }
+
   // Live Daily Puzzle (Lichess Daily -> Chess.com Daily fallback)
   app.get("/api/puzzles/daily", puzzleProxyLimiter, async (_req, res) => {
     const todayKey = new Date().toISOString().slice(0, 10);
@@ -1200,20 +1235,30 @@ export function createApp() {
       "User-Agent": "MirqabChessAnalyzer/1.0 (https://mirqab.local)",
     };
 
+    const deadline = Date.now() + PUZZLE_UPSTREAM_TIMEOUT_MS;
     let rateLimited = false;
 
     if (!lichessPuzzleQueue.isRateLimited()) {
+      const liTimeout = Math.min(2500, Math.max(400, deadline - Date.now()));
       try {
-        const liRes = await lichessPuzzleQueue.enqueue(() =>
-          fetch("https://lichess.org/api/puzzle/daily", {
-            headers: uaHeaders,
-            signal: AbortSignal.timeout(5500),
-          })
-        );
+        const liRes = await Promise.race([
+          lichessPuzzleQueue.enqueue(() =>
+            fetchWithTimeout(
+              "https://lichess.org/api/puzzle/daily",
+              { headers: uaHeaders },
+              liTimeout
+            )
+          ),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("Lichess puzzle timeout")), liTimeout)
+          ),
+        ]);
         if (liRes.status === 429) {
           rateLimited = true;
           lichessPuzzleQueue.markRateLimited(60_000);
-        } else if (liRes.ok) {
+        } else if (liRes.status === 401 || liRes.status === 403) {
+          lichessPuzzleQueue.markRateLimited(120_000);
+        } else if (!isHardPuzzleFallbackStatus(liRes.status) && liRes.ok) {
           const json = await liRes.json();
           const normalized = normalizeLichessPuzzlePayload(json, "lichess-daily");
           if (normalized) {
@@ -1228,26 +1273,32 @@ export function createApp() {
       rateLimited = true;
     }
 
-    // Fallback: Chess.com Daily Puzzle
-    try {
-      const ccRes = await fetch("https://api.chess.com/pub/puzzle", {
-        headers: uaHeaders,
-        signal: AbortSignal.timeout(5500),
-      });
-      if (ccRes.ok) {
-        const json = await ccRes.json();
-        const normalized = normalizeChessComPuzzlePayload(json, "chesscom-daily");
-        if (normalized) {
-          setBoundedCache(dailyPuzzleCache, todayKey, normalized, 14);
-          return res.json({
-            puzzle: normalized,
-            fallback: true,
-            rateLimited,
-          } satisfies PuzzleApiResponse);
+    // Fallback: Chess.com Daily Puzzle (bounded by remaining 4s route budget)
+    const remainingMs = deadline - Date.now();
+    if (remainingMs >= 250) {
+      try {
+        const ccRes = await fetchWithTimeout(
+          "https://api.chess.com/pub/puzzle",
+          { headers: uaHeaders },
+          remainingMs
+        );
+        if (ccRes.status === 429) {
+          rateLimited = true;
+        } else if (!isHardPuzzleFallbackStatus(ccRes.status) && ccRes.ok) {
+          const json = await ccRes.json();
+          const normalized = normalizeChessComPuzzlePayload(json, "chesscom-daily");
+          if (normalized) {
+            setBoundedCache(dailyPuzzleCache, todayKey, normalized, 14);
+            return res.json({
+              puzzle: normalized,
+              fallback: true,
+              rateLimited,
+            } satisfies PuzzleApiResponse);
+          }
         }
+      } catch {
+        // Fall through to local seed bank signal
       }
-    } catch {
-      // Fall through to local seed bank signal
     }
 
     return res.json({
@@ -1266,23 +1317,29 @@ export function createApp() {
       "User-Agent": "MirqabChessAnalyzer/1.0 (https://mirqab.local)",
     };
 
+    const deadline = Date.now() + PUZZLE_UPSTREAM_TIMEOUT_MS;
     let rateLimited = false;
 
     if (!lichessPuzzleQueue.isRateLimited()) {
+      const liTimeout = Math.min(2500, Math.max(400, deadline - Date.now()));
       try {
         const url = `https://lichess.org/api/puzzle/next?angle=${encodeURIComponent(
           angle
         )}&difficulty=${encodeURIComponent(difficulty)}`;
-        const liRes = await lichessPuzzleQueue.enqueue(() =>
-          fetch(url, {
-            headers: uaHeaders,
-            signal: AbortSignal.timeout(5500),
-          })
-        );
+        const liRes = await Promise.race([
+          lichessPuzzleQueue.enqueue(() =>
+            fetchWithTimeout(url, { headers: uaHeaders }, liTimeout)
+          ),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("Lichess puzzle timeout")), liTimeout)
+          ),
+        ]);
         if (liRes.status === 429) {
           rateLimited = true;
           lichessPuzzleQueue.markRateLimited(60_000);
-        } else if (liRes.ok) {
+        } else if (liRes.status === 401 || liRes.status === 403) {
+          lichessPuzzleQueue.markRateLimited(120_000);
+        } else if (!isHardPuzzleFallbackStatus(liRes.status) && liRes.ok) {
           const json = await liRes.json();
           const normalized = normalizeLichessPuzzlePayload(json, "lichess-live");
           if (normalized) {
@@ -1296,25 +1353,31 @@ export function createApp() {
       rateLimited = true;
     }
 
-    // Fallback: Chess.com Random Puzzle
-    try {
-      const ccRes = await fetch("https://api.chess.com/pub/puzzle/random", {
-        headers: uaHeaders,
-        signal: AbortSignal.timeout(5500),
-      });
-      if (ccRes.ok) {
-        const json = await ccRes.json();
-        const normalized = normalizeChessComPuzzlePayload(json, "chesscom-random");
-        if (normalized) {
-          return res.json({
-            puzzle: normalized,
-            fallback: true,
-            rateLimited,
-          } satisfies PuzzleApiResponse);
+    // Fallback: Chess.com Random Puzzle (bounded by remaining 4s route budget)
+    const remainingMs = deadline - Date.now();
+    if (remainingMs >= 250) {
+      try {
+        const ccRes = await fetchWithTimeout(
+          "https://api.chess.com/pub/puzzle/random",
+          { headers: uaHeaders },
+          remainingMs
+        );
+        if (ccRes.status === 429) {
+          rateLimited = true;
+        } else if (!isHardPuzzleFallbackStatus(ccRes.status) && ccRes.ok) {
+          const json = await ccRes.json();
+          const normalized = normalizeChessComPuzzlePayload(json, "chesscom-random");
+          if (normalized) {
+            return res.json({
+              puzzle: normalized,
+              fallback: true,
+              rateLimited,
+            } satisfies PuzzleApiResponse);
+          }
         }
+      } catch {
+        // Signal client to use zero-latency local seed bank
       }
-    } catch {
-      // Signal client to use zero-latency local seed bank
     }
 
     return res.json({

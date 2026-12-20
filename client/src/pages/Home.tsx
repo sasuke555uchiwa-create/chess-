@@ -121,6 +121,7 @@ import {
   SAMPLE_TRAINING_PGN,
   type ParsedGame,
 } from "@/lib/pgnUtils";
+import { buildTacticalArrowSequence } from "@/lib/reviewVisuals";
 import {
   clampBoardSizePx,
   deleteReviewFromHistory,
@@ -852,104 +853,21 @@ export default function Home() {
     liveEval,
   ]);
 
-  const { bestMoveArrow, threatArrow } = useMemo(() => {
-    // Hide engine arrows while user is attempting a Retry Challenge!
-    if (retryState?.active && retryState.status !== "solved") {
-      return { bestMoveArrow: null, threatArrow: null };
-    }
-    if (!prefs.showBestMoveArrow) {
-      return { bestMoveArrow: null, threatArrow: null };
-    }
+  const { bestMoveArrow, threatArrow, secondaryArrows } = useMemo(() => {
+    const activeAnalyzed = activeBranchStep
+      ? activeBranchStep.analyzedMove ?? null
+      : currentAnalyzedMove;
 
-    if (latestFollowUp) {
-      const uci = freeLines[0]?.pvUci[0];
-      return {
-        bestMoveArrow: uci
-          ? { from: uci.slice(0, 2), to: uci.slice(2, 4) }
-          : null,
-        threatArrow: null,
-      };
-    }
-
-    if (activeBranchStep) {
-      if (activeBranchStep.evalStatus !== "ready") {
-        return { bestMoveArrow: null, threatArrow: null };
-      }
-      const analyzed = activeBranchStep.analyzedMove;
-      const isImperfectBranch = Boolean(
-        analyzed &&
-          (analyzed.classification === "inaccuracy" ||
-            analyzed.classification === "mistake" ||
-            analyzed.classification === "miss" ||
-            analyzed.classification === "blunder")
-      );
-      if (analyzed && isImperfectBranch) {
-        const bestUci = analyzed.bestMoveUci;
-        const replyUci =
-          analyzed.bestReplyUci ?? freeLines[0]?.pvUci[0] ?? null;
-        const best =
-          bestUci && bestUci.length >= 4
-            ? { from: bestUci.slice(0, 2), to: bestUci.slice(2, 4) }
-            : null;
-        const threat =
-          replyUci &&
-          replyUci.length >= 4 &&
-          (!best ||
-            best.from !== replyUci.slice(0, 2) ||
-            best.to !== replyUci.slice(2, 4))
-            ? { from: replyUci.slice(0, 2), to: replyUci.slice(2, 4) }
-            : null;
-        return { bestMoveArrow: best, threatArrow: threat };
-      }
-      const nextReplyUci =
-        analyzed?.bestReplyUci ?? freeLines[0]?.pvUci[0] ?? null;
-      return {
-        bestMoveArrow:
-          nextReplyUci && nextReplyUci.length >= 4
-            ? { from: nextReplyUci.slice(0, 2), to: nextReplyUci.slice(2, 4) }
-            : null,
-        threatArrow: null,
-      };
-    }
-
-    const isImperfect = Boolean(
-      currentAnalyzedMove &&
-        (currentAnalyzedMove.classification === "inaccuracy" ||
-          currentAnalyzedMove.classification === "mistake" ||
-          currentAnalyzedMove.classification === "miss" ||
-          currentAnalyzedMove.classification === "blunder")
-    );
-
-    if (currentAnalyzedMove && isImperfect) {
-      const bestUci = currentAnalyzedMove.bestMoveUci;
-      const replyUci =
-        currentAnalyzedMove.bestReplyUci ?? freeLines[0]?.pvUci[0] ?? null;
-
-      const best =
-        bestUci && bestUci.length >= 4
-          ? { from: bestUci.slice(0, 2), to: bestUci.slice(2, 4) }
-          : null;
-      const threat =
-        replyUci &&
-        replyUci.length >= 4 &&
-        (!best ||
-          best.from !== replyUci.slice(0, 2) ||
-          best.to !== replyUci.slice(2, 4))
-          ? { from: replyUci.slice(0, 2), to: replyUci.slice(2, 4) }
-          : null;
-
-      return { bestMoveArrow: best, threatArrow: threat };
-    }
-
-    const nextBestUci =
-      currentAnalyzedMove?.bestReplyUci ?? freeLines[0]?.pvUci[0] ?? null;
-    return {
-      bestMoveArrow:
-        nextBestUci && nextBestUci.length >= 4
-          ? { from: nextBestUci.slice(0, 2), to: nextBestUci.slice(2, 4) }
-          : null,
-      threatArrow: null,
-    };
+    return buildTacticalArrowSequence({
+      analyzedMove: activeAnalyzed,
+      freeLinePvUci: freeLines[0]?.pvUci ?? [],
+      showBestMoveArrow: prefs.showBestMoveArrow,
+      isRetryingUnsolved: Boolean(retryState?.active && retryState.status !== "solved"),
+      isFollowUpMode: Boolean(latestFollowUp),
+      isBranchEvaluating: Boolean(
+        activeBranchStep && activeBranchStep.evalStatus !== "ready"
+      ),
+    });
   }, [
     retryState,
     prefs.showBestMoveArrow,
@@ -2975,6 +2893,10 @@ export default function Home() {
               coachChat={coachChat}
               themeKey={prefs.boardTheme}
               pieceStyle={prefs.pieceStyle}
+              selectedCoachId={prefs.selectedCoachId}
+              coachUseGif={prefs.coachUseGif}
+              showCoachAvatar={prefs.showCoachAvatar}
+              onUpdateCoachPrefs={updatePrefs}
               onSaveLinkedUsernames={handleSaveLinkedUsernames}
               onProfileReady={handleCoachProfileReady}
               onChatUpdate={handleCoachChatUpdate}
@@ -3103,6 +3025,7 @@ export default function Home() {
                 moveClassification={currentAnalyzedMove?.classification ?? null}
                 bestMoveArrow={bestMoveArrow}
                 threatArrow={threatArrow}
+                secondaryArrows={secondaryArrows}
                 showCoordinates={prefs.showCoordinates}
                 animationsEnabled={prefs.animationsEnabled}
                 animationKey={
@@ -3423,6 +3346,10 @@ export default function Home() {
           onToggleFavorite={
             review ? () => handleToggleGameFavorite(review) : undefined
           }
+          selectedCoachId={prefs.selectedCoachId}
+          coachUseGif={prefs.coachUseGif}
+          showCoachAvatar={prefs.showCoachAvatar}
+          onUpdateCoachPrefs={updatePrefs}
         />
           </div>
         )}

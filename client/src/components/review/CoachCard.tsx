@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot,
   ChevronLeft,
@@ -15,6 +15,11 @@ import {
   type CoachExplainResponse,
   type GameReviewResult,
 } from "@shared/chess";
+import {
+  DEFAULT_COACH_ID,
+  getCoachPersona,
+  type CoachPersonaId,
+} from "@shared/coachPersonas";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { buildCoachRequestHeaders } from "@/lib/cloudSync";
 import {
@@ -23,8 +28,14 @@ import {
   getLocalizedMoveExplanation,
   getLocalizedTacticalTag,
 } from "@/lib/chessEngine";
+import {
+  getCoachPersonalityQuip,
+  resolveCoachEvent,
+  type CoachRetrySignal,
+} from "@/lib/coach/coachEventResolver";
 import { getLocalizedOpeningName } from "@/lib/openingBook";
-import { MirqabLogo } from "../MirqabLogo";
+import { CoachAvatar } from "../coach/CoachAvatar";
+import { CoachPersonaSwitcher } from "../coach/CoachPersonaSwitcher";
 import { MoveBadgeIcon } from "../MoveBadgeIcon";
 
 const coachClientCache = new Map<string, CoachExplainResponse>();
@@ -43,6 +54,15 @@ interface CoachCardProps {
     color: "w" | "b";
     san: string;
   } | null;
+  retryState?: CoachRetrySignal | null;
+  selectedCoachId?: CoachPersonaId;
+  coachUseGif?: boolean;
+  showCoachAvatar?: boolean;
+  onUpdateCoachPrefs?: (patch: {
+    selectedCoachId?: CoachPersonaId;
+    coachUseGif?: boolean;
+    showCoachAvatar?: boolean;
+  }) => void;
   onSelectPly: (ply: number) => void;
   onStepNext?: () => void;
   onApplyBestMove: (uci: string) => void;
@@ -62,6 +82,11 @@ export const CoachCard = memo(function CoachCard({
   isBranchMode = false,
   isBranchEvaluating = false,
   branchStep = null,
+  retryState = null,
+  selectedCoachId = DEFAULT_COACH_ID,
+  coachUseGif = true,
+  showCoachAvatar = true,
+  onUpdateCoachPrefs,
   onSelectPly,
   onStepNext,
   onApplyBestMove,
@@ -71,8 +96,10 @@ export const CoachCard = memo(function CoachCard({
   onExitBranch,
 }: CoachCardProps) {
   const { language, isRtl, t } = useLanguage();
+  const persona = getCoachPersona(selectedCoachId);
+
   const activeCoachKey = analyzedMove
-    ? `${analyzedMove.fenBefore}_${analyzedMove.san}_${language}`
+    ? `${analyzedMove.fenBefore}_${analyzedMove.san}_${language}_${persona.id}`
     : null;
 
   const [cachedEntry, setCachedEntry] = useState<CoachExplainResponse | null>(
@@ -80,7 +107,9 @@ export const CoachCard = memo(function CoachCard({
   );
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [coachError, setCoachError] = useState<string | null>(null);
+  const [isSpeakingPulse, setIsSpeakingPulse] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const speakTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setCoachError(null);
@@ -94,29 +123,107 @@ export const CoachCard = memo(function CoachCard({
     };
   }, [activeCoachKey]);
 
+  useEffect(() => {
+    return () => {
+      if (speakTimerRef.current) window.clearTimeout(speakTimerRef.current);
+    };
+  }, []);
+
+  const triggerSpeakPulse = () => {
+    setIsSpeakingPulse(true);
+    if (speakTimerRef.current) window.clearTimeout(speakTimerRef.current);
+    speakTimerRef.current = window.setTimeout(() => {
+      setIsSpeakingPulse(false);
+    }, 2600);
+  };
+
+  const isLoadingThisMove = Boolean(activeCoachKey && loadingKey === activeCoachKey);
+
+  const resolvedEvent = useMemo(
+    () =>
+      resolveCoachEvent({
+        analyzedMove,
+        review,
+        currentPly,
+        isBranchEvaluating,
+        isPlayingFollowUp,
+        isAskingAi: isLoadingThisMove,
+        retryState,
+      }),
+    [
+      analyzedMove,
+      review,
+      currentPly,
+      isBranchEvaluating,
+      isPlayingFollowUp,
+      isLoadingThisMove,
+      retryState,
+    ]
+  );
+
   const bubblePointerClass = isRtl
-    ? "w-3 h-3 rotate-45 bg-[#262522] border-t border-r border-white/10 absolute top-4 -right-[7px]"
-    : "w-3 h-3 rotate-45 bg-[#262522] border-b border-l border-white/10 absolute top-4 -left-[7px]";
+    ? "w-3 h-3 rotate-45 bg-[#262522] border-t border-r border-white/15 absolute bottom-[54px] -right-[7px]"
+    : "w-3 h-3 rotate-45 bg-[#262522] border-b border-l border-white/15 absolute bottom-[54px] -left-[7px]";
   const ForwardChevron = isRtl ? ChevronLeft : ChevronRight;
 
-  if (isBranchEvaluating) {
-    return (
-      <div className="flex items-start gap-3" data-testid="coach-thinking-card">
-        <div className="flex flex-col items-center gap-1 shrink-0 pt-0.5">
-          <div className="w-11 h-11 rounded-full bg-[#262522] border-2 border-[#81B64C]/55 flex items-center justify-center shadow-md">
-            <MirqabLogo className="w-8 h-8" />
-          </div>
-          <span className="text-[10px] font-semibold text-[var(--text-muted)]">
-            {t("coach.shortName")}
-          </span>
-        </div>
+  const renderCoachColumn = (
+    classificationOverride?: AnalyzedMove["classification"] | null,
+    thinkingOverride = false,
+    speakingOverride = false
+  ) => (
+    <div className="flex flex-col items-center gap-1 shrink-0 pt-0.5 self-end">
+      {showCoachAvatar && (
+        <CoachAvatar
+          coachId={persona.id}
+          classification={classificationOverride ?? analyzedMove?.classification ?? null}
+          event={resolvedEvent}
+          isThinking={thinkingOverride || isBranchEvaluating || isLoadingThisMove}
+          speaking={speakingOverride || isPlayingFollowUp || isSpeakingPulse}
+          useGif={coachUseGif}
+          variant="bust"
+          sizeClass="w-[116px] h-[66px] sm:w-[136px] sm:h-[78px]"
+          alt={persona.name[language]}
+        />
+      )}
+      {onUpdateCoachPrefs ? (
+        <CoachPersonaSwitcher
+          selectedCoachId={persona.id}
+          coachUseGif={coachUseGif}
+          showCoachAvatar={showCoachAvatar}
+          compact
+          onSelectCoach={(nextId) =>
+            onUpdateCoachPrefs({ selectedCoachId: nextId })
+          }
+          onToggleGif={(next) => onUpdateCoachPrefs({ coachUseGif: next })}
+          onToggleAvatar={(next) =>
+            onUpdateCoachPrefs({ showCoachAvatar: next })
+          }
+        />
+      ) : (
+        <span className="text-[10px] font-semibold text-[var(--text-muted)] whitespace-nowrap">
+          {persona.shortName[language]}
+        </span>
+      )}
+    </div>
+  );
 
-        <div className="flex-1 min-w-0 bg-[#262522] border border-white/10 rounded-xl relative p-3.5 space-y-2.5 shadow-md">
-          <span aria-hidden="true" className={bubblePointerClass} />
+  if (isBranchEvaluating) {
+    const thinkingQuip = getCoachPersonalityQuip({
+      coachId: persona.id,
+      language,
+      event: "waiting_analysis",
+    });
+
+    return (
+      <div className="flex items-end gap-2.5 sm:gap-3" data-testid="coach-thinking-card">
+        {renderCoachColumn(null, true, false)}
+
+        <div className="flex-1 min-w-0 bg-[#262522] border border-white/12 rounded-2xl relative p-3.5 space-y-2 shadow-[var(--shadow-card)]">
+          {showCoachAvatar && <span aria-hidden="true" className={bubblePointerClass} />}
 
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <Loader2 className="w-4 h-4 animate-spin text-[#81B64C] shrink-0" />
+              <Loader2 className="w-4 h-4 animate-spin text-[#26C2A3] shrink-0" />
               {branchStep && (
                 <span
                   dir="ltr"
@@ -127,15 +234,15 @@ export const CoachCard = memo(function CoachCard({
                 </span>
               )}
               <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
-                {t("coach.thinking")}
+                {thinkingQuip || t("coach.thinking")}
               </span>
             </div>
             <div className="h-5 w-12 rounded bg-white/10 animate-pulse shrink-0" />
           </div>
 
           <div className="space-y-2 pt-0.5" aria-hidden="true">
-            <div className="h-3 w-full rounded bg-white/10 animate-pulse" />
-            <div className="h-3 w-3/4 rounded bg-white/10 animate-pulse" />
+            <div className="h-2.5 w-full rounded bg-white/10 animate-pulse" />
+            <div className="h-2.5 w-3/4 rounded bg-white/10 animate-pulse" />
           </div>
         </div>
       </div>
@@ -143,27 +250,34 @@ export const CoachCard = memo(function CoachCard({
   }
 
   if (!analyzedMove) {
-    return (
-      <div className="flex items-start gap-3">
-        <div className="flex flex-col items-center gap-1 shrink-0 pt-0.5">
-          <div className="w-11 h-11 rounded-full bg-[#262522] border-2 border-[#81B64C]/55 flex items-center justify-center shadow-md">
-            <MirqabLogo className="w-8 h-8" />
-          </div>
-          <span className="text-[10px] font-semibold text-[var(--text-muted)]">
-            {t("coach.shortName")}
-          </span>
-        </div>
+    const welcomeQuip = getCoachPersonalityQuip({
+      coachId: persona.id,
+      language,
+      event: null,
+      isWelcome: true,
+    });
 
-        <div className="flex-1 min-w-0 bg-[#262522] border border-white/10 rounded-xl relative p-3.5 flex items-center justify-between gap-2.5 shadow-md">
-          <span aria-hidden="true" className={bubblePointerClass} />
-          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            {isBranchMode
-              ? t("coach.emptyBranch")
-              : review
-                ? getLocalizedCoachVerdict(review, language) ||
-                  t("coach.emptyReview")
-                : t("coach.emptyStart")}
-          </p>
+    return (
+      <div className="flex items-end gap-2.5 sm:gap-3" data-testid="coach-welcome-card">
+        {renderCoachColumn(null, false, false)}
+
+        <div className="flex-1 min-w-0 bg-[#262522] border border-white/15 rounded-2xl relative p-3.5 flex items-center justify-between gap-2.5 shadow-[var(--shadow-card)]">
+          {showCoachAvatar && <span aria-hidden="true" className={bubblePointerClass} />}
+          <div className="space-y-1 min-w-0">
+            {persona.hasAvatarPack && welcomeQuip && !isBranchMode && (
+              <p className="text-xs font-bold text-white leading-snug">
+                {welcomeQuip}
+              </p>
+            )}
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              {isBranchMode
+                ? t("coach.emptyBranch")
+                : review
+                  ? getLocalizedCoachVerdict(review, language) ||
+                    t("coach.emptyReview")
+                  : t("coach.emptyStart")}
+            </p>
+          </div>
           {isBranchMode && onExitBranch ? (
             <button
               type="button"
@@ -201,6 +315,7 @@ export const CoachCard = memo(function CoachCard({
     const hit = coachClientCache.get(activeCoachKey);
     if (hit) {
       setCachedEntry(hit);
+      triggerSpeakPulse();
       return;
     }
     if (loadingKey === activeCoachKey) return;
@@ -228,6 +343,7 @@ export const CoachCard = memo(function CoachCard({
           evalAfter: analyzedMove.evalAfter,
           cpLoss: analyzedMove.cpLoss,
           language,
+          coachId: persona.id,
         }),
       });
       const data = (await res.json()) as CoachExplainResponse & {
@@ -239,6 +355,7 @@ export const CoachCard = memo(function CoachCard({
       coachClientCache.set(activeCoachKey, data);
       if (!controller.signal.aborted) {
         setCachedEntry(data);
+        triggerSpeakPulse();
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
@@ -248,7 +365,6 @@ export const CoachCard = memo(function CoachCard({
     }
   };
 
-  const isLoadingThisMove = loadingKey === activeCoachKey;
   const meta = CLASSIFICATION_META[analyzedMove.classification];
   const clsLabel = getClassificationLabel(analyzedMove.classification, language);
   const localizedOpeningName =
@@ -263,6 +379,13 @@ export const CoachCard = memo(function CoachCard({
     language,
     localizedOpeningName
   );
+  const personalityQuip = getCoachPersonalityQuip({
+    coachId: persona.id,
+    language,
+    event: resolvedEvent,
+    classification: analyzedMove.classification,
+  });
+
   const hasBetterAlternative = Boolean(
     analyzedMove.bestMoveSan &&
       analyzedMove.bestMoveSan !== analyzedMove.san &&
@@ -270,6 +393,7 @@ export const CoachCard = memo(function CoachCard({
   );
 
   const handleShowBestMoveInline = () => {
+    triggerSpeakPulse();
     if (onApplyAlternative) {
       onApplyAlternative(analyzedMove);
     } else if (analyzedMove.bestMoveUci) {
@@ -282,29 +406,27 @@ export const CoachCard = memo(function CoachCard({
     : [];
 
   return (
-    <div className="flex items-start gap-3">
-      <div className="flex flex-col items-center gap-1 shrink-0 pt-0.5">
-        <div className="w-11 h-11 rounded-full bg-[#262522] border-2 border-[#81B64C]/55 flex items-center justify-center shadow-md">
-          <MirqabLogo className="w-8 h-8" />
-        </div>
-        <span className="text-[10px] font-semibold text-[var(--text-muted)]">
-          {t("coach.shortName")}
-        </span>
-      </div>
+    <div
+      className="flex items-end gap-2.5 sm:gap-3"
+      data-testid="coach-card"
+      data-coach-id={persona.id}
+      data-coach-event={resolvedEvent || analyzedMove.classification}
+    >
+      {renderCoachColumn()}
 
-      <div className="flex-1 min-w-0 bg-[#262522] border border-white/10 rounded-xl relative p-3 space-y-2.5 shadow-md">
-        <span aria-hidden="true" className={bubblePointerClass} />
+      <div className="flex-1 min-w-0 bg-[#262522] border border-white/15 rounded-2xl relative p-3 space-y-2.5 shadow-[var(--shadow-card)]">
+        {showCoachAvatar && <span aria-hidden="true" className={bubblePointerClass} />}
 
         {/* Chess.com-style Move Verdict Header */}
         <div
-          className="rounded-lg px-3 py-2.5 border space-y-2"
+          className="rounded-xl px-3 py-2 border space-y-2"
           style={{
             backgroundColor: meta.bg,
             borderColor: meta.border,
           }}
         >
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <MoveBadgeIcon
                 classification={analyzedMove.classification}
                 size="lg"
@@ -345,7 +467,7 @@ export const CoachCard = memo(function CoachCard({
               )}
               <span
                 dir="ltr"
-                className="font-mono tabular-nums text-xs font-bold px-2 py-0.5 rounded bg-[var(--surface-1)]/90 text-[#EFF4F8]"
+                className="font-mono tabular-nums text-xs font-extrabold px-2 py-0.5 rounded-md bg-[#1B1A17] text-white border border-white/10"
               >
                 {formatEvalDisplay(analyzedMove.evalAfter)}
               </span>
@@ -382,9 +504,18 @@ export const CoachCard = memo(function CoachCard({
           )}
         </div>
 
-        {/* Verdict Details & Coach Body */}
-        <div className="space-y-2.5">
-          <p className="text-xs leading-relaxed text-[var(--text-primary)] px-0.5">
+        {/* Personality Reaction + Engine-Grounded Body */}
+        <div className="space-y-2">
+          {personalityQuip && (
+            <p
+              data-testid="coach-personality-quip"
+              className="text-xs font-bold leading-snug px-0.5"
+              style={{ color: persona.hasAvatarPack ? "#E5F7F3" : "#F3F4F6" }}
+            >
+              “{personalityQuip}”
+            </p>
+          )}
+          <p className="text-xs leading-relaxed text-[var(--text-secondary)] px-0.5">
             {localizedExplanation}
           </p>
 
@@ -394,7 +525,7 @@ export const CoachCard = memo(function CoachCard({
               <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--accent-primary)] font-semibold">
                 <span className="flex items-center gap-1">
                   <Bot className="w-3.5 h-3.5" />
-                  <span>{t("coach.aiBoxTitle")}</span>
+                  <span>{persona.name[language]}</span>
                 </span>
                 <span className="text-[10px] text-[var(--text-muted)] font-normal">
                   {cachedEntry.source === "gemini"
@@ -446,7 +577,10 @@ export const CoachCard = memo(function CoachCard({
                 <button
                   type="button"
                   disabled={isPlayingFollowUp}
-                  onClick={() => onShowFollowUp(analyzedMove)}
+                  onClick={() => {
+                    triggerSpeakPulse();
+                    onShowFollowUp(analyzedMove);
+                  }}
                   className="px-2.5 py-1.5 rounded-md bg-[var(--surface-1)]/90 hover:bg-[var(--surface-2)] disabled:opacity-45 text-xs font-semibold text-[var(--text-secondary)] border border-[var(--border-strong)] flex items-center gap-1 whitespace-nowrap shrink-0"
                 >
                   <FastForward className="w-3 h-3 text-[var(--accent-primary)]" />

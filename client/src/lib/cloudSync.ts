@@ -1,4 +1,7 @@
 import {
+  sanitizeCoachId,
+} from "@shared/coachPersonas";
+import {
   collection,
   deleteDoc,
   doc,
@@ -357,6 +360,15 @@ export function parseCloudPreferences(
   if (raw.linkedChessComUsername === null || typeof raw.linkedChessComUsername === "string") {
     out.linkedChessComUsername = sanitizeLinkedUsername(raw.linkedChessComUsername);
   }
+  if (typeof raw.selectedCoachId === "string") {
+    out.selectedCoachId = sanitizeCoachId(raw.selectedCoachId);
+  }
+  if (typeof raw.coachUseGif === "boolean") {
+    out.coachUseGif = raw.coachUseGif;
+  }
+  if (typeof raw.showCoachAvatar === "boolean") {
+    out.showCoachAvatar = raw.showCoachAvatar;
+  }
   return out;
 }
 
@@ -390,6 +402,9 @@ export function buildCloudPreferencesPayload(prefs: UserPreferences) {
     geminiModel: sanitizeGeminiModel(prefs.geminiModel),
     linkedLichessUsername: sanitizeLinkedUsername(prefs.linkedLichessUsername),
     linkedChessComUsername: sanitizeLinkedUsername(prefs.linkedChessComUsername),
+    selectedCoachId: sanitizeCoachId(prefs.selectedCoachId),
+    coachUseGif: Boolean(prefs.coachUseGif),
+    showCoachAvatar: Boolean(prefs.showCoachAvatar),
     updatedAt: new Date().toISOString().slice(0, 64),
   };
 }

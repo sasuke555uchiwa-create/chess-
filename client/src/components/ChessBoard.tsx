@@ -58,14 +58,25 @@ interface ChessBoardProps {
   pieceStyle: PieceStyleKey;
   lastMove?: { from: string; to: string } | null;
   moveClassification?: MoveClassification | null;
-  bestMoveArrow?: { from: string; to: string } | null;
+  bestMoveArrow?: { from: string; to: string; color?: string } | null;
   altMoveArrow?: {
     from: string;
     to: string;
     color?: string;
     opacity?: number;
   } | null;
-  threatArrow?: { from: string; to: string; color?: "orange" | "red" } | null;
+  threatArrow?: {
+    from: string;
+    to: string;
+    color?: "orange" | "red" | "purple" | "amber" | "teal";
+  } | null;
+  secondaryArrows?: Array<{
+    from: string;
+    to: string;
+    color?: string;
+    opacity?: number;
+    dashed?: boolean;
+  }>;
   hintSquare?: string | null;
   showCoordinates?: boolean;
   animationsEnabled?: boolean;
@@ -225,6 +236,7 @@ export const ChessBoard = memo(function ChessBoard({
   bestMoveArrow,
   altMoveArrow = null,
   threatArrow,
+  secondaryArrows = [],
   hintSquare = null,
   showCoordinates = true,
   animationsEnabled = true,
@@ -1089,7 +1101,87 @@ export const ChessBoard = memo(function ChessBoard({
           >
             <polygon points="0 0, 4 2, 0 4" fill="#EF4444" />
           </marker>
+          <marker
+            id="arrow-amber"
+            markerWidth="4"
+            markerHeight="4"
+            refX="2.4"
+            refY="2"
+            orient="auto"
+          >
+            <polygon points="0 0, 4 2, 0 4" fill="#F59E0B" />
+          </marker>
+          <marker
+            id="arrow-purple"
+            markerWidth="4"
+            markerHeight="4"
+            refX="2.4"
+            refY="2"
+            orient="auto"
+          >
+            <polygon points="0 0, 4 2, 0 4" fill="#A855F7" />
+          </marker>
+          <marker
+            id="arrow-teal"
+            markerWidth="4"
+            markerHeight="4"
+            refX="2.4"
+            refY="2"
+            orient="auto"
+          >
+            <polygon points="0 0, 4 2, 0 4" fill="#26C2A3" />
+          </marker>
         </defs>
+
+        {secondaryArrows.map((arrow, idx) => {
+          const p1 = squareToCoords(arrow.from, orientation);
+          const p2 = squareToCoords(arrow.to, orientation);
+          const dx = p2.x - p1.x;
+          const dy = p2.y - p1.y;
+          const len = Math.hypot(dx, dy) || 1;
+          const endX = p2.x - (dx / len) * 24;
+          const endY = p2.y - (dy / len) * 24;
+          const stroke = arrow.color || "#F59E0B";
+          const markerUrl =
+            stroke === "#EF4444"
+              ? "url(#arrow-red)"
+              : stroke === "#A855F7"
+                ? "url(#arrow-purple)"
+                : stroke === "#26C2A3"
+                  ? "url(#arrow-teal)"
+                  : stroke === "#6BB644" || stroke === "#9ED870"
+                    ? "url(#arrow-alt-green)"
+                    : "url(#arrow-amber)";
+          return (
+            <g
+              key={`sec-${arrow.from}-${arrow.to}-${idx}`}
+              data-secondary-arrow={`${arrow.from}-${arrow.to}`}
+            >
+              <line
+                x1={p1.x}
+                y1={p1.y}
+                x2={endX}
+                y2={endY}
+                stroke="#041E2E"
+                strokeWidth="16"
+                strokeLinecap="round"
+                strokeOpacity="0.16"
+              />
+              <line
+                x1={p1.x}
+                y1={p1.y}
+                x2={endX}
+                y2={endY}
+                stroke={stroke}
+                strokeWidth="12"
+                strokeLinecap="round"
+                strokeOpacity={arrow.opacity ?? 0.52}
+                strokeDasharray={arrow.dashed ? "14 10" : undefined}
+                markerEnd={markerUrl}
+              />
+            </g>
+          );
+        })}
 
         {bestMoveArrow &&
           (() => {
@@ -1100,8 +1192,17 @@ export const ChessBoard = memo(function ChessBoard({
             const len = Math.hypot(dx, dy) || 1;
             const endX = p2.x - (dx / len) * 24;
             const endY = p2.y - (dy / len) * 24;
+            const stroke = bestMoveArrow.color || "#6BB644";
+            const markerUrl =
+              stroke === "#26C2A3"
+                ? "url(#arrow-teal)"
+                : stroke === "#A855F7"
+                  ? "url(#arrow-purple)"
+                  : stroke === "#F59E0B"
+                    ? "url(#arrow-amber)"
+                    : "url(#arrow-best)";
             return (
-              <g>
+              <g data-best-arrow={`${bestMoveArrow.from}-${bestMoveArrow.to}`}>
                 <line
                   x1={p1.x}
                   y1={p1.y}
@@ -1117,11 +1218,11 @@ export const ChessBoard = memo(function ChessBoard({
                   y1={p1.y}
                   x2={endX}
                   y2={endY}
-                  stroke="#6BB644"
+                  stroke={stroke}
                   strokeWidth="15"
                   strokeLinecap="round"
                   strokeOpacity="0.92"
-                  markerEnd="url(#arrow-best)"
+                  markerEnd={markerUrl}
                 />
               </g>
             );
@@ -1174,16 +1275,41 @@ export const ChessBoard = memo(function ChessBoard({
             const len = Math.hypot(dx, dy) || 1;
             const endX = p2.x - (dx / len) * 24;
             const endY = p2.y - (dy / len) * 24;
-            const isRed = threatArrow.color === "red";
+            const colorKey = threatArrow.color ?? "orange";
+            const stroke =
+              colorKey === "red"
+                ? "#EF4444"
+                : colorKey === "purple"
+                  ? "#A855F7"
+                  : colorKey === "amber"
+                    ? "#F59E0B"
+                    : colorKey === "teal"
+                      ? "#26C2A3"
+                      : "#F97316";
+            const markerUrl =
+              colorKey === "red"
+                ? "url(#arrow-red)"
+                : colorKey === "purple"
+                  ? "url(#arrow-purple)"
+                  : colorKey === "amber"
+                    ? "url(#arrow-amber)"
+                    : colorKey === "teal"
+                      ? "url(#arrow-teal)"
+                      : "url(#arrow-threat)";
+            const isSolid =
+              colorKey === "red" ||
+              colorKey === "amber" ||
+              colorKey === "purple" ||
+              colorKey === "teal";
             return (
-              <g>
+              <g data-threat-arrow={`${threatArrow.from}-${threatArrow.to}`}>
                 <line
                   x1={p1.x}
                   y1={p1.y}
                   x2={endX}
                   y2={endY}
                   stroke="#041E2E"
-                  strokeWidth={isRed ? "20" : "18"}
+                  strokeWidth={isSolid ? "20" : "18"}
                   strokeLinecap="round"
                   strokeOpacity="0.28"
                 />
@@ -1192,12 +1318,12 @@ export const ChessBoard = memo(function ChessBoard({
                   y1={p1.y}
                   x2={endX}
                   y2={endY}
-                  stroke={isRed ? "#EF4444" : "#F97316"}
-                  strokeWidth={isRed ? "15" : "13"}
+                  stroke={stroke}
+                  strokeWidth={isSolid ? "15" : "13"}
                   strokeLinecap="round"
-                  strokeOpacity={isRed ? "0.92" : "0.88"}
-                  strokeDasharray={isRed ? undefined : "18 10"}
-                  markerEnd={isRed ? "url(#arrow-red)" : "url(#arrow-threat)"}
+                  strokeOpacity={isSolid ? "0.92" : "0.88"}
+                  strokeDasharray={isSolid ? undefined : "18 10"}
+                  markerEnd={markerUrl}
                 />
               </g>
             );

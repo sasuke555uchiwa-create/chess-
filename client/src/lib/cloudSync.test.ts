@@ -65,6 +65,7 @@ function makeReview(moves: AnalyzedMove[]): GameReviewResult {
     brilliant: 0,
     great: 0,
     best: 0,
+    tricky: 0,
     excellent: 0,
     good: 0,
     book: 0,
@@ -567,11 +568,17 @@ describe("cloudSync serialization and puzzleExtractor", () => {
       linkedLichessUsername: "DrNykterstein",
       linkedChessComUsername: null,
       geminiModel: "gemini-3.5-flash",
+      selectedCoachId: "ahmad_alkhatib",
+      coachUseGif: false,
+      showCoachAvatar: true,
     };
 
     const payload = buildCloudPreferencesPayload(customPrefs);
     expect(typeof payload.updatedAt).toBe("string");
     expect(payload.geminiModel).toBe("gemini-3.5-flash");
+    expect(payload.selectedCoachId).toBe("ahmad_alkhatib");
+    expect(payload.coachUseGif).toBe(false);
+    expect(payload.showCoachAvatar).toBe(true);
     const parsed = parseCloudPreferences(payload as unknown as Record<string, unknown>);
     expect(parsed).toEqual(customPrefs);
 

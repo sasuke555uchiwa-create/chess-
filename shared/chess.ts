@@ -4,6 +4,7 @@ export type MoveClassification =
   | "brilliant"
   | "great"
   | "best"
+  | "tricky"
   | "excellent"
   | "good"
   | "book"
@@ -70,6 +71,20 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
     bg: "rgba(129, 182, 76, 0.16)",
     border: "rgba(129, 182, 76, 0.55)",
     squareTint: "rgba(129, 182, 76, 0.45)",
+  },
+  tricky: {
+    key: "tricky",
+    labelEn: "Tricky",
+    shortEn: "Tricky",
+    labelFr: "Piégeux",
+    shortFr: "Piégeux",
+    labelAr: "مخادعة",
+    shortAr: "مخادعة",
+    symbol: "!?",
+    color: "#A855F7",
+    bg: "rgba(168, 85, 247, 0.16)",
+    border: "rgba(168, 85, 247, 0.58)",
+    squareTint: "rgba(168, 85, 247, 0.45)",
   },
   excellent: {
     key: "excellent",
@@ -235,6 +250,9 @@ export interface AnalyzedMove {
   cpLoss: number;
   classification: MoveClassification;
   deepened?: boolean;
+  clockSec?: number | null;
+  timeSpentSec?: number | null;
+  isTimeTrouble?: boolean;
   tacticalTagAr?: string;
   explanationAr: string;
 }

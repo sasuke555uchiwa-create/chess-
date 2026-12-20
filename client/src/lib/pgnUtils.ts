@@ -34,6 +34,8 @@ export interface ParsedMoveStep {
   to: string;
   fenBefore: string;
   fenAfter: string;
+  clockSec?: number | null;
+  timeSpentSec?: number | null;
 }
 
 export interface ParsedGame {
@@ -42,6 +44,161 @@ export interface ParsedGame {
   headers: Record<string, string>;
   result: string;
   moves: ParsedMoveStep[];
+}
+
+export interface ExtractedMoveClocks {
+  clocksSec: Array<number | null>;
+  timeSpentSec: Array<number | null>;
+  baseSeconds: number | null;
+  incrementSeconds: number;
+}
+
+export function parseTimeControlHeader(
+  timeControl?: string
+): { baseSeconds: number | null; incrementSeconds: number } {
+  if (!timeControl) return { baseSeconds: null, incrementSeconds: 0 };
+  const trimmed = timeControl.trim();
+  const match = /^(\d+)(?:\+(\d+(?:\.\d+)?))?$/.exec(trimmed);
+  if (!match) return { baseSeconds: null, incrementSeconds: 0 };
+  const base = Number(match[1]);
+  const inc = match[2] ? Number(match[2]) : 0;
+  return {
+    baseSeconds: Number.isFinite(base) && base > 0 ? base : null,
+    incrementSeconds: Number.isFinite(inc) && inc >= 0 ? inc : 0,
+  };
+}
+
+function parseClkTagSeconds(comment: string): number | null {
+  const m = /\[%clk\s+(\d+):(\d+)(?::(\d+(?:\.\d+)?))?\]/.exec(comment);
+  if (!m) return null;
+  const p1 = Number(m[1]);
+  const p2 = Number(m[2]);
+  const p3 = m[3] !== undefined ? Number(m[3]) : null;
+  const total = p3 !== null ? p1 * 3600 + p2 * 60 + p3 : p1 * 60 + p2;
+  return Number.isFinite(total) && total >= 0 ? total : null;
+}
+
+/**
+ * Extracts per-ply remaining clocks and time-spent durations aligned 1-to-1
+ * with mainline moves, ignoring nested variations and non-clock comments.
+ */
+export function extractMoveClocksFromPgn(pgn: string): ExtractedMoveClocks {
+  const tcMatch = /^\s*\[TimeControl\s+"([^"]*)"\]\s*$/m.exec(pgn);
+  const { baseSeconds, incrementSeconds } = parseTimeControlHeader(tcMatch?.[1]);
+
+  // Strip header lines
+  let body = pgn.replace(/^\s*\[[^\]]*\]\s*$/gm, " ");
+  // Strip line comments (;)
+  body = body.replace(/;[^\n]*/g, " ");
+
+  const clocksSec: Array<number | null> = [];
+  let i = 0;
+  const n = body.length;
+  let lastMoveIndex = -1;
+
+  const isResultToken = (tok: string) =>
+    tok === "1-0" || tok === "0-1" || tok === "1/2-1/2" || tok === "*";
+
+  while (i < n) {
+    const ch = body[i];
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    // Skip nested variations (...)
+    if (ch === "(") {
+      let depth = 1;
+      i++;
+      while (i < n && depth > 0) {
+        if (body[i] === "{") {
+          while (i < n && body[i] !== "}") i++;
+        } else if (body[i] === "(") {
+          depth++;
+        } else if (body[i] === ")") {
+          depth--;
+        }
+        i++;
+      }
+      continue;
+    }
+    // Parse comment block {...} and attach [%clk] to the preceding move
+    if (ch === "{") {
+      const start = i + 1;
+      i++;
+      while (i < n && body[i] !== "}") i++;
+      const comment = body.slice(start, i);
+      if (i < n) i++;
+      if (lastMoveIndex >= 0 && clocksSec[lastMoveIndex] === null) {
+        const clk = parseClkTagSeconds(comment);
+        if (clk !== null) {
+          clocksSec[lastMoveIndex] = clk;
+        }
+      }
+      continue;
+    }
+    // Read next whitespace/delimiter-separated token
+    const start = i;
+    while (i < n && !/[\s{}()]/.test(body[i])) i++;
+    const tok = body.slice(start, i);
+    if (!tok) continue;
+    // Skip move numbers (e.g. "1.", "23...", "12.e4") and NAGs ("$1")
+    if (tok.startsWith("$") || isResultToken(tok)) continue;
+    if (/^\d+\.+$/.test(tok)) continue;
+    const stripped = tok.replace(/^\d+\.+/, "");
+    if (!stripped) continue;
+    // Record mainline move slot
+    clocksSec.push(null);
+    lastMoveIndex = clocksSec.length - 1;
+  }
+
+  const timeSpentSec: Array<number | null> = [];
+  let prevWhiteClock: number | null = baseSeconds;
+  let prevBlackClock: number | null = baseSeconds;
+
+  for (let idx = 0; idx < clocksSec.length; idx++) {
+    const clk = clocksSec[idx];
+    const isWhite = idx % 2 === 0;
+    const prevClock = isWhite ? prevWhiteClock : prevBlackClock;
+    if (clk !== null && prevClock !== null) {
+      const isFirstForColor = idx < 2;
+      const spent = isFirstForColor
+        ? Math.max(0, prevClock - clk)
+        : Math.max(0, prevClock + incrementSeconds - clk);
+      timeSpentSec.push(Math.round(spent * 10) / 10);
+    } else {
+      timeSpentSec.push(null);
+    }
+    if (clk !== null) {
+      if (isWhite) prevWhiteClock = clk;
+      else prevBlackClock = clk;
+    }
+  }
+
+  return { clocksSec, timeSpentSec, baseSeconds, incrementSeconds };
+}
+
+export function formatMoveTimeSpent(seconds: number): string {
+  const safe = Math.max(0, seconds);
+  if (safe >= 60) {
+    const mins = Math.floor(safe / 60);
+    const secs = Math.floor(safe % 60);
+    return `${mins}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${safe.toFixed(1)}s`;
+}
+
+export function isTimeTroubleClock(
+  clockSec: number | null | undefined,
+  baseSeconds: number | null | undefined
+): boolean {
+  if (clockSec === null || clockSec === undefined || !Number.isFinite(clockSec)) {
+    return false;
+  }
+  if (clockSec <= 15) return true;
+  if (baseSeconds && baseSeconds >= 180) {
+    return clockSec <= Math.min(30, baseSeconds * 0.1);
+  }
+  return false;
 }
 
 export function parsePgnGame(rawPgn: string, lang: AppLanguage = "en"): ParsedGame {
@@ -85,6 +242,7 @@ export function parsePgnGame(rawPgn: string, lang: AppLanguage = "en"): ParsedGa
 
   const startTurnOffset = initialFen.split(" ")[1] === "b" ? 1 : 0;
   const baseMoveNumber = Number(initialFen.split(" ")[5]) || 1;
+  const extractedClocks = extractMoveClocksFromPgn(cleaned);
 
   const moves: ParsedMoveStep[] = history.map((m, idx) => {
     const ply = idx + 1;
@@ -101,6 +259,8 @@ export function parsePgnGame(rawPgn: string, lang: AppLanguage = "en"): ParsedGa
       to: m.to,
       fenBefore: m.before,
       fenAfter: m.after,
+      clockSec: extractedClocks.clocksSec[idx] ?? null,
+      timeSpentSec: extractedClocks.timeSpentSec[idx] ?? null,
     };
   });
 

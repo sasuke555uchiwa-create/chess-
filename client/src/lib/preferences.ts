@@ -1,4 +1,9 @@
 import type { AnalysisMode, AppLanguage, GameReviewResult } from "@shared/chess";
+import {
+  DEFAULT_COACH_ID,
+  sanitizeCoachId,
+  type CoachPersonaId,
+} from "@shared/coachPersonas";
 
 export type BoardThemeKey =
   | "wood"
@@ -203,6 +208,9 @@ export interface UserPreferences {
   geminiModel: string;
   linkedLichessUsername: string | null;
   linkedChessComUsername: string | null;
+  selectedCoachId: CoachPersonaId;
+  coachUseGif: boolean;
+  showCoachAvatar: boolean;
 }
 
 export type StudioPreferences = UserPreferences;
@@ -271,6 +279,9 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   geminiModel: DEFAULT_GEMINI_MODEL,
   linkedLichessUsername: null,
   linkedChessComUsername: null,
+  selectedCoachId: DEFAULT_COACH_ID,
+  coachUseGif: true,
+  showCoachAvatar: true,
 };
 
 export function sanitizeUserPreferences(
@@ -338,6 +349,18 @@ export function sanitizeUserPreferences(
         : typeof parsed.linkedChessComUsername === "string"
           ? sanitizeLinkedUsername(parsed.linkedChessComUsername)
           : fallback.linkedChessComUsername,
+    selectedCoachId:
+      typeof parsed.selectedCoachId === "string"
+        ? sanitizeCoachId(parsed.selectedCoachId)
+        : fallback.selectedCoachId,
+    coachUseGif:
+      typeof parsed.coachUseGif === "boolean"
+        ? parsed.coachUseGif
+        : fallback.coachUseGif,
+    showCoachAvatar:
+      typeof parsed.showCoachAvatar === "boolean"
+        ? parsed.showCoachAvatar
+        : fallback.showCoachAvatar,
   };
 }
 

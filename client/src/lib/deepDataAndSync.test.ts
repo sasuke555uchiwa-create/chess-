@@ -14,10 +14,16 @@ import {
   getLocalBookNextMoves,
 } from "@/lib/openingBook";
 import {
+  MAX_PREFETCH_PER_THEME,
   PUZZLE_THEME_CATALOG,
   applyPuzzleSetupMove,
   createDefaultPuzzleActivity,
+  dequeuePrefetchPuzzle,
+  enqueuePrefetchPuzzle,
+  fetchDailyPuzzle,
+  fetchNextRatedPuzzle,
   getDifficultyFromRating,
+  getPrefetchQueueKey,
   mergePuzzleActivityStates,
   selectLocalSeedPuzzles,
   validateUserSolutionMove,
@@ -331,6 +337,72 @@ describe("Puzzle Sources & Activity Sync Logic", () => {
     assert.equal(merged.solvedIds.length, 500);
     assert.equal(merged.dailyStatus?.solved, true);
     assert.equal(merged.dailyStatus?.attempts, 3);
+  });
+
+  it("caps prefetch queue at 2 items per theme, deduplicates, and honors excludeIds", () => {
+    const queues = new Map<string, (typeof SEED_PUZZLES)[number][]>();
+    const forkKey = getPrefetchQueueKey("fork");
+    const pinKey = getPrefetchQueueKey("pin");
+    const [p1, p2, p3] = SEED_PUZZLES;
+
+    assert.equal(MAX_PREFETCH_PER_THEME, 2);
+    assert.equal(enqueuePrefetchPuzzle(queues, forkKey, p1), true);
+    assert.equal(enqueuePrefetchPuzzle(queues, forkKey, p1), false); // duplicate
+    assert.equal(enqueuePrefetchPuzzle(queues, forkKey, p2), true);
+    assert.equal(enqueuePrefetchPuzzle(queues, forkKey, p3), false); // capped at 2
+    assert.equal(enqueuePrefetchPuzzle(queues, pinKey, p3), true); // separate theme bucket
+
+    const popped = dequeuePrefetchPuzzle(queues, forkKey, new Set([p1.id]));
+    assert.equal(popped?.id, p2.id);
+    assert.equal(dequeuePrefetchPuzzle(queues, forkKey, new Set([p1.id])), null);
+    assert.equal(dequeuePrefetchPuzzle(queues, pinKey)?.id, p3.id);
+  });
+
+  it("falls back to matching local seed puzzle on 401/403/404/429 and on timeout", async () => {
+    const originalFetch = globalThis.fetch;
+    try {
+      for (const status of [401, 403, 404, 429]) {
+        globalThis.fetch = (async () =>
+          new Response("error", { status })) as typeof fetch;
+        const res = await fetchNextRatedPuzzle({
+          theme: "fork",
+          rating: 1300,
+          timeoutMs: 250,
+        });
+        assert.equal(res.live, false);
+        assert.ok(
+          res.puzzle.themes.includes("fork"),
+          `Expected fork fallback for HTTP ${status}`
+        );
+      }
+
+      // Hanging fetch must abort cleanly via internal timeout and fall back
+      globalThis.fetch = ((_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            const err = new Error("Aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        })) as typeof fetch;
+
+      const started = Date.now();
+      const timedOutNext = await fetchNextRatedPuzzle({
+        theme: "mateIn1",
+        rating: 1200,
+        timeoutMs: 80,
+      });
+      const elapsedNext = Date.now() - started;
+      assert.equal(timedOutNext.live, false);
+      assert.ok(timedOutNext.puzzle.themes.includes("mateIn1"));
+      assert.ok(elapsedNext < 1000, `Expected fast timeout fallback, took ${elapsedNext}ms`);
+
+      const timedOutDaily = await fetchDailyPuzzle(undefined, 80);
+      assert.equal(timedOutDaily.live, false);
+      assert.ok(timedOutDaily.puzzle.id);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 

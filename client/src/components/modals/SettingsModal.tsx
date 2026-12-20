@@ -7,11 +7,14 @@ import {
   Globe,
   KeyRound,
   Loader2,
+  UserCheck,
   Volume2,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { AnalysisMode, AppLanguage } from "@shared/chess";
+import { COACH_PERSONA_LIST } from "@shared/coachPersonas";
+import { CoachAvatar } from "@/components/coach/CoachAvatar";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
   buildCoachRequestHeaders,
@@ -216,6 +219,97 @@ export function SettingsModal({
             );
           })}
         </div>
+      </div>
+
+      {/* Coach Personality & Expressive Avatar */}
+      <div
+        className="rounded-lg bg-[var(--surface-2)]/55 border border-[var(--border-subtle)] p-3 space-y-2.5"
+        data-testid="settings-coach-persona-section"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+            <UserCheck className="w-3.5 h-3.5 text-[#26C2A3] shrink-0" />
+            <span>{t("coachPersona.sectionTitle")}</span>
+          </label>
+          <span className="text-[10px] font-semibold text-[#26C2A3]">
+            {t("coachPersona.moreSoon")}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {COACH_PERSONA_LIST.map((persona) => {
+            const active = prefs.selectedCoachId === persona.id;
+            return (
+              <button
+                key={persona.id}
+                type="button"
+                aria-pressed={active}
+                data-testid={`settings-coach-${persona.id}`}
+                onClick={() => onUpdatePrefs({ selectedCoachId: persona.id })}
+                className={`rounded-xl p-2.5 border text-start flex items-center gap-2.5 transition-colors ${
+                  active
+                    ? "bg-[#26C2A3]/15 border-[#26C2A3]/60 text-white shadow-sm"
+                    : "bg-[var(--background)]/70 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                }`}
+              >
+                <CoachAvatar
+                  coachId={persona.id}
+                  variant="portrait"
+                  sizeClass="w-11 h-11"
+                  useGif={active && prefs.coachUseGif}
+                  classification={active ? "best" : null}
+                />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold text-white leading-none shrink-0"
+                      style={{ backgroundColor: persona.accentColor }}
+                    >
+                      {persona.titleBadge}
+                    </span>
+                    <span className="text-xs font-bold truncate">
+                      {persona.name[language].replace(/^GM\s+/i, "")}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-[var(--text-muted)] line-clamp-2 leading-snug">
+                    {persona.subtitle[language]}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+          <label className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] cursor-pointer rounded-md bg-[var(--background)]/55 px-2.5 py-1.5 border border-[var(--border-subtle)]">
+            <span>{t("coachPersona.showAvatarToggle")}</span>
+            <input
+              type="checkbox"
+              checked={prefs.showCoachAvatar}
+              onChange={(e) =>
+                onUpdatePrefs({ showCoachAvatar: e.target.checked })
+              }
+              data-testid="settings-coach-avatar-toggle"
+              className="accent-[#26C2A3] w-3.5 h-3.5"
+            />
+          </label>
+          <label className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] cursor-pointer rounded-md bg-[var(--background)]/55 px-2.5 py-1.5 border border-[var(--border-subtle)]">
+            <span>{t("coachPersona.animateToggle")}</span>
+            <input
+              type="checkbox"
+              checked={prefs.coachUseGif}
+              onChange={(e) =>
+                onUpdatePrefs({ coachUseGif: e.target.checked })
+              }
+              data-testid="settings-coach-gif-toggle"
+              className="accent-[#26C2A3] w-3.5 h-3.5"
+            />
+          </label>
+        </div>
+
+        <p className="text-[10px] text-[var(--text-muted)] leading-relaxed">
+          {t("coachPersona.comingSoonHint")}
+        </p>
       </div>
 
       {/* AI Provider / Personal Gemini API Key */}

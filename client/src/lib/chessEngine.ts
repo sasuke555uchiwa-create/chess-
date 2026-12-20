@@ -12,7 +12,7 @@ import {
   type PlayerSummary,
 } from "@shared/chess";
 import { detectOpening, getLocalizedOpeningName } from "./openingBook";
-import { parsePgnGame } from "./pgnUtils";
+import { extractMoveClocksFromPgn, isTimeTroubleClock, parsePgnGame } from "./pgnUtils";
 
 export interface EngineLine {
   multipv: number;
@@ -197,6 +197,10 @@ export interface ClassifyMoveParams {
   isForced?: boolean;
   secondLine?: { evalScore: EvalScore } | null;
   isSacrifice: boolean;
+  /** Gap in win% between opponent's best and 2nd-best reply (high gap = sharp trap / tricky move) */
+  opponentReplyGap?: number | null;
+  /** True when the move creates sharp tactical complications (e.g., fork or forcing check) */
+  isSharpTactical?: boolean;
 }
 
 export function detectPieceSacrifice(params: {
@@ -284,6 +288,8 @@ export function classifyMove(params: ClassifyMoveParams): MoveClassification {
     isForced,
     secondLine,
     isSacrifice,
+    opponentReplyGap = null,
+    isSharpTactical = false,
   } = params;
 
   if (isForced) return "forced";
@@ -368,6 +374,22 @@ export function classifyMove(params: ClassifyMoveParams): MoveClassification {
 
   // Chess.com Expected Points V2 thresholds
   if (isEngineTop || (cpLoss <= 5 && winDrop <= 0.5)) return "best";
+
+  // Tricky / Interesting (!?): playable practical move that poses a sharp trap
+  // (forces a narrow opponent defense or creates a sharp sacrifice/tactical complication)
+  const posesSharpTrap =
+    (opponentReplyGap !== null && opponentReplyGap >= 11) ||
+    (isSacrifice && winAfter >= 35) ||
+    (isSharpTactical && opponentReplyGap !== null && opponentReplyGap >= 6);
+  if (
+    posesSharpTrap &&
+    winDrop <= 7.5 &&
+    winAfter >= 32 &&
+    !missedForcedMate
+  ) {
+    return "tricky";
+  }
+
   if (winDrop <= 2.0) return "excellent";
   if (winDrop <= 5.0) return "good";
 
@@ -590,6 +612,10 @@ function buildMoveExplanation(params: {
         return isCheck
           ? `Meilleur coup (${san}) avec échec direct limitant la mobilité du roi adverse.`
           : `Meilleur coup de la position (${san}), maintenant le plan optimal pour ${playerLabel}.`;
+      case "tricky":
+        return tactical.isFork
+          ? `Coup piégeux !? (${san}) créant une double menace délicate pour l'adversaire.`
+          : `Coup piégeux !? (${san}) qui complique fortement la position et impose une défense précise.`;
       case "excellent":
         return bestMoveSan && bestMoveSan !== san
           ? `Coup excellent (${san}) gardant la pression, presque aussi précis que ${bestMoveSan}.`
@@ -677,6 +703,10 @@ function buildMoveExplanation(params: {
         return isCheck
           ? `Best move (${san}) with a forcing check that restricts the opposing king.`
           : `Best move in the position (${san}), keeping ${playerLabel}'s plan at peak accuracy.`;
+      case "tricky":
+        return tactical.isFork
+          ? `Tricky move !? (${san}) — sets a dangerous double-attack trap while staying playable.`
+          : `Tricky move !? (${san}) — sharply complicates the position and demands a precise reply.`;
       case "excellent":
         return bestMoveSan && bestMoveSan !== san
           ? `Excellent move (${san}) keeping strong pressure, nearly matching ${bestMoveSan}.`
@@ -775,6 +805,10 @@ function buildMoveExplanation(params: {
       return isCheck
         ? `أفضل نقلة (${san}) مع كش مباشر يُقيّد حركة ملك المنافس.`
         : `أفضل نقلة في الموقف (${san}) وتُبقي خطة ${playerLabel} بأعلى كفاءة.`;
+    case "tricky":
+      return tactical.isFork
+        ? `نقلة مخادعة !? (${san}) — تنصب فخًا مزدوجًا خطيرًا وتفرض دفاعًا دقيقًا.`
+        : `نقلة مخادعة !? (${san}) — تعقّد الموقف بحدة وتضع ضغطًا عمليًا كبيرًا على المنافس.`;
     case "excellent":
       return bestMoveSan && bestMoveSan !== san
         ? `نقلة ممتازة (${san}) تحافظ على الضغط القوي، وتنافس الخيار ${bestMoveSan} في الدقة.`
@@ -1485,6 +1519,7 @@ function emptyCounts(): Record<MoveClassification, number> {
     brilliant: 0,
     great: 0,
     best: 0,
+    tricky: 0,
     excellent: 0,
     good: 0,
     book: 0,
@@ -1661,6 +1696,30 @@ export function classifySingleMoveFromEvals(
       (color === "b" && evalBefore.mate < 0)) &&
     evalAfter.mate === null;
 
+  const opponentReplyGap = (() => {
+    if (afterRes.lines.length < 2) return null;
+    const oppColor: "w" | "b" = color === "w" ? "b" : "w";
+    const w1 = evalToWinProbability(afterRes.lines[0].evalScore);
+    const w2 = evalToWinProbability(afterRes.lines[1].evalScore);
+    const oppW1 = oppColor === "w" ? w1 : 100 - w1;
+    const oppW2 = oppColor === "w" ? w2 : 100 - w2;
+    return Math.max(0, oppW1 - oppW2);
+  })();
+
+  const tactical = detectTacticalContext({
+    fenBefore,
+    fenAfter,
+    from,
+    to,
+    san,
+    color,
+    bestMoveUci: beforeRes.bestMoveUci,
+    bestMoveSan: beforeRes.bestMoveSan,
+    winBefore: playerWinBefore,
+    winAfter: playerWinAfter,
+    language,
+  });
+
   const classification = classifyMove({
     ply,
     inOpeningBook,
@@ -1677,6 +1736,8 @@ export function classifySingleMoveFromEvals(
     isForced,
     secondLine,
     isSacrifice,
+    opponentReplyGap,
+    isSharpTactical: tactical.isFork || isCheck,
   });
 
   const isEngineTop =
@@ -1711,20 +1772,6 @@ export function classifySingleMoveFromEvals(
     (playerWinBefore >= 96 && playerWinAfter >= 96) ||
     (playerHadForcedMate && playerHasForcedMate);
   const acplLoss = alreadyCompletelyWinning ? 0 : Math.min(200, cpLoss);
-
-  const tactical = detectTacticalContext({
-    fenBefore,
-    fenAfter,
-    from,
-    to,
-    san,
-    color,
-    bestMoveUci: beforeRes.bestMoveUci,
-    bestMoveSan: beforeRes.bestMoveSan,
-    winBefore: playerWinBefore,
-    winAfter: playerWinAfter,
-    language,
-  });
 
   const explanationAr = buildMoveExplanation({
     classification,
@@ -2141,6 +2188,7 @@ export async function analyzeGameWithStockfish(
       endgame: [],
     };
 
+    const clockInfo = extractMoveClocksFromPgn(parsed.pgn);
     let prevClassification: MoveClassification | null = null;
     const analyzedMoves: AnalyzedMove[] = parsed.moves.map((step, idx) => {
       const beforeRes = positionEvals[idx];
@@ -2178,12 +2226,26 @@ export async function analyzeGameWithStockfish(
       });
 
       const {
-        analyzedMove,
+        analyzedMove: baseAnalyzedMove,
         playerWinBefore,
         moveAcc,
         acplLoss,
         phaseKey,
       } = outcome;
+
+      const clockSec = step.clockSec ?? clockInfo.clocksSec[idx] ?? null;
+      const timeSpentSec = step.timeSpentSec ?? clockInfo.timeSpentSec[idx] ?? null;
+      const isErrorMove =
+        baseAnalyzedMove.classification === "blunder" ||
+        baseAnalyzedMove.classification === "mistake" ||
+        baseAnalyzedMove.classification === "miss";
+      const analyzedMove: AnalyzedMove = {
+        ...baseAnalyzedMove,
+        clockSec,
+        timeSpentSec,
+        isTimeTrouble:
+          isErrorMove && isTimeTroubleClock(clockSec, clockInfo.baseSeconds),
+      };
 
       if (step.color === "w") {
         whiteCounts[analyzedMove.classification]++;
@@ -2268,9 +2330,11 @@ export async function analyzeGameWithStockfish(
           m.classification === "blunder" ||
           m.classification === "miss"
             ? 20
-            : m.classification === "great" || m.classification === "mistake"
-              ? 10
-              : 0;
+            : m.classification === "tricky"
+              ? 12
+              : m.classification === "great" || m.classification === "mistake"
+                ? 10
+                : 0;
         return { ply: m.ply, score: swing + bonus, cls: m.classification };
       })
       .filter(
@@ -2278,6 +2342,7 @@ export async function analyzeGameWithStockfish(
           x.cls === "blunder" ||
           x.cls === "miss" ||
           x.cls === "mistake" ||
+          x.cls === "tricky" ||
           x.cls === "brilliant" ||
           x.cls === "great" ||
           x.score >= 16

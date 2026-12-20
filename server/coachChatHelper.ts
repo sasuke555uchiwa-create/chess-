@@ -6,13 +6,16 @@ import type {
   CoachErrorCode,
   CoachPlayerProfile,
 } from "../shared/chess";
+import { getCoachSystemStylePrompt } from "../shared/coachPersonas";
 
 export function buildCoachChatSystemInstruction(params: {
   profile: CoachPlayerProfile | null;
   language: AppLanguage;
   courseFilters?: CoachCourseFilter;
+  coachId?: string;
 }): string {
-  const { profile, language, courseFilters } = params;
+  const { profile, language, courseFilters, coachId } = params;
+  const personaPrompt = getCoachSystemStylePrompt(coachId, language);
 
   const langDirective =
     language === "ar"
@@ -90,7 +93,8 @@ export function buildCoachChatSystemInstruction(params: {
   ].join("\n");
 
   return [
-    "You are Mirqab AI Chess Coach, a grandmaster-level personal trainer.",
+    "You are a grandmaster-level personal chess trainer inside Mirqab Chess Studio.",
+    `COACH PERSONA:\n${personaPrompt}`,
     langDirective,
     "Ground every diagnosis strictly in the player's actual bulk game profile data below—never invent fake games or statistics.",
     "Always report engine evaluations and eval losses in pawns (for example -2.2 or +1.4 pawns), never in raw centipawns (never write -220 or -220 cp).",

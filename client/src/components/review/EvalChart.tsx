@@ -36,25 +36,61 @@ interface StaticAreaChartProps {
   data: ChartPoint[];
   width: number;
   height: number;
+  currentPly: number;
   language: AppLanguage;
   dir: "ltr" | "rtl";
   onSelectPly: (ply: number) => void;
 }
 
+const BADGE_PRIORITY: Partial<Record<NonNullable<ChartPoint["classification"]>, number>> = {
+  brilliant: 6,
+  blunder: 5,
+  tricky: 4,
+  miss: 4,
+  mistake: 3,
+  great: 2,
+};
+
 const StaticEvalAreaChart = memo(function StaticEvalAreaChart({
   data,
   width,
   height,
+  currentPly,
   language,
   dir,
   onSelectPly,
 }: StaticAreaChartProps) {
+  const totalCount = Math.max(1, data.length - 1);
+  const fullBadgePlies = useMemo(() => {
+    const plotW = Math.max(1, width - 4);
+    const candidates = data
+      .filter((pt) => pt.isNotable && pt.classification)
+      .sort(
+        (a, b) =>
+          (BADGE_PRIORITY[b.classification!] ?? 0) -
+            (BADGE_PRIORITY[a.classification!] ?? 0) || a.ply - b.ply
+      );
+    const accepted = new Set<number>();
+    const acceptedX: number[] = [];
+    for (const pt of candidates) {
+      const x = 2 + (pt.ply / totalCount) * plotW;
+      // Always show active ply badge; otherwise keep >= 15px horizontal spacing
+      const tooClose =
+        pt.ply !== currentPly && acceptedX.some((prevX) => Math.abs(prevX - x) < 15);
+      if (!tooClose) {
+        accepted.add(pt.ply);
+        acceptedX.push(x);
+      }
+    }
+    return accepted;
+  }, [data, width, totalCount, currentPly]);
+
   return (
     <AreaChart
       width={width}
       height={height}
       data={data}
-      margin={{ top: 4, right: 2, left: 2, bottom: 4 }}
+      margin={{ top: 8, right: 2, left: 2, bottom: 8 }}
       onClick={(state) => {
         const activeIdx = state?.activeTooltipIndex;
         if (typeof activeIdx === "number" && data[activeIdx]) {
@@ -92,10 +128,13 @@ const StaticEvalAreaChart = memo(function StaticEvalAreaChart({
                 </span>
                 {meta && pt.classification && (
                   <span
-                    className="text-[11px] font-semibold"
+                    className="text-[11px] font-semibold inline-flex items-center gap-1"
                     style={{ color: meta.color }}
                   >
-                    {getClassificationLabel(pt.classification, language)}
+                    <span>{getClassificationLabel(pt.classification, language)}</span>
+                    <span dir="ltr" className="font-mono text-[10px]">
+                      {meta.symbol}
+                    </span>
                   </span>
                 )}
               </div>
@@ -127,28 +166,83 @@ const StaticEvalAreaChart = memo(function StaticEvalAreaChart({
             typeof cx !== "number" ||
             typeof cy !== "number" ||
             !payload ||
-            !payload.isNotable
+            !payload.isNotable ||
+            !payload.classification
           ) {
             return <g key={`skip-${payload?.ply ?? Math.random()}`} />;
           }
+          const meta = CLASSIFICATION_META[payload.classification];
+          const isCurrent = payload.ply === currentPly;
+          const showFullBadge = fullBadgePlies.has(payload.ply);
+          const symbol = meta.symbol;
+          const darkGlyph = payload.classification === "inaccuracy";
+          const clampedCy = Math.max(9, Math.min(height - 9, cy));
+
+          if (!showFullBadge) {
+            return (
+              <circle
+                key={`dot-${payload.ply}`}
+                cx={cx}
+                cy={clampedCy}
+                r={isCurrent ? 4.8 : 3.8}
+                fill={payload.color}
+                stroke={isCurrent ? "#FFFFFF" : "#1A1D21"}
+                strokeWidth={isCurrent ? 1.5 : 1.2}
+                data-eval-dot={payload.classification}
+                data-ply={payload.ply}
+                aria-label={`${payload.label} ${symbol}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectPly(payload.ply);
+                }}
+                className="cursor-pointer hover:opacity-90"
+              />
+            );
+          }
+
           return (
-            <circle
-              key={`dot-${payload.ply}`}
-              cx={cx}
-              cy={cy}
-              r={3.8}
-              fill={payload.color}
-              stroke="#1A1D21"
-              strokeWidth={1.3}
+            <g
+              key={`badge-${payload.ply}`}
+              transform={`translate(${cx}, ${clampedCy})`}
               data-eval-dot={payload.classification}
+              data-eval-badge={symbol}
               data-ply={payload.ply}
-              aria-label={`${payload.label}`}
+              role="button"
+              aria-label={`${payload.label} ${symbol}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onSelectPly(payload.ply);
               }}
-              className="cursor-pointer hover:opacity-90"
-            />
+              className="cursor-pointer"
+            >
+              {isCurrent && (
+                <circle
+                  r={9.5}
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeOpacity={0.85}
+                  strokeWidth={1.4}
+                />
+              )}
+              <circle
+                r={7}
+                fill={payload.color}
+                stroke="#16191D"
+                strokeWidth={1.3}
+              />
+              <text
+                y={0.6}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fill={darkGlyph ? "#18181B" : "#FFFFFF"}
+                fontSize={symbol.length > 1 ? 6.4 : 7.5}
+                fontWeight="800"
+                fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                style={{ pointerEvents: "none" }}
+              >
+                {symbol}
+              </text>
+            </g>
           );
         }}
         activeDot={(props) => {
@@ -160,14 +254,16 @@ const StaticEvalAreaChart = memo(function StaticEvalAreaChart({
           if (typeof cx !== "number" || typeof cy !== "number" || !payload) {
             return <g key="empty-active" />;
           }
+          const clampedCy = Math.max(9, Math.min(height - 9, cy));
           return (
             <circle
               cx={cx}
-              cy={cy}
-              r={payload.isNotable ? 5.2 : 4}
+              cy={clampedCy}
+              r={payload.isNotable ? 8.2 : 4.2}
               fill={payload.isNotable ? payload.color : "#EFF4F8"}
+              fillOpacity={payload.isNotable ? 0.35 : 1}
               stroke="#FFFFFF"
-              strokeWidth={1.5}
+              strokeWidth={1.6}
               onClick={(e) => {
                 e.stopPropagation();
                 onSelectPly(payload.ply);
@@ -245,6 +341,7 @@ export const EvalChart = memo(function EvalChart({
       const isNotable =
         move.classification === "brilliant" ||
         move.classification === "great" ||
+        move.classification === "tricky" ||
         move.classification === "miss" ||
         move.classification === "mistake" ||
         move.classification === "blunder";
@@ -296,6 +393,7 @@ export const EvalChart = memo(function EvalChart({
               data={data}
               width={size.width}
               height={size.height}
+              currentPly={clampedPly}
               language={language}
               dir={dir}
               onSelectPly={onSelectPly}

@@ -23,6 +23,7 @@ import type {
   GameReviewResult,
   MoveClassification,
 } from "@shared/chess";
+import type { CoachPersonaId } from "@shared/coachPersonas";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { formatEvalDisplay, type EngineLine } from "@/lib/chessEngine";
 import { getLocalizedOpeningName } from "@/lib/openingBook";
@@ -82,6 +83,14 @@ interface ReviewPanelProps {
   onUpgradeToDeepAnalysis?: () => void;
   isFavorite?: boolean;
   onToggleFavorite?: () => void;
+  selectedCoachId?: CoachPersonaId;
+  coachUseGif?: boolean;
+  showCoachAvatar?: boolean;
+  onUpdateCoachPrefs?: (patch: {
+    selectedCoachId?: CoachPersonaId;
+    coachUseGif?: boolean;
+    showCoachAvatar?: boolean;
+  }) => void;
 }
 
 export const ReviewPanel = memo(function ReviewPanel({
@@ -126,6 +135,10 @@ export const ReviewPanel = memo(function ReviewPanel({
   onUpgradeToDeepAnalysis,
   isFavorite = false,
   onToggleFavorite,
+  selectedCoachId,
+  coachUseGif,
+  showCoachAvatar,
+  onUpdateCoachPrefs,
 }: ReviewPanelProps) {
   const { language, t } = useLanguage();
   const [moveFilter, setMoveFilter] = useState<MoveFilter>("all");
@@ -532,6 +545,11 @@ export const ReviewPanel = memo(function ReviewPanel({
             isBranchMode={isBranchMode}
             isBranchEvaluating={isBranchEvaluating}
             activeBranchStep={activeBranchStep}
+            retryState={retryState}
+            selectedCoachId={selectedCoachId}
+            coachUseGif={coachUseGif}
+            showCoachAvatar={showCoachAvatar}
+            onUpdateCoachPrefs={onUpdateCoachPrefs}
             onMoveFilterChange={setMoveFilter}
             onClearBadgeFilter={handleClearBadgeFilter}
             onSelectPly={onSelectPly}

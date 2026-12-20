@@ -1,5 +1,5 @@
 import React, { memo, useMemo } from "react";
-import { Filter, Loader2, X } from "lucide-react";
+import { Clock, Filter, Loader2, X } from "lucide-react";
 import {
   CLASSIFICATION_META,
   getClassificationLabel,
@@ -11,7 +11,10 @@ import {
 } from "@shared/chess";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
-import type { ParsedMoveStep } from "@/lib/pgnUtils";
+import { formatMoveTimeSpent, type ParsedMoveStep } from "@/lib/pgnUtils";
+import { resolveMoveClockEntries } from "@/lib/reviewVisuals";
+import type { CoachPersonaId } from "@shared/coachPersonas";
+import type { CoachRetrySignal } from "@/lib/coach/coachEventResolver";
 import { EvalChart } from "./EvalChart";
 import { MoveBadgeIcon } from "../MoveBadgeIcon";
 import { CoachCard } from "./CoachCard";
@@ -36,6 +39,15 @@ interface MoveListTabProps {
   isBranchMode?: boolean;
   isBranchEvaluating?: boolean;
   activeBranchStep?: BranchVariationStep | null;
+  retryState?: CoachRetrySignal | null;
+  selectedCoachId?: CoachPersonaId;
+  coachUseGif?: boolean;
+  showCoachAvatar?: boolean;
+  onUpdateCoachPrefs?: (patch: {
+    selectedCoachId?: CoachPersonaId;
+    coachUseGif?: boolean;
+    showCoachAvatar?: boolean;
+  }) => void;
   onMoveFilterChange: (filter: MoveFilter) => void;
   onClearBadgeFilter: () => void;
   onSelectPly: (ply: number) => void;
@@ -89,6 +101,7 @@ function renderVariationBlock(
           const isNotable =
             cls === "brilliant" ||
             cls === "great" ||
+            cls === "tricky" ||
             cls === "inaccuracy" ||
             cls === "mistake" ||
             cls === "miss" ||
@@ -167,6 +180,11 @@ export const MoveListTab = memo(function MoveListTab({
   isBranchMode = false,
   isBranchEvaluating = false,
   activeBranchStep = null,
+  retryState = null,
+  selectedCoachId,
+  coachUseGif,
+  showCoachAvatar,
+  onUpdateCoachPrefs,
   onMoveFilterChange,
   onClearBadgeFilter,
   onSelectPly,
@@ -211,6 +229,7 @@ export const MoveListTab = memo(function MoveListTab({
         if (
           cls !== "brilliant" &&
           cls !== "great" &&
+          cls !== "tricky" &&
           cls !== "inaccuracy" &&
           cls !== "mistake" &&
           cls !== "miss" &&
@@ -245,6 +264,18 @@ export const MoveListTab = memo(function MoveListTab({
     return rows;
   }, [review, moves, moveFilter, badgeFilter]);
 
+  const clockSummary = useMemo(() => {
+    const sourceMoves = review ? review.moves : moves;
+    return resolveMoveClockEntries(sourceMoves, review?.pgn ?? null);
+  }, [review, moves]);
+
+  const timeTroubleLabel =
+    language === "ar"
+      ? "خطأ تحت ضغط الوقت"
+      : language === "fr"
+        ? "Erreur en manque de temps"
+        : "Time-trouble error";
+
   const showInlineVariations = moveFilter === "all" && !badgeFilter;
   const rootVariations = showInlineVariations
     ? variationsByAnchor.get(0) ?? []
@@ -271,6 +302,11 @@ export const MoveListTab = memo(function MoveListTab({
               }
             : null
         }
+        retryState={retryState}
+        selectedCoachId={selectedCoachId}
+        coachUseGif={coachUseGif}
+        showCoachAvatar={showCoachAvatar}
+        onUpdateCoachPrefs={onUpdateCoachPrefs}
         onSelectPly={onSelectPly}
         onStepNext={onStepNext}
         onApplyBestMove={onApplyBestMove}
@@ -404,9 +440,11 @@ export const MoveListTab = memo(function MoveListTab({
                     key={`${row.moveNumber}-${row.white?.ply ?? row.black?.ply}`}
                   >
                     <div
-                      className={`grid grid-cols-[36px_1fr_1fr] items-center text-xs ${
-                        rowIdx % 2 === 0 ? "bg-white/[0.02]" : ""
-                      }`}
+                      className={`grid items-center text-xs ${
+                        clockSummary.hasAnyClockData
+                          ? "grid-cols-[30px_1fr_1fr_68px]"
+                          : "grid-cols-[36px_1fr_1fr]"
+                      } ${rowIdx % 2 === 0 ? "bg-white/[0.02]" : ""}`}
                     >
                       <span
                         dir="ltr"
@@ -434,6 +472,7 @@ export const MoveListTab = memo(function MoveListTab({
                         const isNotable =
                           cls === "brilliant" ||
                           cls === "great" ||
+                          cls === "tricky" ||
                           cls === "inaccuracy" ||
                           cls === "mistake" ||
                           cls === "miss" ||
@@ -442,28 +481,41 @@ export const MoveListTab = memo(function MoveListTab({
                           isNotable && cls
                             ? CLASSIFICATION_META[cls].color
                             : undefined;
+                        const clkEntry = clockSummary.byPly.get(m.ply);
+                        const isTimeTroubleErr = Boolean(
+                          clkEntry?.isTimeTroubleBlunder
+                        );
 
                         return (
                           <button
                             key={m.ply}
                             type="button"
                             onClick={() => onSelectPly(m.ply)}
-                            className={`px-2.5 py-1.5 rounded flex items-center justify-between gap-1.5 font-mono transition-colors ${
+                            title={isTimeTroubleErr ? timeTroubleLabel : undefined}
+                            className={`px-2 py-1.5 rounded flex items-center justify-between gap-1 font-mono transition-colors min-w-0 ${
                               isActive
                                 ? "bg-[#81B64C]/20 text-[#C5EA9E] font-semibold"
-                                : "text-[var(--text-secondary)] hover:bg-white/[0.04] hover:text-white"
+                                : isTimeTroubleErr
+                                  ? "bg-[#FA412D]/12 ring-1 ring-[#FA412D]/35 text-[#FECACA] hover:bg-[#FA412D]/18"
+                                  : "text-[var(--text-secondary)] hover:bg-white/[0.04] hover:text-white"
                             }`}
                             dir="ltr"
                           >
                             <span
-                              className="truncate"
+                              className="truncate flex items-center gap-1 min-w-0"
                               style={
-                                textTintColor
+                                textTintColor && !isTimeTroubleErr
                                   ? { color: textTintColor }
                                   : undefined
                               }
                             >
-                              {m.san}
+                              {isTimeTroubleErr && (
+                                <Clock
+                                  className="w-2.5 h-2.5 text-[#FA412D] shrink-0"
+                                  aria-label={timeTroubleLabel}
+                                />
+                              )}
+                              <span className="truncate">{m.san}</span>
                             </span>
                             {cls && (
                               <MoveBadgeIcon classification={cls} size="xs" />
@@ -471,6 +523,79 @@ export const MoveListTab = memo(function MoveListTab({
                           </button>
                         );
                       })}
+
+                      {clockSummary.hasAnyClockData && (
+                        <div
+                          dir="ltr"
+                          data-testid={`move-clock-bars-${row.moveNumber}`}
+                          className="flex flex-col justify-center gap-0.5 ps-1.5 pe-1 py-1 select-none"
+                        >
+                          {[
+                            { move: row.white, isWhite: true },
+                            { move: row.black, isWhite: false },
+                          ].map(({ move, isWhite }) => {
+                            if (!move) {
+                              return (
+                                <div
+                                  key={isWhite ? "w-empty" : "b-empty"}
+                                  className="h-[10px]"
+                                />
+                              );
+                            }
+                            const entry = clockSummary.byPly.get(move.ply);
+                            const spent = entry?.timeSpentSec ?? null;
+                            const isTT = Boolean(entry?.isTimeTroubleBlunder);
+                            if (spent === null) {
+                              return (
+                                <div
+                                  key={isWhite ? "w-none" : "b-none"}
+                                  className="h-[10px]"
+                                />
+                              );
+                            }
+                            const pct = Math.max(
+                              10,
+                              Math.min(
+                                100,
+                                (spent / clockSummary.maxTimeSpentSec) * 100
+                              )
+                            );
+                            return (
+                              <div
+                                key={isWhite ? "w-clk" : "b-clk"}
+                                className="flex items-center justify-end gap-1 h-[10px]"
+                                title={
+                                  isTT
+                                    ? `${formatMoveTimeSpent(spent)} — ${timeTroubleLabel}`
+                                    : formatMoveTimeSpent(spent)
+                                }
+                              >
+                                <div className="w-[26px] h-[5px] rounded-[1.5px] bg-white/[0.06] overflow-hidden flex items-center">
+                                  <div
+                                    className={`h-full rounded-[1.5px] transition-all ${
+                                      isTT
+                                        ? "bg-[#FA412D]"
+                                        : isWhite
+                                          ? "bg-[#E5E7EB]/85"
+                                          : "bg-[#64748B]/90"
+                                    }`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                                <span
+                                  className={`font-mono tabular-nums text-[9px] leading-none w-[30px] text-right ${
+                                    isTT
+                                      ? "text-[#FCA5A5] font-bold"
+                                      : "text-[var(--text-muted)]"
+                                  }`}
+                                >
+                                  {formatMoveTimeSpent(spent)}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
 
                     {rowVariations.length > 0 && (

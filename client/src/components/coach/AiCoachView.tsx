@@ -10,6 +10,7 @@ import {
   type BulkProfilingProgress,
   runBulkGameProfiling,
 } from "@/lib/bulkGameProfiler";
+import type { CoachPersonaId } from "@shared/coachPersonas";
 import type { BoardThemeKey, PieceStyleKey } from "@/lib/preferences";
 import { BulkProfilerSetup } from "./BulkProfilerSetup";
 import { AiCoachChat } from "./AiCoachChat";
@@ -21,6 +22,14 @@ interface AiCoachViewProps {
   coachChat: CoachChatSession;
   themeKey?: BoardThemeKey;
   pieceStyle?: PieceStyleKey;
+  selectedCoachId?: CoachPersonaId;
+  coachUseGif?: boolean;
+  showCoachAvatar?: boolean;
+  onUpdateCoachPrefs?: (patch: {
+    selectedCoachId?: CoachPersonaId;
+    coachUseGif?: boolean;
+    showCoachAvatar?: boolean;
+  }) => void;
   onSaveLinkedUsernames: (next: {
     lichess: string | null;
     chesscom: string | null;
@@ -40,6 +49,10 @@ export function AiCoachView({
   coachChat,
   themeKey,
   pieceStyle,
+  selectedCoachId,
+  coachUseGif,
+  showCoachAvatar,
+  onUpdateCoachPrefs,
   onSaveLinkedUsernames,
   onProfileReady,
   onChatUpdate,
@@ -242,6 +255,10 @@ export function AiCoachView({
           chatSession={coachChat}
           themeKey={themeKey}
           pieceStyle={pieceStyle}
+          selectedCoachId={selectedCoachId}
+          coachUseGif={coachUseGif}
+          showCoachAvatar={showCoachAvatar}
+          onUpdateCoachPrefs={onUpdateCoachPrefs}
           onUpdateChat={onChatUpdate}
           onRequestReanalyze={() => {
             setErrorMessage(null);
