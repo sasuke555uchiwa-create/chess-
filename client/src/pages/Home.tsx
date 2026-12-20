@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Award,
   ChevronFirst,
   ChevronLast,
   ChevronLeft,
@@ -11,6 +12,7 @@ import {
   Import,
   LayoutGrid,
   Link2,
+  MoreHorizontal,
   Navigation,
   Pause,
   Play,
@@ -34,6 +36,7 @@ import type {
   ExternalLinkedGame,
   GameReviewResult,
   LearningCourseProgress,
+  MoveClassification,
   PlayerProfileInfo,
   PuzzleActivityState,
   RepertoireCourseOverrides,
@@ -168,6 +171,11 @@ import { PlayerCrest, PlayerTitleBadge } from "@/components/PlayerCrest";
 import { PuzzleTrainerModal } from "@/components/puzzles/PuzzleTrainerModal";
 import { PuzzlesView } from "@/components/puzzles/PuzzlesView";
 import { ReviewPanel, type RetryState } from "@/components/review/ReviewPanel";
+import { MobileCoachBubble } from "@/components/review/mobile/MobileCoachBubble";
+import { MobileMatchReportSheet } from "@/components/review/mobile/MobileMatchReportSheet";
+import { MobileMoveStrip } from "@/components/review/mobile/MobileMoveStrip";
+import { MobileReviewActionBar } from "@/components/review/mobile/MobileReviewActionBar";
+import { MobileReviewToolsSheet } from "@/components/review/mobile/MobileReviewToolsSheet";
 
 type ActiveModal = "import" | "history" | "settings" | "puzzles" | null;
 type AnalyzeSubTab = "board" | "linked";
@@ -192,6 +200,9 @@ export default function Home() {
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [mobileShowReport, setMobileShowReport] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const lastAutoReportReviewIdRef = useRef<string | null>(null);
   const [pgnInput, setPgnInput] = useState("");
 
   const [prefs, setPrefs] = useState<StudioPreferences>(() => loadPreferences());
@@ -2671,6 +2682,50 @@ export default function Home() {
   const bottomAvatar = bottomSide === "w" ? whiteAvatar : blackAvatar;
   const topTitle = topSide === "w" ? whiteTitle : blackTitle;
   const bottomTitle = bottomSide === "w" ? whiteTitle : blackTitle;
+  const isMobileBoardReview =
+    activeSection === "analyze" && analyzeSubTab === "board";
+
+  useEffect(() => {
+    if (
+      review &&
+      !isAnalyzing &&
+      review.id !== lastAutoReportReviewIdRef.current
+    ) {
+      lastAutoReportReviewIdRef.current = review.id;
+      if (typeof window !== "undefined" && window.innerWidth < 1024) {
+        setMobileShowReport(true);
+      }
+    }
+  }, [review, isAnalyzing]);
+
+  const mobileAnalyzedMove = useMemo(() => {
+    if (activeBranchStep) {
+      return activeBranchStep.analyzedMove ?? null;
+    }
+    if (!review || currentPly <= 0) return null;
+    return review.moves[currentPly - 1] ?? null;
+  }, [activeBranchStep, review, currentPly]);
+
+  const handleMobileJumpToClassification = useCallback(
+    (clsKey: MoveClassification) => {
+      if (!review) return;
+      const firstMatch = review.moves.find((m) => m.classification === clsKey);
+      if (!firstMatch) return;
+      handleSelectPlyFromPanel(firstMatch.ply);
+      setMobileShowReport(false);
+    },
+    [review, handleSelectPlyFromPanel]
+  );
+
+  const handleMobileStartReviewFromReport = useCallback(() => {
+    setMobileShowReport(false);
+    if (!review) return;
+    if (review.criticalPlies[0]) {
+      handleSelectPlyFromPanel(review.criticalPlies[0]);
+    } else if (review.moves.length > 0) {
+      handleSelectPlyFromPanel(1);
+    }
+  }, [review, handleSelectPlyFromPanel]);
 
   const boardEndResult = useMemo<"1-0" | "0-1" | "1/2-1/2" | null>(() => {
     if (
@@ -2713,7 +2768,9 @@ export default function Home() {
       className={`${
         activeSection === "coach"
           ? "h-[100dvh] overflow-hidden"
-          : "min-h-screen"
+          : isMobileBoardReview
+            ? "h-[100dvh] overflow-hidden lg:h-auto lg:min-h-screen lg:overflow-visible"
+            : "min-h-screen"
       } bg-[var(--background)] text-[var(--foreground)] flex flex-col`}
     >
       <AppHeader
@@ -2758,7 +2815,11 @@ export default function Home() {
         }`}
       >
         {activeSection === "analyze" && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            className={`${
+              analyzeSubTab === "board" ? "hidden lg:flex" : "flex"
+            } flex-wrap items-center justify-between gap-2`}
+          >
             <div
               role="tablist"
               aria-label={t("section.analyze")}
@@ -2826,7 +2887,9 @@ export default function Home() {
             className={
               activeSection === "coach"
                 ? "flex-1 min-h-0 flex flex-col"
-                : "w-full"
+                : isMobileBoardReview
+                  ? "flex-1 min-h-0 flex flex-col lg:block lg:w-full"
+                  : "w-full"
             }
           >
         {activeSection === "analyze" && analyzeSubTab === "linked" ? (
@@ -2912,9 +2975,12 @@ export default function Home() {
             />
           </div>
         ) : (
-          <div className="w-full grid grid-cols-1 lg:grid-cols-[minmax(0,auto)_minmax(360px,1fr)] gap-5 items-start">
+          <div
+            data-testid="analyze-board-shell"
+            className="fixed inset-x-0 top-[var(--top-bar-height)] bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom))] z-20 px-1.5 pt-1 pb-1 flex flex-col gap-1 overflow-hidden lg:static lg:inset-auto lg:z-auto lg:px-0 lg:pt-0 lg:pb-0 lg:overflow-visible lg:w-full lg:grid lg:grid-cols-[minmax(0,auto)_minmax(360px,1fr)] lg:gap-5 lg:items-start"
+          >
             {/* Column 1: Board Stage */}
-            <main className="w-full flex flex-col items-center justify-start">
+            <main className="w-full flex-1 min-h-0 flex flex-col items-center justify-start lg:flex-none">
           <div
             data-testid="board-stage"
             style={
@@ -2924,25 +2990,101 @@ export default function Home() {
                   } as React.CSSProperties)
                 : undefined
             }
-            className={`w-full mx-auto flex flex-col gap-1.5 sm:gap-2 ${
+            className={`w-full h-full min-h-0 lg:h-auto mx-auto flex flex-col gap-1 lg:gap-2 ${
               prefs.boardSizePx
                 ? "lg:w-[var(--board-stage-w)] lg:max-w-[calc(100vw-410px)]"
                 : "lg:w-[min(856px,calc(100vh-250px))] lg:max-w-[calc(100vw-410px)]"
             }`}
           >
+            {/* Slim Mobile Top Strip (Sub-tab switch + Report + Tools) */}
+            <div className="lg:hidden h-[34px] shrink-0 flex items-center justify-between gap-1.5">
+              <div
+                role="tablist"
+                aria-label={t("section.analyze")}
+                className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={true}
+                  onClick={() => setAnalyzeSubTab("board")}
+                  className="px-2 py-1 rounded-md text-[11px] font-bold bg-[var(--accent-primary)] text-white flex items-center gap-1 whitespace-nowrap"
+                >
+                  <LayoutGrid className="w-3 h-3 shrink-0" />
+                  <span>{t("analyze.sub.board")}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={false}
+                  onClick={() => setAnalyzeSubTab("linked")}
+                  className="px-2 py-1 rounded-md text-[11px] font-semibold text-[var(--text-muted)] flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Link2 className="w-3 h-3 shrink-0" />
+                  <span>{t("analyze.sub.linkedGames")}</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                {review && (
+                  <button
+                    type="button"
+                    onClick={() => setMobileShowReport(true)}
+                    data-testid="mobile-open-report-btn"
+                    className="h-[30px] px-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[#F59E0B] flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <Award className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t("review.tab.report")}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMobileToolsOpen(true)}
+                  aria-label={t("mobile.moreTools")}
+                  data-testid="mobile-open-tools-btn"
+                  className="h-[30px] w-[30px] rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)] text-[var(--text-secondary)] flex items-center justify-center shrink-0"
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
             {engineError && (
               <div
                 role="alert"
-                className="w-full rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/50 px-3.5 py-2.5 text-xs text-[#FECACA]"
+                className="w-full shrink-0 rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/50 px-3 py-1.5 text-[11px] text-[#FECACA]"
               >
                 {engineError}
               </div>
             )}
 
-            {/* Top Player Bar */}
+            {/* Mobile Compact Coach Bubble (Directly Above Chessboard) */}
+            <MobileCoachBubble
+              analyzedMove={mobileAnalyzedMove}
+              review={review}
+              currentPly={currentPly}
+              isBranchMode={isBranchMode}
+              isBranchEvaluating={Boolean(
+                activeBranchStep && activeBranchStep.evalStatus === "evaluating"
+              )}
+              isPlayingFollowUp={isPlayingFollowUp}
+              activeBranchStep={activeBranchStep}
+              retryState={retryState}
+              selectedCoachId={prefs.selectedCoachId}
+              coachUseGif={prefs.coachUseGif}
+              showCoachAvatar={prefs.showCoachAvatar}
+              onUpdateCoachPrefs={updatePrefs}
+              onApplyBestMove={handleApplyBestMove}
+              onApplyAlternative={handleApplyAlternative}
+              onShowFollowUp={handleShowFollowUp}
+              onStartRetry={handleStartRetry}
+              onOpenReport={() => setMobileShowReport(true)}
+            />
+
+            {/* Top Player Bar (Desktop) */}
             <div
               data-testid="top-player-bar"
-              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+              className="hidden lg:flex w-full items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <PlayerCrest
@@ -3008,7 +3150,11 @@ export default function Home() {
             </div>
 
             {/* EvalBar + ChessBoard strictly aligned edge-to-edge */}
-            <div data-testid="board-row" className="w-full flex items-stretch gap-2">
+            <div className="flex-1 min-h-0 w-full flex items-center justify-center lg:flex-none lg:block">
+              <div
+                data-testid="board-row"
+                className="w-full max-w-[min(100%,calc(100dvh-318px),520px)] lg:max-w-none flex items-stretch gap-1 lg:gap-2"
+              >
               <EvalBar
                 evalScore={activeEvalScore}
                 orientation={orientation}
@@ -3044,12 +3190,56 @@ export default function Home() {
                 onBoardResetSize={handleBoardResetSize}
                 onMoveAttempt={handleBoardMoveAttempt}
               />
+              </div>
             </div>
 
-            {/* Bottom Player Bar */}
+            {/* Mobile Inline Horizontal Move Strip */}
+            <MobileMoveStrip
+              moves={parsedGame.moves}
+              review={review}
+              currentPly={currentPly}
+              isBranchMode={isBranchMode}
+              onSelectPly={handleSelectPlyFromPanel}
+            />
+
+            {/* Mobile Compact Pinned Action Bar */}
+            <MobileReviewActionBar
+              review={review}
+              analyzedMove={mobileAnalyzedMove}
+              isAnalyzing={isAnalyzing}
+              analysisProgress={analysisProgress}
+              canStepPrev={currentPly > 0 || isBranchMode}
+              canStepNext={canStepNext}
+              isBranchMode={isBranchMode}
+              isPlayingFollowUp={isPlayingFollowUp}
+              onStepPrev={handleStepPrev}
+              onStepNext={handleStepNext}
+              onStartAnalysis={() => handleLoadAndAnalyze(parsedGame.pgn, true)}
+              onCancelAnalysis={handleCancelAnalysis}
+              onFlipBoard={handleToggleOrientation}
+              onApplyBest={() => {
+                if (mobileAnalyzedMove?.bestMoveUci) {
+                  handleApplyAlternative(mobileAnalyzedMove);
+                }
+              }}
+              onShowLine={() => {
+                if (mobileAnalyzedMove?.pvUci?.length) {
+                  handleShowFollowUp(mobileAnalyzedMove);
+                }
+              }}
+              onRetry={() => {
+                if (mobileAnalyzedMove) {
+                  handleStartRetry(mobileAnalyzedMove);
+                }
+              }}
+              onOpenReport={() => setMobileShowReport(true)}
+              onExitBranch={handleExitBranch}
+            />
+
+            {/* Bottom Player Bar (Desktop) */}
             <div
               data-testid="bottom-player-bar"
-              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+              className="hidden lg:flex w-full items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <PlayerCrest
@@ -3115,8 +3305,8 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Unified Tactile Chess.com Bottom Control Bar */}
-            <div className="w-full rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-2 space-y-2">
+            {/* Unified Tactile Chess.com Bottom Control Bar (Desktop) */}
+            <div className="hidden lg:block w-full rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-2 space-y-2">
               <div className="grid grid-cols-5 gap-1.5 w-full" dir="ltr">
                 <button
                   type="button"
@@ -3301,55 +3491,116 @@ export default function Home() {
           </div>
         </main>
 
-        {/* Column 2: Analytical Review Panel (Full Height Matching Board) */}
-        <ReviewPanel
-          moves={parsedGame.moves}
+        {/* Column 2: Analytical Review Panel (Desktop Full Height Matching Board) */}
+        <div className="hidden lg:block w-full">
+          <ReviewPanel
+            moves={parsedGame.moves}
+            review={review}
+            currentPly={currentPly}
+            activeFen={activeFen}
+            isAnalyzing={isAnalyzing}
+            analysisProgress={analysisProgress}
+            freeLines={freeLines}
+            isBranchMode={isBranchMode}
+            canUndoBranch={isBranchMode}
+            canStepNext={canStepNext}
+            isPlayingFollowUp={isPlayingFollowUp}
+            variations={variations}
+            activeVariationId={activeVariationId}
+            activeVariationStepIdx={activeVariationStepIdx}
+            activeBranchStep={activeBranchStep}
+            retryState={retryState}
+            headers={parsedGame.headers}
+            result={parsedGame.result}
+            detectedOpening={detectedOpening}
+            whiteAvatar={whiteAvatar}
+            blackAvatar={blackAvatar}
+            whiteTitle={whiteTitle}
+            blackTitle={blackTitle}
+            onSelectPly={handleSelectPlyFromPanel}
+            onStepNext={handleStepNext}
+            onCancelAnalysis={handleCancelAnalysis}
+            onApplyBestMove={handleApplyBestMove}
+            onApplyAlternative={handleApplyAlternative}
+            onShowFollowUp={handleShowFollowUp}
+            onStartRetry={handleStartRetry}
+            onCancelRetry={handleCancelRetry}
+            onShareReview={handleShareReview}
+            onExportAnnotatedPgn={handleExportAnnotatedPgn}
+            onCopyFen={handleCopyFen}
+            onUndoBranch={handleUndoBranch}
+            onExitBranch={handleExitBranch}
+            onSelectVariationStep={handleSelectVariationStep}
+            onDeleteVariation={handleDeleteVariation}
+            onUpgradeToDeepAnalysis={handleUpgradeToDeepAnalysis}
+            isFavorite={Boolean(review?.isFavorite)}
+            onToggleFavorite={
+              review ? () => handleToggleGameFavorite(review) : undefined
+            }
+            selectedCoachId={prefs.selectedCoachId}
+            coachUseGif={prefs.coachUseGif}
+            showCoachAvatar={prefs.showCoachAvatar}
+            onUpdateCoachPrefs={updatePrefs}
+          />
+        </div>
+
+        {/* Mobile Tools & Explorer Bottom Sheet */}
+        <MobileReviewToolsSheet
+          open={mobileToolsOpen}
+          onOpenChange={setMobileToolsOpen}
           review={review}
-          currentPly={currentPly}
           activeFen={activeFen}
-          isAnalyzing={isAnalyzing}
-          analysisProgress={analysisProgress}
           freeLines={freeLines}
-          isBranchMode={isBranchMode}
-          canUndoBranch={isBranchMode}
-          canStepNext={canStepNext}
-          isPlayingFollowUp={isPlayingFollowUp}
-          variations={variations}
-          activeVariationId={activeVariationId}
-          activeVariationStepIdx={activeVariationStepIdx}
-          activeBranchStep={activeBranchStep}
-          retryState={retryState}
-          headers={parsedGame.headers}
-          result={parsedGame.result}
-          detectedOpening={detectedOpening}
+          openingInfo={review?.opening ?? detectedOpening ?? null}
+          isAnalyzing={isAnalyzing}
+          showBestMoveArrow={prefs.showBestMoveArrow}
+          isFavorite={Boolean(review?.isFavorite)}
+          activeStamp={activeStamp}
+          stampCount={Object.keys(currentSquareStamps).length}
+          onSelectStamp={setActiveStamp}
+          onClearAllStamps={handleClearAllStamps}
+          onFlipBoard={handleToggleOrientation}
+          onToggleBestArrow={() =>
+            updatePrefs({ showBestMoveArrow: !prefs.showBestMoveArrow })
+          }
+          onCopyFen={handleCopyFen}
+          onExportPgn={handleExportAnnotatedPgn}
+          onToggleFavorite={
+            review ? () => handleToggleGameFavorite(review) : undefined
+          }
+          onShareReview={handleShareReview}
+          onUpgradeToDeep={handleUpgradeToDeepAnalysis}
+          onReanalyze={() =>
+            handleLoadAndAnalyze(parsedGame.pgn, true, undefined, true)
+          }
+          onOpenReport={() => setMobileShowReport(true)}
+          onApplyBestMove={handleApplyBestMove}
+        />
+
+        {/* Two-step Post-Analysis Mobile Match Summary Report */}
+        <MobileMatchReportSheet
+          open={mobileShowReport}
+          review={review}
+          whiteName={
+            review?.white.name || parsedGame.headers.White || t("board.white")
+          }
+          blackName={
+            review?.black.name || parsedGame.headers.Black || t("board.black")
+          }
           whiteAvatar={whiteAvatar}
           blackAvatar={blackAvatar}
           whiteTitle={whiteTitle}
           blackTitle={blackTitle}
-          onSelectPly={handleSelectPlyFromPanel}
-          onStepNext={handleStepNext}
-          onCancelAnalysis={handleCancelAnalysis}
-          onApplyBestMove={handleApplyBestMove}
-          onApplyAlternative={handleApplyAlternative}
-          onShowFollowUp={handleShowFollowUp}
-          onStartRetry={handleStartRetry}
-          onCancelRetry={handleCancelRetry}
-          onShareReview={handleShareReview}
-          onExportAnnotatedPgn={handleExportAnnotatedPgn}
-          onCopyFen={handleCopyFen}
-          onUndoBranch={handleUndoBranch}
-          onExitBranch={handleExitBranch}
-          onSelectVariationStep={handleSelectVariationStep}
-          onDeleteVariation={handleDeleteVariation}
-          onUpgradeToDeepAnalysis={handleUpgradeToDeepAnalysis}
-          isFavorite={Boolean(review?.isFavorite)}
-          onToggleFavorite={
-            review ? () => handleToggleGameFavorite(review) : undefined
-          }
+          currentPly={currentPly}
           selectedCoachId={prefs.selectedCoachId}
           coachUseGif={prefs.coachUseGif}
           showCoachAvatar={prefs.showCoachAvatar}
-          onUpdateCoachPrefs={updatePrefs}
+          onClose={() => setMobileShowReport(false)}
+          onStartReview={handleMobileStartReviewFromReport}
+          onJumpToClassification={handleMobileJumpToClassification}
+          onSelectPlyFromChart={handleSelectPlyFromPanel}
+          onShareReview={handleShareReview}
+          onUpgradeToDeepAnalysis={handleUpgradeToDeepAnalysis}
         />
           </div>
         )}

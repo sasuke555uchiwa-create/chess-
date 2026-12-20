@@ -62,7 +62,7 @@ const StaticEvalAreaChart = memo(function StaticEvalAreaChart({
 }: StaticAreaChartProps) {
   const totalCount = Math.max(1, data.length - 1);
   const fullBadgePlies = useMemo(() => {
-    const plotW = Math.max(1, width - 4);
+    const plotW = Math.max(1, width - 20);
     const candidates = data
       .filter((pt) => pt.isNotable && pt.classification)
       .sort(
@@ -73,7 +73,7 @@ const StaticEvalAreaChart = memo(function StaticEvalAreaChart({
     const accepted = new Set<number>();
     const acceptedX: number[] = [];
     for (const pt of candidates) {
-      const x = 2 + (pt.ply / totalCount) * plotW;
+      const x = 10 + (pt.ply / totalCount) * plotW;
       // Always show active ply badge; otherwise keep >= 15px horizontal spacing
       const tooClose =
         pt.ply !== currentPly && acceptedX.some((prevX) => Math.abs(prevX - x) < 15);
@@ -90,7 +90,7 @@ const StaticEvalAreaChart = memo(function StaticEvalAreaChart({
       width={width}
       height={height}
       data={data}
-      margin={{ top: 8, right: 2, left: 2, bottom: 8 }}
+      margin={{ top: 10, right: 10, left: 10, bottom: 10 }}
       onClick={(state) => {
         const activeIdx = state?.activeTooltipIndex;
         if (typeof activeIdx === "number" && data[activeIdx]) {
@@ -363,9 +363,9 @@ export const EvalChart = memo(function EvalChart({
 
   const totalPlies = moves.length;
   const clampedPly = Math.max(0, Math.min(totalPlies, currentPly));
-  const plotWidth = Math.max(0, size.width - 4);
+  const plotWidth = Math.max(0, size.width - 20);
   const needleX =
-    totalPlies > 0 ? 2 + (clampedPly / totalPlies) * plotWidth : 2;
+    totalPlies > 0 ? 10 + (clampedPly / totalPlies) * plotWidth : 10;
 
   return (
     <div className="rounded-lg bg-[var(--surface-1)]/90 border border-[var(--border-subtle)] p-2.5">

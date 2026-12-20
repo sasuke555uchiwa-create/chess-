@@ -38,7 +38,7 @@ import { CoachAvatar } from "../coach/CoachAvatar";
 import { CoachPersonaSwitcher } from "../coach/CoachPersonaSwitcher";
 import { MoveBadgeIcon } from "../MoveBadgeIcon";
 
-const coachClientCache = new Map<string, CoachExplainResponse>();
+export const coachClientCache = new Map<string, CoachExplainResponse>();
 
 interface CoachCardProps {
   analyzedMove: AnalyzedMove | null;
@@ -472,7 +472,7 @@ export const CoachCard = memo(function CoachCard({
               )}
               <span
                 dir="ltr"
-                className="font-mono tabular-nums text-xs font-extrabold px-2 py-0.5 rounded-md bg-[#1B1A17] text-white border border-white/10"
+                className="inline-block font-mono tabular-nums text-xs font-extrabold px-2 py-0.5 rounded-md bg-[#1B1A17] text-white border border-white/10"
               >
                 {formatEvalDisplay(analyzedMove.evalAfter)}
               </span>

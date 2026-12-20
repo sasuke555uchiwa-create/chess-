@@ -34,7 +34,7 @@ export const EvalBar = memo(function EvalBar({
 
   return (
     <div
-      className="relative w-[26px] sm:w-[28px] self-stretch rounded-md overflow-hidden border border-[var(--border-subtle)] bg-[#23272E] select-none shrink-0"
+      className="relative w-[26px] sm:w-[26px] lg:w-[28px] self-stretch rounded-md overflow-hidden border border-[var(--border-subtle)] bg-[#23272E] select-none shrink-0"
       aria-label={`${t("eval.chartTitle")}: ${display}`}
     >
       {/* White evaluation fill bar (dark base shows underneath) */}
@@ -51,7 +51,7 @@ export const EvalBar = memo(function EvalBar({
       {/* Crisp evaluation score inside leading half */}
       <div
         dir="ltr"
-        className="absolute inset-x-0 z-10 px-0.5 text-center font-mono tabular-nums text-[8.5px] sm:text-[9px] font-bold tracking-tighter leading-none pointer-events-none"
+        className="absolute inset-x-0 z-10 px-0.5 text-center font-mono tabular-nums text-[8px] sm:text-[9px] font-bold tracking-tighter leading-none pointer-events-none"
         style={{
           color: badgeTextColor,
           top: badgeAtBottom ? "auto" : "5px",

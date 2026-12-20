@@ -109,8 +109,10 @@ export const ReportTab = memo(function ReportTab({
                 </div>
               </div>
               {review.white.rating && (
-                <div className="font-mono tabular-nums text-[10px] text-[var(--text-muted)]">
-                  {review.white.rating}
+                <div dir="ltr" className="font-mono tabular-nums text-[10px] text-[var(--text-muted)] text-start">
+                  <span dir="ltr" className="inline-block tabular-nums">
+                    {review.white.rating}
+                  </span>
                 </div>
               )}
             </div>
@@ -132,8 +134,10 @@ export const ReportTab = memo(function ReportTab({
                 <PlayerTitleBadge title={resolvedBlackTitle} />
               </div>
               {review.black.rating && (
-                <div className="font-mono tabular-nums text-[10px] text-[var(--text-muted)]">
-                  {review.black.rating}
+                <div dir="ltr" className="font-mono tabular-nums text-[10px] text-[var(--text-muted)] text-end">
+                  <span dir="ltr" className="inline-block tabular-nums">
+                    {review.black.rating}
+                  </span>
                 </div>
               )}
             </div>
@@ -167,9 +171,11 @@ export const ReportTab = memo(function ReportTab({
 
           <div className="flex flex-col items-center gap-1">
             <div className="w-full py-1.5 px-2 rounded-md bg-[#F3F4F6] text-[#18181B] font-mono tabular-nums text-base font-extrabold text-center shadow-sm">
-              {review.white.accuracy.toFixed(1)}%
+              <span dir="ltr" className="inline-block tabular-nums">
+                {review.white.accuracy.toFixed(1)}%
+              </span>
             </div>
-            <span className="text-[10px] font-mono tabular-nums text-[var(--accent-primary)] font-semibold">
+            <span dir="ltr" className="inline-block text-[10px] font-mono tabular-nums text-[var(--accent-primary)] font-semibold">
               {review.estimatedElo?.white ?? review.white.estimatedElo}
             </span>
           </div>
@@ -178,9 +184,11 @@ export const ReportTab = memo(function ReportTab({
 
           <div className="flex flex-col items-center gap-1">
             <div className="w-full py-1.5 px-2 rounded-md bg-[#1E1D1B] text-[#F3F4F6] border border-white/15 font-mono tabular-nums text-base font-extrabold text-center shadow-sm">
-              {review.black.accuracy.toFixed(1)}%
+              <span dir="ltr" className="inline-block tabular-nums">
+                {review.black.accuracy.toFixed(1)}%
+              </span>
             </div>
-            <span className="text-[10px] font-mono tabular-nums text-[var(--accent-primary)] font-semibold">
+            <span dir="ltr" className="inline-block text-[10px] font-mono tabular-nums text-[var(--accent-primary)] font-semibold">
               {review.estimatedElo?.black ?? review.black.estimatedElo}
             </span>
           </div>
