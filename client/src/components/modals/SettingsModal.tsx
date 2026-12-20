@@ -258,6 +258,7 @@ export function SettingsModal({
                   sizeClass="w-11 h-11"
                   useGif={active && prefs.coachUseGif}
                   classification={active ? "best" : null}
+                  triggerKey={active ? `settings-active-${persona.id}` : `settings-idle-${persona.id}`}
                 />
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex items-center gap-1.5 min-w-0">

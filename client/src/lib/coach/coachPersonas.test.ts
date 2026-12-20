@@ -140,6 +140,7 @@ describe("GM Ahmad Al-Khatib coach persona system", () => {
     }
 
     const expectedAnims = [
+      "idle_calm",
       "idle_blink",
       "thinking",
       "talking",
@@ -156,6 +157,18 @@ describe("GM Ahmad Al-Khatib coach persona system", () => {
       expect(fs.existsSync(path.join(publicDir, `coach/animations/${name}.webp`))).toBe(true);
       expect(fs.existsSync(path.join(publicDir, `coach/animations/posters/${name}.png`))).toBe(true);
     }
+
+    const idlePres = getCoachPresentation({ coachId: "ahmad_alkhatib", basePath: "/coach" });
+    expect(idlePres.animation).toBe("/coach/animations/idle_calm.webp");
+    expect(idlePres.image).toBe("/coach/animations/posters/idle_calm.png");
+
+    const bookPres = getCoachPresentation({ classification: "book", coachId: "ahmad_alkhatib", basePath: "/coach" });
+    expect(bookPres.animation).toBe("/coach/animations/idle_calm.webp");
+    expect(bookPres.image).toBe("/coach/animations/posters/idle_calm.png");
+
+    const drawPres = getCoachPresentation({ event: "draw", coachId: "ahmad_alkhatib", basePath: "/coach" });
+    expect(drawPres.animation).toBe("/coach/animations/idle_calm.webp");
+    expect(drawPres.image).toBe("/coach/animations/posters/idle_calm.png");
   });
 
   it("enforces strict coach event priority (retry > checkmate > thinking > tactical > classification)", () => {

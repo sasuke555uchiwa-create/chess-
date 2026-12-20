@@ -11,6 +11,24 @@ import { MirqabLogo } from "../MirqabLogo";
 
 const preloadedCoaches = new Set<string>();
 
+export const LOOPING_STATES = new Set([
+  "idle_calm",
+  "idle_blink",
+  "thinking",
+  "talking",
+]);
+
+export const ONE_SHOT_DURATION_MS = 2950;
+
+const IDLE_CALM_WEBP = "/coach/animations/idle_calm.webp";
+const IDLE_CALM_POSTER = "/coach/animations/posters/idle_calm.png";
+
+function getClipNameFromPath(src: string | null | undefined): string {
+  if (!src) return "idle_calm";
+  const match = src.match(/\/([^/?#]+)\.(?:webp|png)(?:[?#]|$)/i);
+  return match ? match[1] : "idle_calm";
+}
+
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState<boolean>(() => {
     if (typeof window === "undefined" || !window.matchMedia) return false;
@@ -39,6 +57,7 @@ export interface CoachAvatarProps {
   sizeClass?: string;
   alt?: string;
   className?: string;
+  triggerKey?: string | number | null;
 }
 
 export const CoachAvatar = memo(function CoachAvatar({
@@ -52,6 +71,7 @@ export const CoachAvatar = memo(function CoachAvatar({
   sizeClass,
   alt,
   className = "",
+  triggerKey = null,
 }: CoachAvatarProps) {
   const persona = getCoachPersona(coachId);
   const reducedMotion = usePrefersReducedMotion();
@@ -81,61 +101,177 @@ export const CoachAvatar = memo(function CoachAvatar({
   );
 
   const allowMotion = useGif && !reducedMotion;
-  const resolvedSrc = useMemo(() => {
-    if (!persona.hasAvatarPack) return null;
-    if (allowMotion) {
-      if (speaking && !event && !classification && presentation.talkingOverlay) {
-        return presentation.talkingOverlay;
-      }
-      if (isThinking && presentation.animation) {
-        return presentation.animation;
-      }
-      if (
-        speaking &&
-        presentation.talkingOverlay &&
-        presentation.state !== "celebrate" &&
-        presentation.state !== "shocked" &&
-        presentation.state !== "facepalm"
-      ) {
-        return presentation.talkingOverlay;
-      }
-      return presentation.animation || presentation.image;
+
+  const targetClip = useMemo(() => {
+    if (!persona.hasAvatarPack) return "idle_calm";
+    if (isThinking) {
+      return "thinking";
     }
-    return presentation.image;
+    if (speaking && !event && !classification && presentation.talkingOverlay) {
+      return getClipNameFromPath(presentation.talkingOverlay);
+    }
+    if (
+      speaking &&
+      presentation.talkingOverlay &&
+      presentation.state !== "celebrate" &&
+      presentation.state !== "shocked" &&
+      presentation.state !== "facepalm"
+    ) {
+      return getClipNameFromPath(presentation.talkingOverlay);
+    }
+    return getClipNameFromPath(presentation.animation || presentation.image);
   }, [
     persona.hasAvatarPack,
-    allowMotion,
+    isThinking,
     speaking,
     event,
     classification,
-    isThinking,
     presentation,
   ]);
 
-  // Smooth cross-fade without blank flicker on expression switches
-  const [displayedSrc, setDisplayedSrc] = useState<string | null>(resolvedSrc);
+  const initialStaticPoster = useMemo(() => {
+    if (!persona.hasAvatarPack) return null;
+    if (presentation.image && presentation.image.includes("/posters/")) {
+      return presentation.image;
+    }
+    return targetClip
+      ? `/coach/animations/posters/${targetClip}.png`
+      : IDLE_CALM_POSTER;
+  }, [persona.hasAvatarPack, presentation.image, targetClip]);
+
+  const isLoopingClip = LOOPING_STATES.has(targetClip);
+
+  // Playback state & smooth cross-fade without blank flicker
+  const playCounterRef = useRef(0);
+  const fadeTimerRef = useRef<number | null>(null);
+  const returnIdleTimerRef = useRef<number | null>(null);
+  const displayedSrcRef = useRef<string | null>(
+    !persona.hasAvatarPack
+      ? null
+      : allowMotion
+        ? isLoopingClip
+          ? `/coach/animations/${targetClip}.webp`
+          : IDLE_CALM_WEBP
+        : initialStaticPoster || IDLE_CALM_POSTER
+  );
+
+  const [displayedSrc, setDisplayedSrc] = useState<string | null>(
+    displayedSrcRef.current
+  );
   const [previousSrc, setPreviousSrc] = useState<string | null>(null);
   const [isTransitioning, setIsTransitioning] = useState(false);
-  const fadeTimerRef = useRef<number | null>(null);
+  const [playbackMode, setPlaybackMode] = useState<
+    "loop" | "oneshot" | "idle_calm" | "poster"
+  >(
+    !allowMotion
+      ? "poster"
+      : isLoopingClip
+        ? targetClip === "idle_calm"
+          ? "idle_calm"
+          : "loop"
+        : "oneshot"
+  );
+  const [activeClip, setActiveClip] = useState<string>(targetClip);
 
-  useEffect(() => {
-    if (!resolvedSrc || resolvedSrc === displayedSrc) return;
-    setPreviousSrc(displayedSrc);
-    setDisplayedSrc(resolvedSrc);
+  const crossFadeTo = (nextSrc: string) => {
+    const prev = displayedSrcRef.current;
+    if (nextSrc === prev) return;
+    displayedSrcRef.current = nextSrc;
+    setPreviousSrc(prev);
+    setDisplayedSrc(nextSrc);
     setIsTransitioning(true);
-    if (fadeTimerRef.current) {
+    if (fadeTimerRef.current !== null) {
       window.clearTimeout(fadeTimerRef.current);
     }
     fadeTimerRef.current = window.setTimeout(() => {
       setIsTransitioning(false);
       setPreviousSrc(null);
+      fadeTimerRef.current = null;
     }, 180);
+  };
+
+  useEffect(() => {
+    if (returnIdleTimerRef.current !== null) {
+      window.clearTimeout(returnIdleTimerRef.current);
+      returnIdleTimerRef.current = null;
+    }
+
+    if (!persona.hasAvatarPack) {
+      displayedSrcRef.current = null;
+      setDisplayedSrc(null);
+      setActiveClip("idle_calm");
+      setPlaybackMode("poster");
+      return;
+    }
+
+    // Static poster mode when animations disabled or prefers-reduced-motion
+    if (!allowMotion) {
+      const posterSrc =
+        targetClip === "idle_calm"
+          ? IDLE_CALM_POSTER
+          : `/coach/animations/posters/${targetClip}.png`;
+      setActiveClip(targetClip);
+      setPlaybackMode("poster");
+      crossFadeTo(posterSrc);
+      return;
+    }
+
+    // Looping states repeat continuously (idle_calm, idle_blink, thinking, talking)
+    if (LOOPING_STATES.has(targetClip)) {
+      const loopSrc =
+        targetClip === "idle_calm"
+          ? IDLE_CALM_WEBP
+          : `/coach/animations/${targetClip}.webp`;
+      setActiveClip(targetClip);
+      setPlaybackMode(targetClip === "idle_calm" ? "idle_calm" : "loop");
+      crossFadeTo(loopSrc);
+      return;
+    }
+
+    // One-shot reaction: play once from frame 0 with unique ?t=<counter>, then return to idle_calm.webp
+    playCounterRef.current += 1;
+    const oneShotSrc = `/coach/animations/${targetClip}.webp?t=${playCounterRef.current}`;
+    setActiveClip(targetClip);
+    setPlaybackMode("oneshot");
+    crossFadeTo(oneShotSrc);
+
+    returnIdleTimerRef.current = window.setTimeout(() => {
+      returnIdleTimerRef.current = null;
+      setActiveClip("idle_calm");
+      setPlaybackMode("idle_calm");
+      crossFadeTo(IDLE_CALM_WEBP);
+    }, ONE_SHOT_DURATION_MS);
+
     return () => {
-      if (fadeTimerRef.current) {
-        window.clearTimeout(fadeTimerRef.current);
+      if (returnIdleTimerRef.current !== null) {
+        window.clearTimeout(returnIdleTimerRef.current);
+        returnIdleTimerRef.current = null;
       }
     };
-  }, [resolvedSrc, displayedSrc]);
+  }, [
+    persona.hasAvatarPack,
+    persona.id,
+    allowMotion,
+    targetClip,
+    isThinking,
+    speaking,
+    triggerKey,
+    classification,
+    event,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (fadeTimerRef.current !== null) {
+        window.clearTimeout(fadeTimerRef.current);
+        fadeTimerRef.current = null;
+      }
+      if (returnIdleTimerRef.current !== null) {
+        window.clearTimeout(returnIdleTimerRef.current);
+        returnIdleTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const motionClass =
     allowMotion && presentation.animation
@@ -174,6 +310,8 @@ export const CoachAvatar = memo(function CoachAvatar({
         data-testid="coach-avatar"
         data-coach-id={persona.id}
         data-coach-state={presentation.state}
+        data-coach-clip={activeClip}
+        data-coach-playback={playbackMode}
         data-coach-gif={allowMotion ? "on" : "off"}
         className={`relative rounded-2xl bg-[#191f22] border border-white/10 overflow-hidden shrink-0 select-none shadow-[0_6px_18px_rgba(0,0,0,0.35)] ${sizeClass || "w-[116px] h-[66px] sm:w-[136px] sm:h-[78px]"} ${className}`}
       >
@@ -185,9 +323,7 @@ export const CoachAvatar = memo(function CoachAvatar({
             background: `linear-gradient(90deg, transparent, ${persona.accentColor}, transparent)`,
           }}
         />
-        <div
-          className={`relative w-full h-full ${motionClass}`}
-        >
+        <div className={`relative w-full h-full ${motionClass}`}>
           {isTransitioning && previousSrc && (
             <img
               src={previousSrc}
@@ -218,6 +354,8 @@ export const CoachAvatar = memo(function CoachAvatar({
       data-testid="coach-avatar"
       data-coach-id={persona.id}
       data-coach-state={presentation.state}
+      data-coach-clip={activeClip}
+      data-coach-playback={playbackMode}
       data-coach-gif={allowMotion ? "on" : "off"}
       className={`relative rounded-full bg-[#191f22] border overflow-hidden shrink-0 select-none flex items-center justify-center shadow-sm ${frameSize} ${className}`}
       style={{ borderColor: `${persona.accentColor}77` }}

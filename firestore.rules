@@ -46,6 +46,9 @@ service cloud.firestore {
           'geminiModel',
           'linkedLichessUsername',
           'linkedChessComUsername',
+          'selectedCoachId',
+          'coachUseGif',
+          'showCoachAvatar',
           'updatedAt'
         ])
         && (
@@ -153,6 +156,22 @@ service cloud.firestore {
             && data.linkedChessComUsername.size() <= 32
             && data.linkedChessComUsername.matches('^$|^[a-zA-Z0-9_\\-]{2,32}$')
           )
+        )
+        && (
+          !('selectedCoachId' in data)
+          || (
+            data.selectedCoachId is string
+            && data.selectedCoachId.size() <= 40
+            && data.selectedCoachId in ['ahmad_alkhatib', 'mirqab_master']
+          )
+        )
+        && (
+          !('coachUseGif' in data)
+          || data.coachUseGif is bool
+        )
+        && (
+          !('showCoachAvatar' in data)
+          || data.showCoachAvatar is bool
         )
         && (
           !('updatedAt' in data)

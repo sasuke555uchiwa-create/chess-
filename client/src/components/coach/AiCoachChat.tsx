@@ -1665,6 +1665,7 @@ export function AiCoachChat({
                     sizeClass="w-[126px] h-[86px]"
                     useGif={coachUseGif}
                     classification="best"
+                    triggerKey="empty-welcome"
                     alt={activePersona.name[language]}
                   />
                 </div>
@@ -1710,6 +1711,7 @@ export function AiCoachChat({
                       sizeClass="w-7 h-7 mt-1"
                       useGif={isLatestAssistant && coachUseGif}
                       classification={isLatestAssistant ? "best" : null}
+                      triggerKey={msg.id}
                     />
                   )}
                   <div

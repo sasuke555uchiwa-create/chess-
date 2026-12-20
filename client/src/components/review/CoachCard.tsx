@@ -182,6 +182,11 @@ export const CoachCard = memo(function CoachCard({
           useGif={coachUseGif}
           variant="bust"
           sizeClass="w-[116px] h-[66px] sm:w-[136px] sm:h-[78px]"
+          triggerKey={
+            isBranchMode
+              ? `branch-${branchStep?.moveNumber ?? ""}-${branchStep?.color ?? ""}-${branchStep?.san ?? ""}`
+              : `ply-${currentPly}-${analyzedMove?.uci ?? ""}-${resolvedEvent ?? ""}`
+          }
           alt={persona.name[language]}
         />
       )}

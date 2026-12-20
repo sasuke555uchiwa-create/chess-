@@ -61,6 +61,7 @@ export const EVENT_PRIORITY = {
 
 export const STATE_LABELS_AR = {
   idle: 'محايد / انتظار',
+  idle_calm: 'هادئ / استرخاء',
   listening: 'ينصت بتركيز',
   blink: 'يرمش',
   look_right: 'ينظر يميناً',
@@ -96,12 +97,13 @@ export const STATE_LABELS_AR = {
 };
 
 export const IMAGE = {
-  idle: 'animations/posters/idle_blink.png',
-  listening: 'animations/posters/idle_blink.png',
+  idle: 'animations/posters/idle_calm.png',
+  idle_calm: 'animations/posters/idle_calm.png',
+  listening: 'animations/posters/idle_calm.png',
   blink: 'animations/posters/idle_blink.png',
-  look_right: 'animations/posters/idle_blink.png',
-  look_left: 'animations/posters/idle_blink.png',
-  calm: 'animations/posters/idle_blink.png',
+  look_right: 'animations/posters/idle_calm.png',
+  look_left: 'animations/posters/idle_calm.png',
+  calm: 'animations/posters/idle_calm.png',
   thinking: 'animations/posters/thinking.png',
   deep_thinking: 'animations/posters/thinking.png',
   talking: 'animations/posters/talking.png',
@@ -110,7 +112,7 @@ export const IMAGE = {
   open_explanation: 'animations/posters/talking.png',
   encouraging: 'animations/posters/happy.png',
   smile: 'animations/posters/happy.png',
-  soft_smile: 'animations/posters/idle_blink.png',
+  soft_smile: 'animations/posters/idle_calm.png',
   warm_smile: 'animations/posters/happy.png',
   acknowledge: 'animations/posters/happy.png',
   happy: 'animations/posters/happy.png',
@@ -132,12 +134,13 @@ export const IMAGE = {
 };
 
 export const ANIMATION = {
-  idle: 'animations/idle_blink.webp',
-  listening: 'animations/idle_blink.webp',
+  idle: 'animations/idle_calm.webp',
+  idle_calm: 'animations/idle_calm.webp',
+  listening: 'animations/idle_calm.webp',
   blink: 'animations/idle_blink.webp',
-  look_right: 'animations/idle_blink.webp',
-  look_left: 'animations/idle_blink.webp',
-  calm: 'animations/idle_blink.webp',
+  look_right: 'animations/idle_calm.webp',
+  look_left: 'animations/idle_calm.webp',
+  calm: 'animations/idle_calm.webp',
   thinking: 'animations/thinking.webp',
   deep_thinking: 'animations/thinking.webp',
   talking: 'animations/talking.webp',
@@ -146,7 +149,7 @@ export const ANIMATION = {
   open_explanation: 'animations/talking.webp',
   encouraging: 'animations/happy.webp',
   smile: 'animations/happy.webp',
-  soft_smile: 'animations/idle_blink.webp',
+  soft_smile: 'animations/idle_calm.webp',
   warm_smile: 'animations/happy.webp',
   acknowledge: 'animations/happy.webp',
   happy: 'animations/happy.webp',

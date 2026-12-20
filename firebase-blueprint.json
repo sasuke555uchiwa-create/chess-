@@ -72,6 +72,17 @@
           "type": "string",
           "maxLength": 32
         },
+        "selectedCoachId": {
+          "type": "string",
+          "enum": ["ahmad_alkhatib", "mirqab_master"],
+          "maxLength": 40
+        },
+        "coachUseGif": {
+          "type": "boolean"
+        },
+        "showCoachAvatar": {
+          "type": "boolean"
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
