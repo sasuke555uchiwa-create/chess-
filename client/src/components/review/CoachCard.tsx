@@ -34,6 +34,7 @@ import {
   type CoachRetrySignal,
 } from "@/lib/coach/coachEventResolver";
 import { getLocalizedOpeningName } from "@/lib/openingBook";
+import { renderBiDiChessText } from "@/lib/bidiText";
 import { CoachAvatar } from "../coach/CoachAvatar";
 import { CoachPersonaSwitcher } from "../coach/CoachPersonaSwitcher";
 import { MoveBadgeIcon } from "../MoveBadgeIcon";
@@ -521,7 +522,7 @@ export const CoachCard = memo(function CoachCard({
             </p>
           )}
           <p className="text-xs leading-relaxed text-[var(--text-secondary)] px-0.5">
-            {localizedExplanation}
+            {renderBiDiChessText(localizedExplanation)}
           </p>
 
           {/* On-demand Hybrid AI Coach Explanation */}
@@ -539,12 +540,14 @@ export const CoachCard = memo(function CoachCard({
                 </span>
               </div>
               <p className="text-xs leading-relaxed text-[var(--text-primary)]">
-                {cachedEntry.explanation ?? cachedEntry.explanationAr}
+                {renderBiDiChessText(
+                  cachedEntry.explanation ?? cachedEntry.explanationAr
+                )}
               </p>
               {motifFacts.length > 0 && (
                 <ul className="space-y-0.5 pt-1 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
                   {motifFacts.slice(0, 3).map((fact, idx) => (
-                    <li key={idx}>• {fact}</li>
+                    <li key={idx}>• {renderBiDiChessText(fact)}</li>
                   ))}
                 </ul>
               )}

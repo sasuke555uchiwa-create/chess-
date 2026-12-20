@@ -2977,7 +2977,7 @@ export default function Home() {
         ) : (
           <div
             data-testid="analyze-board-shell"
-            className="fixed inset-x-0 top-[var(--top-bar-height)] bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom))] z-20 px-1.5 pt-1 pb-1 flex flex-col gap-1 overflow-hidden lg:static lg:inset-auto lg:z-auto lg:px-0 lg:pt-0 lg:pb-0 lg:overflow-visible lg:w-full lg:grid lg:grid-cols-[minmax(0,auto)_minmax(360px,1fr)] lg:gap-5 lg:items-start"
+            className="fixed inset-x-0 top-[var(--top-bar-height)] bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom))] z-20 px-1 pt-1 pb-1 flex flex-col gap-1 overflow-hidden lg:static lg:inset-auto lg:z-auto lg:px-0 lg:pt-0 lg:pb-0 lg:overflow-visible lg:w-full lg:grid lg:grid-cols-[minmax(0,auto)_minmax(360px,1fr)] lg:gap-5 lg:items-start"
           >
             {/* Column 1: Board Stage */}
             <main className="w-full flex-1 min-h-0 flex flex-col items-center justify-start lg:flex-none">
@@ -3153,7 +3153,7 @@ export default function Home() {
             <div className="flex-1 min-h-0 w-full flex items-center justify-center lg:flex-none lg:block">
               <div
                 data-testid="board-row"
-                className="w-full max-w-[min(100%,calc(100dvh-318px),520px)] lg:max-w-none flex items-stretch gap-1 lg:gap-2"
+                className="w-full max-w-[min(calc(100vw-6px),calc(100dvh-306px),520px)] lg:max-w-none flex items-stretch justify-center gap-1 lg:gap-2 mx-auto"
               >
               <EvalBar
                 evalScore={activeEvalScore}

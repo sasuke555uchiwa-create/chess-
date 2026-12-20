@@ -704,7 +704,7 @@ export const ChessBoard = memo(function ChessBoard({
   return (
     <div
       dir="ltr"
-      className={`relative flex-1 min-w-0 aspect-square select-none ${
+      className={`relative flex-1 min-w-0 aspect-square select-none chess-board-surface ${
         activeStamp ? "cursor-crosshair" : ""
       }`}
     >
@@ -715,7 +715,7 @@ export const ChessBoard = memo(function ChessBoard({
         onPointerMove={handleBoardPointerMove}
         onPointerUp={(e) => finishPointerInteraction(e, false)}
         onPointerCancel={(e) => finishPointerInteraction(e, true)}
-        className="relative w-full h-full rounded-md overflow-hidden border-2 shadow-[0_18px_48px_rgba(0,0,0,0.45)] touch-none"
+        className="relative w-full h-full rounded-md overflow-hidden border-2 shadow-[0_18px_48px_rgba(0,0,0,0.45)] touch-none chess-board-surface"
         style={{ borderColor: theme.frame }}
       >
       {/* 8x8 Square Grid (backgrounds, highlights, coordinates, legal indicators, classification badges) */}

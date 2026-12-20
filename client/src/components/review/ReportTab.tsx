@@ -9,6 +9,7 @@ import {
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedCoachVerdict } from "@/lib/chessEngine";
 import type { TranslationKey } from "@/lib/i18n";
+import { renderBiDiChessText } from "@/lib/bidiText";
 import { EvalChart } from "./EvalChart";
 import { MirqabLogo } from "../MirqabLogo";
 import { MoveBadgeIcon } from "../MoveBadgeIcon";
@@ -256,7 +257,7 @@ export const ReportTab = memo(function ReportTab({
                     : "-left-[6px] border-b border-l"
                 }`}
               />
-              <p>{localizedVerdict}</p>
+              <p>{renderBiDiChessText(localizedVerdict)}</p>
             </div>
           </div>
         )}

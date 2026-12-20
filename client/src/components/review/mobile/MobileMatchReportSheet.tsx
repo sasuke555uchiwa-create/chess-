@@ -21,6 +21,7 @@ import {
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getLocalizedCoachVerdict } from "@/lib/chessEngine";
 import { getLocalizedOpeningName } from "@/lib/openingBook";
+import { renderBiDiChessText } from "@/lib/bidiText";
 import { CoachAvatar } from "../../coach/CoachAvatar";
 import { MoveBadgeIcon } from "../../MoveBadgeIcon";
 import { PlayerCrest, PlayerTitleBadge } from "../../PlayerCrest";
@@ -148,7 +149,9 @@ export const MobileMatchReportSheet = memo(function MobileMatchReportSheet({
                   }`}
                 />
               )}
-              <p className="line-clamp-3">{localizedVerdict}</p>
+              <p className="line-clamp-3">
+                {renderBiDiChessText(localizedVerdict)}
+              </p>
             </div>
           </div>
         )}
