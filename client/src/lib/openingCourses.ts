@@ -22,6 +22,8 @@ export interface OpeningDrillStep {
   expectedSan: string;
   opponentReplySan?: string;
   explanation: LocalizedCopy;
+  hint?: LocalizedCopy;
+  prepareArrow?: { from: string; to: string };
 }
 
 export interface OpeningCourseNode {
@@ -494,6 +496,17 @@ export const CURATED_OPENING_COURSES: OpeningCourseDefinition[] = [
         lineMovesSan: ["e4", "e5", "f4", "Bc5", "Nf3", "d6", "c3", "Nf6", "fxe5", "dxe5", "Nxe5", "O-O", "d4", "Bd6", "Nf3", "Nxe4"],
         masterStats: { whitePct: 45, drawPct: 30, blackPct: 25 },
       },
+      {
+        id: "kg_line_5",
+        eco: "C37",
+        name: {
+          en: "Muzio Gambit (Wild Sacrifice)",
+          fr: "Gambit Muzio (Sacrifice)",
+          ar: "غامبت موزيو (تضحية هجومية)",
+        },
+        lineMovesSan: ["e4", "e5", "f4", "exf4", "Nf3", "g5", "Bc4", "g4", "O-O", "gxf3", "Qxf3", "Qf6", "e5", "Qxe5", "d3", "Bh6", "Bd2", "Ne7"],
+        masterStats: { whitePct: 44, drawPct: 22, blackPct: 34 },
+      },
     ],
   },
   {
@@ -918,6 +931,17 @@ export const CURATED_OPENING_COURSES: OpeningCourseDefinition[] = [
         lineMovesSan: ["e4", "c5", "Nf3", "Nc6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "e5", "Ndb5", "d6", "Bg5", "a6", "Na3", "b5", "Nd5", "Be7"],
         masterStats: { whitePct: 35, drawPct: 37, blackPct: 28 },
       },
+      {
+        id: "sic_line_5",
+        eco: "B36",
+        name: {
+          en: "Accelerated Dragon (Maróczy Bind)",
+          fr: "Dragon accéléré (Maróczy)",
+          ar: "التنين المعجّل (ماروتزي)",
+        },
+        lineMovesSan: ["e4", "c5", "Nf3", "Nc6", "d4", "cxd4", "Nxd4", "g6", "c4", "Bg7", "Be3", "Nf6", "Nc3", "O-O", "Be2", "d6", "O-O", "Bd7"],
+        masterStats: { whitePct: 36, drawPct: 37, blackPct: 27 },
+      },
     ],
   },
   {
@@ -1328,6 +1352,17 @@ export const CURATED_OPENING_COURSES: OpeningCourseDefinition[] = [
         lineMovesSan: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "b4", "Bxb4", "c3", "Ba5", "d4", "exd4", "O-O", "d6", "cxd4", "Bb6", "Nc3", "Nf6"],
         masterStats: { whitePct: 45, drawPct: 25, blackPct: 30 },
       },
+      {
+        id: "it_line_5",
+        eco: "C55",
+        name: {
+          en: "Two Knights — Modern d3",
+          fr: "Deux Cavaliers — Moderne d3",
+          ar: "الدفاع بالحصانين — d3 الحديث",
+        },
+        lineMovesSan: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6", "d3", "Be7", "O-O", "O-O", "Re1", "d6", "c3", "Na5", "Bb5", "a6", "Ba4", "b5"],
+        masterStats: { whitePct: 35, drawPct: 39, blackPct: 26 },
+      },
     ],
   },
   {
@@ -1737,6 +1772,17 @@ export const CURATED_OPENING_COURSES: OpeningCourseDefinition[] = [
         },
         lineMovesSan: ["d4", "d5", "c4", "e5", "dxe5", "d4", "Nf3", "Nc6", "a3", "Nge7", "Nbd2", "Ng6", "Nb3", "Ngxe5", "Nxe5", "Nxe5"],
         masterStats: { whitePct: 47, drawPct: 26, blackPct: 27 },
+      },
+      {
+        id: "qg_line_5",
+        eco: "D53",
+        name: {
+          en: "QGD Tartakower / Lasker",
+          fr: "GD Tartakower / Lasker",
+          ar: "غامبت الوزير المرفوض — تارتاكاور",
+        },
+        lineMovesSan: ["d4", "d5", "c4", "e6", "Nc3", "Nf6", "Nf3", "Be7", "Bg5", "O-O", "e3", "h6", "Bh4", "b6", "Rc1", "Bb7", "cxd5", "Nxd5"],
+        masterStats: { whitePct: 36, drawPct: 42, blackPct: 22 },
       },
     ],
   },
@@ -2155,6 +2201,17 @@ export const CURATED_OPENING_COURSES: OpeningCourseDefinition[] = [
         },
         lineMovesSan: ["e4", "c6", "d4", "d5", "exd5", "cxd5", "c4", "Nf6", "Nc3", "Nc6", "Bg5", "e6", "Nf3", "Be7", "c5", "O-O"],
         masterStats: { whitePct: 38, drawPct: 36, blackPct: 26 },
+      },
+      {
+        id: "ck_line_5",
+        eco: "B15",
+        name: {
+          en: "Tartakower / Bronstein-Larsen",
+          fr: "Tartakower / Bronstein-Larsen",
+          ar: "تفريع تارتاكاور المرن",
+        },
+        lineMovesSan: ["e4", "c6", "d4", "d5", "Nc3", "dxe4", "Nxe4", "Nf6", "Nxf6+", "exf6", "c3", "Bd6", "Bd3", "O-O", "Qc2", "Re8+", "Ne2", "h5"],
+        masterStats: { whitePct: 37, drawPct: 36, blackPct: 27 },
       },
     ],
   },

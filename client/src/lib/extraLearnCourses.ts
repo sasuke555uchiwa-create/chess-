@@ -422,6 +422,17 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
         lineMovesSan: ["e4", "e5", "Nf3", "Nc6", "Nc3", "g6", "d4", "exd4", "Nd5", "Bg7", "Bg5", "f6", "Bf4", "d6", "Nxd4", "Nge7"],
         masterStats: { whitePct: 43, drawPct: 31, blackPct: 26 },
       },
+      {
+        id: "tk_line_5",
+        eco: "C47",
+        name: {
+          en: "Center Fork Gambit Trick",
+          fr: "Piège central des Quatre Cavaliers",
+          ar: "خدعة الشوكة المركزية",
+        },
+        lineMovesSan: ["e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6", "Nxe5", "Nxe5", "d4", "Ng6", "e5", "Ng8", "Bc4", "d5", "Bxd5", "c6", "Bb3", "Be6"],
+        masterStats: { whitePct: 39, drawPct: 28, blackPct: 33 },
+      },
     ],
   },
   {
@@ -845,6 +856,17 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
         lineMovesSan: ["e4", "e6", "d4", "d5", "exd5", "exd5", "Nf3", "Bd6", "Bd3", "Nf6", "O-O", "O-O", "Bg5", "Bg4", "Nbd2", "Nbd7"],
         masterStats: { whitePct: 33, drawPct: 45, blackPct: 22 },
       },
+      {
+        id: "fr_line_5",
+        eco: "C13",
+        name: {
+          en: "Classical Burn / 4. Bg5",
+          fr: "Classique 4. Fg5",
+          ar: "التفريع الكلاسيكي 4. Bg5",
+        },
+        lineMovesSan: ["e4", "e6", "d4", "d5", "Nc3", "Nf6", "Bg5", "Be7", "e5", "Nfd7", "Bxe7", "Qxe7", "f4", "O-O", "Nf3", "c5", "Qd2", "Nc6"],
+        masterStats: { whitePct: 38, drawPct: 34, blackPct: 28 },
+      },
     ],
   },
   {
@@ -1249,6 +1271,17 @@ export const EXTRA_OPENING_COURSES: OpeningCourseDefinition[] = [
         },
         lineMovesSan: ["d4", "d5", "Bf4", "Nf6", "Nc3", "e6", "e3", "Bd6", "Bg3", "O-O", "Nf3", "b6", "Bd3", "Bb7", "Ne5", "c5"],
         masterStats: { whitePct: 39, drawPct: 31, blackPct: 30 },
+      },
+      {
+        id: "ld_line_5",
+        eco: "D02",
+        name: {
+          en: "London Classical ...b6 Counter",
+          fr: "Londres classique contre ...b6",
+          ar: "لندن الكلاسيكي ضد ...b6",
+        },
+        lineMovesSan: ["d4", "d5", "Bf4", "Nf6", "e3", "e6", "Nf3", "c5", "c3", "Nc6", "Nbd2", "Bd6", "Bg3", "O-O", "Bd3", "b6", "Ne5", "Bb7"],
+        masterStats: { whitePct: 36, drawPct: 37, blackPct: 27 },
       },
     ],
   },

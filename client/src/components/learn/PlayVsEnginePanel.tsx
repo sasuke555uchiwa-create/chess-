@@ -1,0 +1,391 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Chess } from "chess.js";
+import { ArrowLeft, ArrowRight, Bot, Loader2, RotateCcw, Undo2 } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { ChessBoard } from "@/components/ChessBoard";
+import { getSharedStockfishEngine } from "@/lib/chessEngine";
+import { estimatePositionEvalPawns, formatEvalPawns } from "@/lib/openingCourses";
+import {
+  playChessSound,
+  type BoardThemeKey,
+  type PieceStyleKey,
+  type SoundPackKey,
+} from "@/lib/preferences";
+
+interface PlayVsEnginePanelProps {
+  startFen: string;
+  playerColor: "w" | "b";
+  title: string;
+  eco: string;
+  themeKey: BoardThemeKey;
+  pieceStyle: PieceStyleKey;
+  soundPack: SoundPackKey;
+  soundEnabled: boolean;
+  animationsEnabled: boolean;
+  showCoordinates: boolean;
+  onBack: () => void;
+}
+
+function pickLocalFallbackMove(fen: string): string | null {
+  try {
+    const chess = new Chess(fen);
+    const legal = chess.moves({ verbose: true });
+    if (legal.length === 0) return null;
+    const turn = chess.turn();
+
+    let bestSan = legal[0].san;
+    let bestScore = turn === "w" ? -999 : 999;
+
+    for (const mv of legal.slice(0, 28)) {
+      const probe = new Chess(fen);
+      if (!probe.move(mv.san)) continue;
+      if (probe.isCheckmate()) return mv.san;
+      const ev = estimatePositionEvalPawns(probe.fen());
+      if (turn === "w" ? ev > bestScore : ev < bestScore) {
+        bestScore = ev;
+        bestSan = mv.san;
+      }
+    }
+    return bestSan;
+  } catch {
+    return null;
+  }
+}
+
+export function PlayVsEnginePanel({
+  startFen,
+  playerColor,
+  title,
+  eco,
+  themeKey,
+  pieceStyle,
+  soundPack,
+  soundEnabled,
+  animationsEnabled,
+  showCoordinates,
+  onBack,
+}: PlayVsEnginePanelProps) {
+  const { isRtl, t } = useLanguage();
+  const [fenHistory, setFenHistory] = useState<string[]>([startFen]);
+  const [sanHistory, setSanHistory] = useState<string[]>([]);
+  const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
+  const [thinking, setThinking] = useState(false);
+  const [engineSource, setEngineSource] = useState<"stockfish" | "fallback">("stockfish");
+  const [evalPawns, setEvalPawns] = useState<number>(() =>
+    estimatePositionEvalPawns(startFen)
+  );
+  const abortRef = useRef<AbortController | null>(null);
+
+  const currentFen = fenHistory[fenHistory.length - 1] ?? startFen;
+
+  const boardStatus = (() => {
+    try {
+      const c = new Chess(currentFen);
+      if (c.isCheckmate()) {
+        return c.turn() === playerColor ? "loss" : "win";
+      }
+      if (c.isDraw() || c.isStalemate()) {
+        return "draw";
+      }
+      return "playing";
+    } catch {
+      return "playing";
+    }
+  })();
+
+  const isPlayerTurn = (() => {
+    if (boardStatus !== "playing") return false;
+    try {
+      return new Chess(currentFen).turn() === playerColor;
+    } catch {
+      return false;
+    }
+  })();
+
+  const runEngineReply = useCallback(
+    async (fenForEngine: string) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setThinking(true);
+
+      let chosenSan: string | null = null;
+      let nextEval = estimatePositionEvalPawns(fenForEngine);
+
+      try {
+        const engine = getSharedStockfishEngine();
+        const res = await engine.evaluatePosition(
+          fenForEngine,
+          8,
+          1,
+          3200,
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
+        if (res.bestMoveSan) {
+          chosenSan = res.bestMoveSan;
+          setEngineSource("stockfish");
+        }
+        if (res.evalScore.mate !== null) {
+          nextEval = res.evalScore.mate > 0 ? 9.9 : -9.9;
+        } else if (res.evalScore.cp !== null) {
+          nextEval = res.evalScore.cp / 100;
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setEngineSource("fallback");
+      }
+
+      if (!chosenSan) {
+        chosenSan = pickLocalFallbackMove(fenForEngine);
+        setEngineSource("fallback");
+      }
+
+      if (controller.signal.aborted) return;
+
+      if (chosenSan) {
+        try {
+          const chess = new Chess(fenForEngine);
+          const mv = chess.move(chosenSan);
+          if (mv) {
+            setFenHistory((prev) => [...prev, chess.fen()]);
+            setSanHistory((prev) => [...prev, mv.san]);
+            setLastMove({ from: mv.from, to: mv.to });
+            setEvalPawns(
+              Number.isFinite(nextEval)
+                ? nextEval
+                : estimatePositionEvalPawns(chess.fen())
+            );
+            playChessSound(
+              mv.san.includes("x") ? "capture" : "move",
+              soundEnabled,
+              soundPack
+            );
+          }
+        } catch {
+          // ignore invalid fallback
+        }
+      }
+      setThinking(false);
+    },
+    [soundEnabled, soundPack]
+  );
+
+  // If the starting FEN leaves the engine to move, kick off its reply
+  useEffect(() => {
+    try {
+      const c = new Chess(currentFen);
+      if (
+        boardStatus === "playing" &&
+        c.turn() !== playerColor &&
+        !thinking &&
+        fenHistory.length === 1
+      ) {
+        void runEngineReply(currentFen);
+      }
+    } catch {
+      // ignore
+    }
+    return () => {
+      abortRef.current?.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handlePlayerMove = useCallback(
+    (from: string, to: string, promotion?: string): boolean => {
+      if (!isPlayerTurn || thinking) return false;
+      try {
+        const chess = new Chess(currentFen);
+        const mv = chess.move({ from, to, promotion: promotion || "q" });
+        if (!mv) return false;
+        const nextFen = chess.fen();
+        setFenHistory((prev) => [...prev, nextFen]);
+        setSanHistory((prev) => [...prev, mv.san]);
+        setLastMove({ from: mv.from, to: mv.to });
+        setEvalPawns(estimatePositionEvalPawns(nextFen));
+        playChessSound(
+          mv.san.includes("x") ? "capture" : "move",
+          soundEnabled,
+          soundPack
+        );
+        if (!chess.isGameOver()) {
+          void runEngineReply(nextFen);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [currentFen, isPlayerTurn, runEngineReply, soundEnabled, soundPack, thinking]
+  );
+
+  const handleUndo = useCallback(() => {
+    abortRef.current?.abort();
+    setThinking(false);
+    setFenHistory((prev) => {
+      if (prev.length <= 1) return prev;
+      const drop = prev.length >= 3 ? 2 : 1;
+      const next = prev.slice(0, prev.length - drop);
+      setEvalPawns(estimatePositionEvalPawns(next[next.length - 1] ?? startFen));
+      return next;
+    });
+    setSanHistory((prev) => {
+      if (prev.length === 0) return prev;
+      const drop = prev.length >= 2 ? 2 : 1;
+      return prev.slice(0, prev.length - drop);
+    });
+    setLastMove(null);
+  }, [startFen]);
+
+  const handleReset = useCallback(() => {
+    abortRef.current?.abort();
+    setThinking(false);
+    setFenHistory([startFen]);
+    setSanHistory([]);
+    setLastMove(null);
+    setEvalPawns(estimatePositionEvalPawns(startFen));
+    try {
+      const c = new Chess(startFen);
+      if (!c.isGameOver() && c.turn() !== playerColor) {
+        void runEngineReply(startFen);
+      }
+    } catch {
+      // ignore
+    }
+  }, [playerColor, runEngineReply, startFen]);
+
+  const BackIcon = isRtl ? ArrowRight : ArrowLeft;
+  const formattedEval = formatEvalPawns(evalPawns);
+
+  const statusText =
+    boardStatus === "win"
+      ? t("learn.engine.checkmateWin")
+      : boardStatus === "loss"
+        ? t("learn.engine.checkmateLoss")
+        : boardStatus === "draw"
+          ? t("learn.engine.draw")
+          : thinking
+            ? t("learn.engine.thinking")
+            : t("learn.engine.yourTurn");
+
+  return (
+    <section
+      data-testid="learn-play-vs-engine"
+      className="w-full max-w-[540px] md:max-w-[920px] mx-auto space-y-3 pb-6"
+    >
+      <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-3 py-2.5 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            abortRef.current?.abort();
+            onBack();
+          }}
+          data-testid="learn-engine-back"
+          aria-label={t("learn.engine.backToLesson")}
+          className="w-9 h-9 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-white flex items-center justify-center shrink-0"
+        >
+          <BackIcon className="w-4 h-4" />
+        </button>
+
+        <div className="min-w-0 flex-1 text-center">
+          <div className="text-xs sm:text-sm font-bold text-white flex items-center justify-center gap-1.5">
+            <Bot className="w-4 h-4 text-[#A7E16C] shrink-0" />
+            <span>{t("learn.engine.title")}</span>
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)] truncate">
+            {title} ·{" "}
+            <span dir="ltr" className="font-mono">
+              {eco}
+            </span>
+          </div>
+        </div>
+
+        <span
+          dir="ltr"
+          className="px-2 py-1 rounded-lg bg-[#203324] border border-[#81B64C]/40 text-[#A7E16C] font-mono tabular-nums text-xs font-bold shrink-0"
+        >
+          {formattedEval}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,440px)_minmax(0,1fr)] gap-3 md:gap-5 items-start">
+        <div className="w-full max-w-[440px] mx-auto space-y-2.5">
+          <ChessBoard
+            fen={currentFen}
+            orientation={playerColor}
+            themeKey={themeKey}
+            pieceStyle={pieceStyle}
+            lastMove={lastMove}
+            animationsEnabled={animationsEnabled}
+            showCoordinates={showCoordinates}
+            animationKey={`engine-${fenHistory.length}`}
+            onMoveAttempt={handlePlayerMove}
+          />
+
+          <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-white font-semibold">
+              {thinking && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A7E16C]" />
+              )}
+              <span>{statusText}</span>
+            </div>
+            <span className="text-[10px] font-mono text-[var(--text-muted)]">
+              {engineSource === "stockfish"
+                ? t("learn.engine.stockfishBadge")
+                : t("learn.engine.fallbackBadge")}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={fenHistory.length <= 1}
+              onClick={handleUndo}
+              className="btn-chess-secondary flex-1 h-10 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span>{t("learn.engine.undo")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleReset}
+              className="btn-chess-secondary flex-1 h-10 text-xs font-semibold flex items-center justify-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{t("learn.engine.reset")}</span>
+            </button>
+          </div>
+        </div>
+
+        <aside
+          className={`rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-4 space-y-3 ${
+            sanHistory.length === 0 ? "hidden md:block" : ""
+          }`}
+        >
+          <div className="text-xs font-bold text-white">{title}</div>
+          {sanHistory.length > 0 ? (
+            <div
+              dir="ltr"
+              className="flex flex-wrap gap-1.5 font-mono text-xs text-[var(--text-secondary)]"
+            >
+              {sanHistory.map((san, i) => (
+                <span
+                  key={`${i}-${san}`}
+                  className="px-2 py-0.5 rounded bg-[var(--surface-2)] text-white tabular-nums"
+                >
+                  {i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : ""}
+                  {san}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+              {t("learn.engine.yourTurn")}
+            </p>
+          )}
+        </aside>
+      </div>
+    </section>
+  );
+}

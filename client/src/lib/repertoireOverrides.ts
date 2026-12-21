@@ -9,7 +9,10 @@ import { fetchExplorerMoves } from "./explorerApi";
 import { getLocalBookNextMoves } from "./openingBook";
 import {
   estimatePositionEvalPawns,
+  type LocalizedCopy,
+  type OpeningCourseDefinition,
   type OpeningCourseLine,
+  type OpeningCourseNode,
 } from "./openingCourses";
 
 export const REPERTOIRE_OVERRIDES_STORAGE_KEY = "mirqab_repertoire_overrides_v1";
@@ -34,6 +37,56 @@ export function normalizeRepertoireFenKey(fen: string): string {
   return `${board}__${turn}__${castling}__${ep}`
     .replace(/[^a-zA-Z0-9_-]/g, "_")
     .slice(0, 120);
+}
+
+/**
+ * Normalizes a FEN to piece placement + side to move + castling rights only
+ * (ignoring en-passant & move counters) so transpositions never miss an override.
+ */
+export function normalizeRepertoireFenKeyNoEp(fen: string): string {
+  const parts = (fen || "").trim().split(/\s+/);
+  if (parts.length < 2) {
+    return "invalid";
+  }
+  const board = parts[0].replace(/\//g, "_");
+  const turn = parts[1] === "b" ? "b" : "w";
+  const castling = (parts[2] || "-").replace(/[^KQkq-]/g, "") || "-";
+  return `${board}__${turn}__${castling}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+}
+
+function stripEpFromKey(fenKey: string): string {
+  const idx = fenKey.lastIndexOf("__");
+  if (idx <= 0) return fenKey;
+  const parts = fenKey.split("__");
+  if (parts.length >= 4) {
+    return parts.slice(0, 3).join("__");
+  }
+  return fenKey;
+}
+
+/**
+ * Looks up a saved override matching a FEN exactly first, then falling back
+ * to piece-placement + side-to-move + castling-rights equality.
+ */
+export function lookupOverrideForFen(
+  overrides: Record<string, RepertoireOverrideEntry> | null | undefined,
+  fen: string
+): { fenKey: string; entry: RepertoireOverrideEntry } | null {
+  if (!overrides) return null;
+  const exactKey = normalizeRepertoireFenKey(fen);
+  const exact = overrides[exactKey];
+  if (exact?.moveSan) {
+    return { fenKey: exactKey, entry: exact };
+  }
+  const noEp = normalizeRepertoireFenKeyNoEp(fen);
+  if (!noEp || noEp === "invalid") return null;
+  for (const [k, entry] of Object.entries(overrides)) {
+    if (!entry?.moveSan) continue;
+    if (stripEpFromKey(k) === noEp) {
+      return { fenKey: k, entry };
+    }
+  }
+  return null;
 }
 
 export function sanitizeRepertoireOverrideEntry(
@@ -684,6 +737,40 @@ export interface DynamicContinuationResult {
   source: "masters" | "local" | "engine";
 }
 
+const dynamicContinuationCache = new Map<string, DynamicContinuationResult>();
+
+export function getCachedDynamicContinuation(
+  fenAfterUserMove: string
+): DynamicContinuationResult | null {
+  const exact = dynamicContinuationCache.get(
+    normalizeRepertoireFenKey(fenAfterUserMove)
+  );
+  if (exact) return exact;
+  return (
+    dynamicContinuationCache.get(
+      normalizeRepertoireFenKeyNoEp(fenAfterUserMove)
+    ) ?? null
+  );
+}
+
+export function setCachedDynamicContinuation(
+  fenAfterUserMove: string,
+  result: DynamicContinuationResult
+): void {
+  if (dynamicContinuationCache.size > 200) {
+    const firstKey = dynamicContinuationCache.keys().next().value;
+    if (firstKey) dynamicContinuationCache.delete(firstKey);
+  }
+  dynamicContinuationCache.set(
+    normalizeRepertoireFenKey(fenAfterUserMove),
+    result
+  );
+  dynamicContinuationCache.set(
+    normalizeRepertoireFenKeyNoEp(fenAfterUserMove),
+    result
+  );
+}
+
 /**
  * Dynamically extends an opening drill after the user adopts a new repertoire line.
  * Queries Lichess Masters Explorer -> local CC0 ECO book -> 1-ply positional fallback.
@@ -692,13 +779,20 @@ export async function fetchDynamicContinuationStep(
   fenAfterUserMove: string,
   signal?: AbortSignal
 ): Promise<DynamicContinuationResult> {
+  const cached = getCachedDynamicContinuation(fenAfterUserMove);
+  if (cached && cached.source === "masters") {
+    return cached;
+  }
+
   const oppChoice = await pickTopExplorerOrBookMove(fenAfterUserMove, signal);
   if (!oppChoice) {
-    return {
+    const empty: DynamicContinuationResult = {
       opponentReplySan: null,
       nextExpectedSan: null,
       source: "engine",
     };
+    setCachedDynamicContinuation(fenAfterUserMove, empty);
+    return empty;
   }
 
   let fenAfterOpp: string;
@@ -727,11 +821,487 @@ export async function fetchDynamicContinuationStep(
     }
   }
 
-  return {
+  const result: DynamicContinuationResult = {
     opponentReplySan: oppChoice.san,
     nextExpectedSan: playerNext?.san ?? null,
     nextOpponentReplySan,
     source: oppChoice.source,
+  };
+  setCachedDynamicContinuation(fenAfterUserMove, result);
+  return result;
+}
+
+export interface LessonSourceStep {
+  expectedSan: string;
+  opponentReplySan?: string;
+  blunderSan?: string;
+  explanation: LocalizedCopy | string;
+  hint?: LocalizedCopy | string;
+  prepareArrow?: { from: string; to: string };
+}
+
+export interface ResolveLessonInput {
+  setupFen?: string;
+  setupMovesSan: string[];
+  steps: LessonSourceStep[];
+  playerColor: "w" | "b";
+  course?: Pick<OpeningCourseDefinition, "lines" | "nodes"> | null;
+  courseOverrides?: RepertoireCourseOverrides | null;
+  /** Optional external courses to search for matching sibling continuations */
+  siblingCourses?: Array<Pick<OpeningCourseDefinition, "lines" | "nodes">>;
+  /** Minimum total plies after branch divergence before stopping book fill */
+  minRemainingPliesAfterBranch?: number;
+}
+
+export interface ResolvedLessonStep extends LessonSourceStep {
+  isCustomOverride?: boolean;
+  fromDynamicContinuation?: boolean;
+  originalExpectedSan?: string;
+}
+
+export interface AdoptedOverrideMatch {
+  fenKey: string;
+  originalSan: string;
+  overrideSan: string;
+  plyIndex: number;
+}
+
+export interface ResolvedLessonResult {
+  setupFen?: string;
+  setupMovesSan: string[];
+  steps: ResolvedLessonStep[];
+  fullMovesSan: string[];
+  isCustomLine: boolean;
+  adoptedMoves: AdoptedOverrideMatch[];
+  overriddenKeys: string[];
+  matchedCourseLineId: string | null;
+  branchDivergenceFen: string | null;
+  needsAsyncContinuation: boolean;
+}
+
+interface IndexedBranchMatch {
+  lineId: string | null;
+  remainingPlies: string[];
+}
+
+function findMatchingContinuationInCourses(
+  targetFen: string,
+  courses: Array<Pick<OpeningCourseDefinition, "lines" | "nodes">>
+): IndexedBranchMatch | null {
+  const targetNoEp = normalizeRepertoireFenKeyNoEp(targetFen);
+  if (!targetNoEp || targetNoEp === "invalid") return null;
+
+  let best: IndexedBranchMatch | null = null;
+
+  const checkSequence = (
+    setupFen: string | undefined,
+    moves: string[],
+    lineId: string | null
+  ) => {
+    try {
+      const c = setupFen ? new Chess(setupFen) : new Chess();
+      for (let i = 0; i < moves.length; i++) {
+        const mv = c.move(moves[i]);
+        if (!mv) return;
+        const posNoEp = normalizeRepertoireFenKeyNoEp(c.fen());
+        if (posNoEp === targetNoEp) {
+          const remaining = moves.slice(i + 1);
+          if (
+            remaining.length > 0 &&
+            (!best || remaining.length > best.remainingPlies.length)
+          ) {
+            best = { lineId, remainingPlies: remaining };
+          }
+          return;
+        }
+      }
+    } catch {
+      // ignore invalid sequences
+    }
+  };
+
+  for (const course of courses) {
+    for (const line of course.lines ?? []) {
+      checkSequence(line.setupFen, line.lineMovesSan, line.id);
+    }
+    for (const node of course.nodes ?? []) {
+      const flat: string[] = [...node.setupMovesSan];
+      for (const s of node.steps) {
+        flat.push(s.expectedSan);
+        if (s.opponentReplySan) flat.push(s.opponentReplySan);
+      }
+      checkSequence(node.setupFen, flat, node.id);
+    }
+  }
+
+  return best;
+}
+
+function buildLocalContinuationPlies(
+  fenAfterMove: string,
+  maxPlies: number
+): string[] {
+  const out: string[] = [];
+  if (maxPlies <= 0) return out;
+  let currentFen = fenAfterMove;
+
+  // First check cached Explorer continuation
+  const cached = getCachedDynamicContinuation(fenAfterMove);
+  if (cached?.opponentReplySan) {
+    try {
+      const c = new Chess(currentFen);
+      const r1 = c.move(cached.opponentReplySan);
+      if (r1) {
+        out.push(r1.san);
+        currentFen = c.fen();
+        if (out.length < maxPlies && cached.nextExpectedSan) {
+          const p2 = c.move(cached.nextExpectedSan);
+          if (p2) {
+            out.push(p2.san);
+            currentFen = c.fen();
+            if (out.length < maxPlies && cached.nextOpponentReplySan) {
+              const r2 = c.move(cached.nextOpponentReplySan);
+              if (r2) {
+                out.push(r2.san);
+                currentFen = c.fen();
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore cache mismatch
+    }
+  }
+
+  // Extend using local CC0 ECO book -> deterministic 1-ply positional fallback
+  let safety = 0;
+  while (out.length < maxPlies && safety < 12) {
+    safety++;
+    try {
+      const c = new Chess(currentFen);
+      if (c.isGameOver()) break;
+      const local = getLocalBookNextMoves(currentFen);
+      const nextSan = local.moves[0]?.san ?? pickBestLegalMoveFallback(currentFen);
+      if (!nextSan) break;
+      const mv = c.move(nextSan);
+      if (!mv) break;
+      out.push(mv.san);
+      currentFen = c.fen();
+    } catch {
+      break;
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Single Source of Truth Resolver for Mirqab's Opening Trainer.
+ * Replays ANY lesson (node, tier drill, review, trap, or line) from its starting position.
+ * If ANY position along the moves matches a saved user repertoire override (keyed by
+ * normalized FEN / board+turn+castling), the lesson automatically branches to the user's
+ * chosen move and follows matching sibling lines in the course tree, cached Explorer
+ * continuations, or the local CC0 ECO book.
+ */
+export function resolveLessonWithOverrides(
+  input: ResolveLessonInput
+): ResolvedLessonResult {
+  const overrides = input.courseOverrides?.overrides;
+  const originalSteps = input.steps ?? [];
+  const originalSetup = input.setupMovesSan ?? [];
+
+  const flatOriginalFull: string[] = [...originalSetup];
+  for (const s of originalSteps) {
+    flatOriginalFull.push(s.expectedSan);
+    if (s.opponentReplySan) flatOriginalFull.push(s.opponentReplySan);
+  }
+
+  // Fast path: no saved overrides for this course
+  if (!overrides || Object.keys(overrides).length === 0) {
+    return {
+      setupFen: input.setupFen,
+      setupMovesSan: originalSetup,
+      steps: originalSteps.map((s) => ({ ...s })),
+      fullMovesSan: flatOriginalFull,
+      isCustomLine: false,
+      adoptedMoves: [],
+      overriddenKeys: [],
+      matchedCourseLineId: null,
+      branchDivergenceFen: null,
+      needsAsyncContinuation: false,
+    };
+  }
+
+  const candidateCourses: Array<Pick<OpeningCourseDefinition, "lines" | "nodes">> = [];
+  if (input.course) candidateCourses.push(input.course);
+  if (input.siblingCourses) {
+    for (const sc of input.siblingCourses) {
+      if (sc !== input.course) candidateCourses.push(sc);
+    }
+  }
+
+  const adoptedMoves: AdoptedOverrideMatch[] = [];
+  const overriddenKeys: string[] = [];
+  const seenKeys = new Set<string>();
+  const resolvedSetup: string[] = [];
+  const resolvedSteps: ResolvedLessonStep[] = [];
+  const fullMovesSan: string[] = [];
+  let matchedCourseLineId: string | null = null;
+  let branchDivergenceFen: string | null = null;
+  let needsAsyncContinuation = false;
+
+  // Map original ply indices -> step metadata (for non-divergent steps)
+  const stepMetaByPly = new Map<number, LessonSourceStep>();
+  let cursorPly = originalSetup.length;
+  for (const s of originalSteps) {
+    stepMetaByPly.set(cursorPly, s);
+    cursorPly += 1 + (s.opponentReplySan ? 1 : 0);
+  }
+
+  try {
+    const chess = input.setupFen ? new Chess(input.setupFen) : new Chess();
+    let pliesQueue: Array<{ san: string; meta?: LessonSourceStep; fromBranch: boolean }> = [];
+
+    for (let i = 0; i < originalSetup.length; i++) {
+      pliesQueue.push({ san: originalSetup[i], fromBranch: false });
+    }
+    for (const s of originalSteps) {
+      pliesQueue.push({ san: s.expectedSan, meta: s, fromBranch: false });
+      if (s.opponentReplySan) {
+        pliesQueue.push({ san: s.opponentReplySan, fromBranch: false });
+      }
+    }
+
+    const totalTargetPlies = Math.max(
+      pliesQueue.length,
+      originalSetup.length + originalSteps.length * 2
+    );
+
+    let diverged = false;
+    let firstPlayerStepStarted = false;
+    let pendingStep: ResolvedLessonStep | null = null;
+    let safety = 0;
+
+    for (let idx = 0; idx < pliesQueue.length && safety < 40; idx++) {
+      safety++;
+      if (chess.isGameOver()) break;
+
+      const turn = chess.turn();
+      const item = pliesQueue[idx];
+      let chosenSan = item.san;
+      let isOverrideHere = false;
+      let originalSanBeforeOverride: string | undefined;
+
+      if (turn === input.playerColor) {
+        const hit = lookupOverrideForFen(overrides, chess.fen());
+        if (hit && hit.entry.moveSan) {
+          // Verify override move is legal in current position
+          const probe = new Chess(chess.fen());
+          let legalOverride: ReturnType<Chess["move"]> | null;
+          try {
+            legalOverride = probe.move(hit.entry.moveSan);
+          } catch {
+            legalOverride = null;
+          }
+          if (legalOverride && legalOverride.san !== item.san) {
+            isOverrideHere = true;
+            originalSanBeforeOverride = item.san;
+            chosenSan = legalOverride.san;
+            if (!seenKeys.has(hit.fenKey)) {
+              seenKeys.add(hit.fenKey);
+              overriddenKeys.push(hit.fenKey);
+            }
+            adoptedMoves.push({
+              fenKey: hit.fenKey,
+              originalSan: item.san,
+              overrideSan: legalOverride.san,
+              plyIndex: idx,
+            });
+          } else if (legalOverride && legalOverride.san === item.san) {
+            // Position matches the already-saved override exactly (no divergence needed)
+            if (!seenKeys.has(hit.fenKey)) {
+              seenKeys.add(hit.fenKey);
+              overriddenKeys.push(hit.fenKey);
+            }
+          }
+        }
+      }
+
+      let played: ReturnType<Chess["move"]> | null;
+      try {
+        played = chess.move(chosenSan);
+      } catch {
+        break;
+      }
+      if (!played) break;
+
+      fullMovesSan.push(played.san);
+
+      if (isOverrideHere && !diverged) {
+        diverged = true;
+        branchDivergenceFen = chess.fen();
+      }
+
+      // If this move belongs to the opponent and we haven't started player steps yet:
+      if (!firstPlayerStepStarted && turn !== input.playerColor && !isOverrideHere) {
+        resolvedSetup.push(played.san);
+      } else if (!firstPlayerStepStarted && turn === input.playerColor && !isOverrideHere && idx < originalSetup.length) {
+        // Player move that is part of setup and NOT overridden stays in setup
+        resolvedSetup.push(played.san);
+      } else if (turn === input.playerColor) {
+        firstPlayerStepStarted = true;
+        if (pendingStep) {
+          resolvedSteps.push(pendingStep);
+        }
+        const meta = !diverged || isOverrideHere ? item.meta : undefined;
+        pendingStep = {
+          expectedSan: played.san,
+          blunderSan: !diverged ? meta?.blunderSan : undefined,
+          explanation:
+            !isOverrideHere && !item.fromBranch && meta?.explanation
+              ? meta.explanation
+              : "",
+          hint: !isOverrideHere && !item.fromBranch ? meta?.hint : undefined,
+          prepareArrow:
+            !isOverrideHere && !item.fromBranch ? meta?.prepareArrow : undefined,
+          isCustomOverride: isOverrideHere,
+          fromDynamicContinuation: item.fromBranch && !isOverrideHere,
+          originalExpectedSan: originalSanBeforeOverride,
+        };
+      } else {
+        // Opponent reply for the pending player step
+        if (pendingStep) {
+          pendingStep.opponentReplySan = played.san;
+          resolvedSteps.push(pendingStep);
+          pendingStep = null;
+        } else {
+          resolvedSetup.push(played.san);
+        }
+      }
+
+      // When we just diverged on a user override, replace the tail of pliesQueue!
+      if (isOverrideHere) {
+        const afterBranchFen = chess.fen();
+        const siblingMatch = findMatchingContinuationInCourses(
+          afterBranchFen,
+          candidateCourses
+        );
+        const minNeeded = Math.max(
+          input.minRemainingPliesAfterBranch ?? 3,
+          totalTargetPlies - (idx + 1)
+        );
+        let tailPlies: string[] = [];
+        let fromDynamic = false;
+
+        if (siblingMatch && siblingMatch.remainingPlies.length > 0) {
+          matchedCourseLineId = siblingMatch.lineId;
+          tailPlies = siblingMatch.remainingPlies.slice(0, Math.max(minNeeded, 4));
+        }
+
+        if (tailPlies.length < Math.min(2, minNeeded)) {
+          const filled = buildLocalContinuationPlies(
+            afterBranchFen,
+            Math.max(minNeeded, 4)
+          );
+          if (filled.length > tailPlies.length) {
+            tailPlies = filled;
+            fromDynamic = true;
+            if (!getCachedDynamicContinuation(afterBranchFen)) {
+              needsAsyncContinuation = true;
+            }
+          }
+        }
+
+        pliesQueue = [
+          ...pliesQueue.slice(0, idx + 1),
+          ...tailPlies.map((san) => ({ san, fromBranch: fromDynamic || !siblingMatch })),
+        ];
+      }
+    }
+
+    if (pendingStep) {
+      resolvedSteps.push(pendingStep);
+    }
+
+    // Ensure at least 1 playable step if an override landed right at the end of setup
+    if (resolvedSteps.length === 0 && originalSteps.length > 0) {
+      return {
+        setupFen: input.setupFen,
+        setupMovesSan: originalSetup,
+        steps: originalSteps.map((s) => ({ ...s })),
+        fullMovesSan: flatOriginalFull,
+        isCustomLine: adoptedMoves.length > 0,
+        adoptedMoves,
+        overriddenKeys,
+        matchedCourseLineId,
+        branchDivergenceFen,
+        needsAsyncContinuation,
+      };
+    }
+
+    return {
+      setupFen: input.setupFen,
+      setupMovesSan: resolvedSetup,
+      steps: resolvedSteps,
+      fullMovesSan,
+      isCustomLine: adoptedMoves.length > 0,
+      adoptedMoves,
+      overriddenKeys,
+      matchedCourseLineId,
+      branchDivergenceFen,
+      needsAsyncContinuation,
+    };
+  } catch {
+    return {
+      setupFen: input.setupFen,
+      setupMovesSan: originalSetup,
+      steps: originalSteps.map((s) => ({ ...s })),
+      fullMovesSan: flatOriginalFull,
+      isCustomLine: false,
+      adoptedMoves: [],
+      overriddenKeys: [],
+      matchedCourseLineId: null,
+      branchDivergenceFen: null,
+      needsAsyncContinuation: false,
+    };
+  }
+}
+
+export interface NodeOverrideInspection {
+  isCustom: boolean;
+  overriddenKeys: string[];
+  adoptedMoves: AdoptedOverrideMatch[];
+}
+
+/**
+ * Checks synchronously whether any position in a course node (setup + steps)
+ * adopts a saved user repertoire override.
+ */
+export function inspectNodeRepertoireOverrides(
+  node: OpeningCourseNode,
+  playerColor: "w" | "b",
+  course: Pick<OpeningCourseDefinition, "lines" | "nodes"> | null,
+  courseOverrides?: RepertoireCourseOverrides | null
+): NodeOverrideInspection {
+  if (
+    !courseOverrides?.overrides ||
+    Object.keys(courseOverrides.overrides).length === 0
+  ) {
+    return { isCustom: false, overriddenKeys: [], adoptedMoves: [] };
+  }
+  const resolved = resolveLessonWithOverrides({
+    setupFen: node.setupFen,
+    setupMovesSan: node.setupMovesSan,
+    steps: node.steps,
+    playerColor,
+    course,
+    courseOverrides,
+  });
+  return {
+    isCustom: resolved.isCustomLine,
+    overriddenKeys: resolved.overriddenKeys,
+    adoptedMoves: resolved.adoptedMoves,
   };
 }
 
@@ -745,7 +1315,8 @@ export interface LineOverrideInspection {
 export function inspectLineRepertoireOverrides(
   line: OpeningCourseLine,
   playerColor: "w" | "b",
-  courseOverrides?: RepertoireCourseOverrides | null
+  courseOverrides?: RepertoireCourseOverrides | null,
+  course?: Pick<OpeningCourseDefinition, "lines" | "nodes"> | null
 ): LineOverrideInspection {
   const overrides = courseOverrides?.overrides;
   if (!overrides || Object.keys(overrides).length === 0) {
@@ -757,26 +1328,42 @@ export function inspectLineRepertoireOverrides(
     };
   }
 
-  const overriddenKeys: string[] = [];
-  const displayMovesSan: string[] = [];
-
-  try {
-    const chess = line.setupFen ? new Chess(line.setupFen) : new Chess();
-    for (const san of line.lineMovesSan) {
-      const turn = chess.turn();
-      const fenKey = normalizeRepertoireFenKey(chess.fen());
-      const custom = turn === playerColor ? overrides[fenKey] : undefined;
-      if (custom && custom.moveSan !== san) {
-        overriddenKeys.push(fenKey);
-        displayMovesSan.push(custom.moveSan);
-        // Stop replaying the old continuation after divergence, keep remaining as reference only
-        break;
-      }
-      displayMovesSan.push(san);
-      const played = chess.move(san);
-      if (!played) break;
+  // Convert line into step list and delegate to the single source of truth resolver
+  const setupMovesSan: string[] = [];
+  const steps: LessonSourceStep[] = [];
+  let startTurn: "w" | "b" = "w";
+  if (line.setupFen) {
+    try {
+      startTurn = new Chess(line.setupFen).turn();
+    } catch {
+      startTurn = playerColor;
     }
-  } catch {
+  }
+  for (let i = 0; i < line.lineMovesSan.length; i++) {
+    const moveColor = i % 2 === 0 ? startTurn : startTurn === "w" ? "b" : "w";
+    if (steps.length === 0 && moveColor !== playerColor) {
+      setupMovesSan.push(line.lineMovesSan[i]);
+      continue;
+    }
+    if (moveColor === playerColor) {
+      steps.push({
+        expectedSan: line.lineMovesSan[i],
+        opponentReplySan: line.lineMovesSan[i + 1],
+        explanation: "",
+      });
+    }
+  }
+
+  const resolved = resolveLessonWithOverrides({
+    setupFen: line.setupFen,
+    setupMovesSan,
+    steps,
+    playerColor,
+    course: course ?? null,
+    courseOverrides,
+  });
+
+  if (!resolved.isCustomLine) {
     return {
       isCustom: false,
       overriddenKeys: [],
@@ -786,9 +1373,9 @@ export function inspectLineRepertoireOverrides(
   }
 
   return {
-    isCustom: overriddenKeys.length > 0,
-    overriddenKeys,
-    overriddenCount: overriddenKeys.length,
-    displayMovesSan,
+    isCustom: true,
+    overriddenKeys: resolved.overriddenKeys,
+    overriddenCount: resolved.overriddenKeys.length,
+    displayMovesSan: resolved.fullMovesSan.length > 0 ? resolved.fullMovesSan : line.lineMovesSan,
   };
 }

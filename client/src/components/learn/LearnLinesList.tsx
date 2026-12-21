@@ -13,6 +13,7 @@ import {
 import {
   getLocalizedCopy,
   replayOpeningMovesToFen,
+  type OpeningCourseDefinition,
   type OpeningCourseLine,
 } from "@/lib/openingCourses";
 import { inspectLineRepertoireOverrides } from "@/lib/repertoireOverrides";
@@ -20,6 +21,7 @@ import { inspectLineRepertoireOverrides } from "@/lib/repertoireOverrides";
 interface LearnLinesListProps {
   lines: OpeningCourseLine[];
   playerColor?: "w" | "b";
+  course?: OpeningCourseDefinition | null;
   courseOverrides?: RepertoireCourseOverrides | null;
   onPracticeLine: (line: OpeningCourseLine) => void;
   onResetLineOverride?: (fenKeys: string[]) => void;
@@ -28,24 +30,43 @@ interface LearnLinesListProps {
 export function LearnLinesList({
   lines,
   playerColor = "w",
+  course = null,
   courseOverrides = null,
   onPracticeLine,
   onResetLineOverride,
 }: LearnLinesListProps) {
-  const { language, t } = useLanguage();
+  const { isRtl, language, t } = useLanguage();
   const [source, setSource] = useState<ExplorerSourceMode>("masters");
   const [statsByLineId, setStatsByLineId] = useState<
     Record<string, ExplorerResponse>
   >({});
   const [loading, setLoading] = useState(false);
 
-  const lineFens = useMemo(
+  const lineEntries = useMemo(
     () =>
-      lines.map((line) => ({
-        id: line.id,
-        fen: replayOpeningMovesToFen(line.lineMovesSan, line.setupFen),
-      })),
-    [lines]
+      lines.map((line) => {
+        const overrideInfo = inspectLineRepertoireOverrides(
+          line,
+          playerColor,
+          courseOverrides,
+          course
+        );
+        const movesSan = overrideInfo.isCustom
+          ? overrideInfo.displayMovesSan
+          : line.lineMovesSan;
+        return {
+          line,
+          overrideInfo,
+          movesSan,
+          fen: replayOpeningMovesToFen(movesSan, line.setupFen),
+        };
+      }),
+    [lines, playerColor, courseOverrides, course]
+  );
+
+  const lineFens = useMemo(
+    () => lineEntries.map((entry) => ({ id: entry.line.id, fen: entry.fen })),
+    [lineEntries]
   );
 
   useEffect(() => {
@@ -131,15 +152,10 @@ export function LearnLinesList({
         )}
       </div>
 
-      {lines.map((line) => {
+      {lineEntries.map(({ line, overrideInfo, movesSan }) => {
         const live = statsByLineId[line.id];
         const hasLiveMoves = live && live.moves.length > 0 && live.totalGames > 0;
         const totalGames = hasLiveMoves ? live.totalGames : 0;
-        const overrideInfo = inspectLineRepertoireOverrides(
-          line,
-          playerColor,
-          courseOverrides
-        );
 
         // Compute aggregate W/D/L from live moves when available, otherwise use line's baseline stats
         let wPct = line.masterStats.whitePct;
@@ -209,11 +225,9 @@ export function LearnLinesList({
 
                 <div
                   dir="ltr"
-                  className="font-mono text-[11px] text-[var(--text-secondary)] truncate"
+                  className="font-mono text-[11px] leading-relaxed text-[var(--text-secondary)] break-words"
                 >
-                  {overrideInfo.isCustom
-                    ? overrideInfo.displayMovesSan.join(" ")
-                    : line.lineMovesSan.join(" ")}
+                  {movesSan.join(" ")}
                 </div>
 
                 <div className="space-y-1 max-w-md">
@@ -235,7 +249,10 @@ export function LearnLinesList({
                     />
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--text-muted)]">
-                    <span dir="ltr" className="font-mono tabular-nums">
+                    <span
+                      dir={isRtl ? "rtl" : "ltr"}
+                      className="font-mono tabular-nums"
+                    >
                       {t("learn.wdlLabel", { w: wPct, d: dPct, b: bPct })}
                     </span>
                     {live && live.source === "local" && (

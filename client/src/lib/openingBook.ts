@@ -127,6 +127,60 @@ interface IndexedCc0Entry {
 let cc0PosIndex: Map<string, IndexedCc0Entry> | null = null;
 let cc0EntriesCache: IndexedCc0Entry[] | null = null;
 let localizedByEcoPrefix: Map<string, OpeningEntry> | null = null;
+const cc0NextMovesCache: Map<string, ExplorerResponse> = new Map();
+let cc0NextMovesIndex: Map<
+  string,
+  Map<string, { san: string; uci: string; count: number; opening: { eco: string; name: string } }>
+> | null = null;
+
+function ensureCc0NextMovesIndex(entries: IndexedCc0Entry[]) {
+  if (cc0NextMovesIndex) return cc0NextMovesIndex;
+  const idx = new Map<
+    string,
+    Map<string, { san: string; uci: string; count: number; opening: { eco: string; name: string } }>
+  >();
+
+  const record = (
+    posKey: string,
+    san: string,
+    uci: string,
+    opening: { eco: string; name: string }
+  ) => {
+    let bucket = idx.get(posKey);
+    if (!bucket) {
+      bucket = new Map();
+      idx.set(posKey, bucket);
+    }
+    const existing = bucket.get(san);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      bucket.set(san, { san, uci, count: 1, opening });
+    }
+  };
+
+  for (const entry of entries) {
+    if (entry.moves.length === 0) continue;
+    const maxPlies = Math.min(entry.moves.length, 14);
+    try {
+      const c = new Chess();
+      for (let i = 0; i < maxPlies; i++) {
+        const keyBefore = toPosKey(c.fen());
+        const mv = c.move(entry.moves[i]);
+        if (!mv) break;
+        record(keyBefore, mv.san, `${mv.from}${mv.to}${mv.promotion ?? ""}`, {
+          eco: entry.eco,
+          name: entry.name,
+        });
+      }
+    } catch {
+      // skip invalid ECO entry
+    }
+  }
+
+  cc0NextMovesIndex = idx;
+  return idx;
+}
 
 function toPosKey(fen: string): string {
   const parts = fen.trim().split(/\s+/);
@@ -358,92 +412,29 @@ export function getLocalBookNextMoves(fen: string): ExplorerResponse {
   }
 
   const targetKey = toPosKey(fen);
+  const cachedResult = cc0NextMovesCache.get(targetKey);
+  if (cachedResult) return cachedResult;
+
   const { entries } = ensureCc0Index();
-  const moveBuckets = new Map<
-    string,
-    { san: string; uci: string; count: number; opening: { eco: string; name: string } }
-  >();
   let matchedOpening: { eco: string; name: string } | null = null;
 
-  // Replay each ECO line to check if any ply hits `targetKey`
-  // First check fast direct match for the current position label
+  // Check fast direct match for the current position label
   const exactPosEntry = cc0PosIndex?.get(targetKey);
   if (exactPosEntry) {
     matchedOpening = { eco: exactPosEntry.eco, name: exactPosEntry.name };
   }
 
-  // Only scan lines whose target ply depth is plausible from piece/turn count
-  const boardPart = fen.split(" ")[0] ?? "";
-  let totalPieces = 0;
-  for (const ch of boardPart) {
-    if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z")) totalPieces++;
-  }
-  if (totalPieces < 26) {
-    return { source: "local", opening: matchedOpening, totalGames: 0, moves: [] };
-  }
-
-  // Build quick prefix-free lookup for starting position
-  const isStartPos =
-    targetKey === "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq";
-
-  for (const entry of entries) {
-    if (isStartPos) {
-      const nextSan = entry.moves[0];
-      if (!nextSan) continue;
-      const existing = moveBuckets.get(nextSan);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        try {
-          const c = new Chess();
-          const mv = c.move(nextSan);
-          if (mv) {
-            moveBuckets.set(nextSan, {
-              san: mv.san,
-              uci: `${mv.from}${mv.to}${mv.promotion ?? ""}`,
-              count: 1,
-              opening: { eco: entry.eco, name: entry.name },
-            });
-          }
-        } catch {
-          // ignore
-        }
-      }
-      continue;
-    }
-
-    if (entry.moves.length < 2) continue;
-    // Fast skip: if board has 32 pieces and line has > 12 moves, still replay up to 10
-    const maxPlies = Math.min(entry.moves.length - 1, 14);
-    try {
-      const c = new Chess();
-      for (let i = 0; i < maxPlies; i++) {
-        c.move(entry.moves[i]);
-        if (toPosKey(c.fen()) === targetKey) {
-          if (!matchedOpening) {
-            matchedOpening = { eco: entry.eco, name: entry.name };
-          }
-          const nextSan = entry.moves[i + 1];
-          const existing = moveBuckets.get(nextSan);
-          if (existing) {
-            existing.count += 1;
-          } else {
-            const mv = c.move(nextSan);
-            if (mv) {
-              moveBuckets.set(nextSan, {
-                san: mv.san,
-                uci: `${mv.from}${mv.to}${mv.promotion ?? ""}`,
-                count: 1,
-                opening: { eco: entry.eco, name: entry.name },
-              });
-            }
-          }
-          break;
-        }
-      }
-    } catch {
-      // skip invalid
-    }
+  const nextIdx = ensureCc0NextMovesIndex(entries);
+  const moveBuckets = nextIdx.get(targetKey);
+  if (!moveBuckets || moveBuckets.size === 0) {
+    const empty: ExplorerResponse = {
+      source: "local",
+      opening: matchedOpening,
+      totalGames: 0,
+      moves: [],
+    };
+    if (cc0NextMovesCache.size < 400) cc0NextMovesCache.set(targetKey, empty);
+    return empty;
   }
 
   const totalCount = Array.from(moveBuckets.values()).reduce(
@@ -467,10 +458,14 @@ export function getLocalBookNextMoves(fen: string): ExplorerResponse {
       opening: b.opening,
     }));
 
-  return {
+  const response: ExplorerResponse = {
     source: "local",
     opening: matchedOpening,
     totalGames: totalCount,
     moves,
   };
+  if (cc0NextMovesCache.size < 400) {
+    cc0NextMovesCache.set(targetKey, response);
+  }
+  return response;
 }

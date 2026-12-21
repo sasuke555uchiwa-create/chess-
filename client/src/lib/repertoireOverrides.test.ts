@@ -248,9 +248,127 @@ describe("repertoireOverrides", () => {
     const after = inspectLineRepertoireOverrides(line, "w", nextMap.sicilian);
     expect(after.isCustom).toBe(true);
     expect(after.overriddenKeys).toEqual([fenKey]);
-    expect(after.displayMovesSan[after.displayMovesSan.length - 1]).toBe("Nc3");
+    expect(after.displayMovesSan[4]).toBe("Nc3");
+    expect(after.displayMovesSan.length).toBeGreaterThanOrEqual(5);
 
     const reset = removeCourseRepertoireOverrides(nextMap, "sicilian", after.overriddenKeys);
     expect(inspectLineRepertoireOverrides(line, "w", reset.updatedCourse).isCustom).toBe(false);
+  });
+
+  it("propagates a saved repertoire override across ALL levels and branches into sibling course lines", async () => {
+    const { lookupOverrideForFen, resolveLessonWithOverrides, inspectNodeRepertoireOverrides } =
+      await import("./repertoireOverrides");
+    const { CURATED_OPENING_COURSES } = await import("./openingCourses");
+    const { EXTRA_OPENING_COURSES } = await import("./extraLearnCourses");
+
+    const italian = CURATED_OPENING_COURSES.find((c) => c.id === "italian_game")!;
+    const threeKnights = EXTRA_OPENING_COURSES.find((c) => c.id === "three_knights")!;
+
+    // Position after 1. e4 e5 2. Nf3 Nc6 -> user overrides 3. Bc4 with 3. Nc3
+    const c = new Chess();
+    c.move("e4");
+    c.move("e5");
+    c.move("Nf3");
+    c.move("Nc6");
+    const fenKey = normalizeRepertoireFenKey(c.fen());
+
+    // Transposition / en-passant agnostic lookup must also succeed
+    const epVariantFen = c.fen().replace(" - 2 3", " e6 2 3");
+    const { nextMap } = upsertCourseRepertoireOverride({}, "italian_game", {
+      fenKey,
+      moveSan: "Nc3",
+      moveUci: "b1c3",
+      userEvalPawns: 0.15,
+      engineEvalPawns: 0.25,
+      updatedAt: "2026-12-20T12:00:00.000Z",
+    });
+    expect(lookupOverrideForFen(nextMap.italian_game.overrides, epVariantFen)?.entry.moveSan).toBe(
+      "Nc3"
+    );
+
+    // Verify Italian nodes that originally played 3. Bc4 ALL branch to 3. Nc3
+    for (const nodeId of ["it_b1", "it_b2", "it_a1", "it_a2", "it_c1"]) {
+      const node = italian.nodes.find((n) => n.id === nodeId)!;
+      const inspection = inspectNodeRepertoireOverrides(
+        node,
+        "w",
+        italian,
+        nextMap.italian_game
+      );
+      expect(inspection.isCustom, `node ${nodeId} should be flagged custom`).toBe(true);
+
+      const resolved = resolveLessonWithOverrides({
+        setupFen: node.setupFen,
+        setupMovesSan: node.setupMovesSan,
+        steps: node.steps,
+        playerColor: "w",
+        course: italian,
+        courseOverrides: nextMap.italian_game,
+        siblingCourses: [threeKnights],
+      });
+      expect(resolved.isCustomLine).toBe(true);
+      expect(resolved.adoptedMoves[0]?.overrideSan).toBe("Nc3");
+      expect(resolved.fullMovesSan[4]).toBe("Nc3");
+
+      // Every resolved move must be 100% legal in chess.js
+      const replay = new Chess();
+      for (const san of resolved.fullMovesSan) {
+        expect(replay.move(san), `illegal move ${san} in resolved ${nodeId}`).not.toBeNull();
+      }
+    }
+  });
+
+  it("enriches all 8 opening courses with 5 variations, progressive tier depths, hints, and legal chess.js moves", async () => {
+    const { CURATED_OPENING_COURSES } = await import("./openingCourses");
+    const { EXTRA_OPENING_COURSES } = await import("./extraLearnCourses");
+    const { enrichOpeningCourse, TIER_TARGET_DEPTH_PLIES } = await import(
+      "./openingCurriculumEnricher"
+    );
+    const { getStrategicMoveClue, computeMovePreparationArrow, getQuickMoveWhy } =
+      await import("./learnStrategicHints");
+
+    const allOpenings = [...CURATED_OPENING_COURSES, ...EXTRA_OPENING_COURSES];
+    expect(allOpenings).toHaveLength(8);
+
+    for (const raw of allOpenings) {
+      expect(raw.lines.length, `${raw.id} must have 5 named variations`).toBe(5);
+      for (const line of raw.lines) {
+        const lc = new Chess();
+        for (const san of line.lineMovesSan) {
+          expect(lc.move(san), `illegal line move ${san} in ${line.id}`).not.toBeNull();
+        }
+      }
+
+      const enriched = enrichOpeningCourse(raw);
+      for (const node of enriched.nodes) {
+        const c = node.setupFen ? new Chess(node.setupFen) : new Chess();
+        for (const san of node.setupMovesSan) {
+          expect(c.move(san), `illegal setup ${san} in ${node.id}`).not.toBeNull();
+        }
+        let plies = node.setupMovesSan.length;
+        for (const step of node.steps) {
+          expect(step.hint?.ar?.length ?? 0).toBeGreaterThan(5);
+          expect(step.hint?.en?.length ?? 0).toBeGreaterThan(5);
+          expect(step.prepareArrow).toBeDefined();
+          expect(c.move(step.expectedSan), `illegal step ${step.expectedSan} in ${node.id}`).not.toBeNull();
+          plies++;
+          if (step.opponentReplySan) {
+            expect(c.move(step.opponentReplySan), `illegal reply ${step.opponentReplySan} in ${node.id}`).not.toBeNull();
+            plies++;
+          }
+        }
+        const minExpected = TIER_TARGET_DEPTH_PLIES[node.tier].min;
+        expect(
+          plies,
+          `${raw.id}/${node.id} (${node.tier}) depth ${plies} should be >= ${minExpected}`
+        ).toBeGreaterThanOrEqual(minExpected);
+      }
+    }
+
+    // Smoke-check strategic clue & preparation arrow helpers
+    const startFen = new Chess().fen();
+    expect(getStrategicMoveClue(startFen, "e4", "ar").length).toBeGreaterThan(8);
+    expect(getQuickMoveWhy(startFen, "e4", "en").length).toBeGreaterThan(8);
+    expect(computeMovePreparationArrow(startFen, "e4")).not.toBeNull();
   });
 });
