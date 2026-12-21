@@ -2731,9 +2731,9 @@ export default function Home() {
       // EvalBar (14px) + mobile gap (3px) = 17px alongside square board
       const chromeAlongsideBoard = 17;
       const maxSquare = Math.floor(
-        Math.min(rect.width - chromeAlongsideBoard, rect.height)
+        Math.min(rect.width - chromeAlongsideBoard, rect.height - 2)
       );
-      if (maxSquare >= 160) {
+      if (maxSquare >= 80) {
         setMobileBoardRowWidth(maxSquare + chromeAlongsideBoard);
       }
     };
@@ -2742,11 +2742,13 @@ export default function Home() {
     const ro = new ResizeObserver(computeFit);
     ro.observe(slot);
     window.addEventListener("resize", computeFit);
+    window.visualViewport?.addEventListener("resize", computeFit);
     return () => {
       ro.disconnect();
       window.removeEventListener("resize", computeFit);
+      window.visualViewport?.removeEventListener("resize", computeFit);
     };
-  }, [isMobileBoardReview, liveClocks.hasAnyClock, engineError]);
+  }, [isMobileBoardReview, liveClocks.hasAnyClock, engineError, isAnalyzing]);
 
   useEffect(() => {
     if (
@@ -3259,52 +3261,54 @@ export default function Home() {
             {/* EvalBar + ChessBoard strictly aligned edge-to-edge */}
             <div
               ref={mobileBoardSlotRef}
-              className="flex-1 min-h-0 w-full flex items-center justify-center lg:flex-none lg:block"
+              className="relative flex-1 min-h-0 w-full overflow-hidden lg:static lg:overflow-visible lg:flex-none"
             >
-              <div
-                data-testid="board-row"
-                style={
-                  mobileBoardRowWidth
-                    ? ({ width: `${mobileBoardRowWidth}px` } as React.CSSProperties)
-                    : undefined
-                }
-                className="w-full max-w-full lg:!w-full lg:max-w-none flex items-stretch justify-center gap-[3px] lg:gap-2 mx-auto"
-              >
-              <EvalBar
-                evalScore={activeEvalScore}
-                orientation={orientation}
-                isCheckmate={activeBoardStatus.isCheckmate}
-                isDraw={activeBoardStatus.isDraw}
-              />
+              <div className="absolute inset-0 flex items-center justify-center lg:static lg:inset-auto lg:block">
+                <div
+                  data-testid="board-row"
+                  style={
+                    mobileBoardRowWidth
+                      ? ({ width: `${mobileBoardRowWidth}px` } as React.CSSProperties)
+                      : undefined
+                  }
+                  className="w-full max-w-full max-h-full lg:!w-full lg:max-w-none lg:max-h-none flex items-stretch justify-center gap-[3px] lg:gap-2 mx-auto"
+                >
+                  <EvalBar
+                    evalScore={activeEvalScore}
+                    orientation={orientation}
+                    isCheckmate={activeBoardStatus.isCheckmate}
+                    isDraw={activeBoardStatus.isDraw}
+                  />
 
-              <ChessBoard
-                fen={activeFen}
-                orientation={orientation}
-                themeKey={prefs.boardTheme}
-                pieceStyle={prefs.pieceStyle}
-                lastMove={boardLastMove}
-                moveClassification={currentAnalyzedMove?.classification ?? null}
-                bestMoveArrow={bestMoveArrow}
-                threatArrow={threatArrow}
-                secondaryArrows={secondaryArrows}
-                showCoordinates={prefs.showCoordinates}
-                animationsEnabled={prefs.animationsEnabled}
-                animationKey={
-                  activeBranchStep
-                    ? activeBranchStep.id
-                    : latestFollowUp
-                      ? `fu-${followUpStack.length}`
-                      : currentPly
-                }
-                gameEndResult={boardEndResult}
-                activeStamp={activeStamp}
-                squareStamps={currentSquareStamps}
-                onToggleSquareStamp={handleToggleSquareStamp}
-                onRemoveSquareStamp={handleRemoveSquareStamp}
-                onBoardResize={handleBoardResize}
-                onBoardResetSize={handleBoardResetSize}
-                onMoveAttempt={handleBoardMoveAttempt}
-              />
+                  <ChessBoard
+                    fen={activeFen}
+                    orientation={orientation}
+                    themeKey={prefs.boardTheme}
+                    pieceStyle={prefs.pieceStyle}
+                    lastMove={boardLastMove}
+                    moveClassification={currentAnalyzedMove?.classification ?? null}
+                    bestMoveArrow={bestMoveArrow}
+                    threatArrow={threatArrow}
+                    secondaryArrows={secondaryArrows}
+                    showCoordinates={prefs.showCoordinates}
+                    animationsEnabled={prefs.animationsEnabled}
+                    animationKey={
+                      activeBranchStep
+                        ? activeBranchStep.id
+                        : latestFollowUp
+                          ? `fu-${followUpStack.length}`
+                          : currentPly
+                    }
+                    gameEndResult={boardEndResult}
+                    activeStamp={activeStamp}
+                    squareStamps={currentSquareStamps}
+                    onToggleSquareStamp={handleToggleSquareStamp}
+                    onRemoveSquareStamp={handleRemoveSquareStamp}
+                    onBoardResize={handleBoardResize}
+                    onBoardResetSize={handleBoardResetSize}
+                    onMoveAttempt={handleBoardMoveAttempt}
+                  />
+                </div>
               </div>
             </div>
 

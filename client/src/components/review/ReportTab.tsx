@@ -205,7 +205,7 @@ export const ReportTab = memo(function ReportTab({
             const whiteCount = review.white.counts[clsKey] ?? 0;
             const blackCount = review.black.counts[clsKey] ?? 0;
             const hasMoves = whiteCount + blackCount > 0;
-            if ((clsKey === "forced" || clsKey === "tricky") && !hasMoves) {
+            if (clsKey === "forced" && !hasMoves) {
               return null;
             }
 
