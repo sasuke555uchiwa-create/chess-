@@ -475,6 +475,10 @@
           "format": "date-time",
           "maxLength": 64
         },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
         "review": {
           "type": "object"
         }

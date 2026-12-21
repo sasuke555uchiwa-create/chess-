@@ -52,6 +52,7 @@ import {
   ImportError,
   normalizePlayerLookupName,
   sanitizeExternalHttpsUrl,
+  USER_AGENT,
 } from "../importService";
 import {
   normalizeChessComPuzzlePayload,
@@ -66,6 +67,8 @@ import { createRateLimiter } from "../rateLimiter";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, "..", "..");
+
+const SHARE_ID_PATTERN = /^[a-zA-Z0-9_-]{8,32}$/;
 
 // In-memory LRU-bounded caches
 const sharedReviews = new Map<string, GameReviewResult>();
@@ -186,7 +189,7 @@ function decodeFirestoreRestValue(val: unknown): unknown {
 async function fetchSharedReviewFromFirestoreRest(
   shareId: string
 ): Promise<GameReviewResult | null> {
-  if (!/^[a-zA-Z0-9_-]{8,32}$/.test(shareId)) return null;
+  if (!SHARE_ID_PATTERN.test(shareId)) return null;
   const cfg = readFirebasePublicConfig();
   if (!cfg?.projectId) return null;
   const databaseId = cfg.firestoreDatabaseId || "(default)";
@@ -338,6 +341,7 @@ function countBoardPieces(board: Chess): number {
 
 export function createApp() {
   const app = express();
+  app.set("trust proxy", 1);
 
   app.use(
     helmet({
@@ -347,7 +351,10 @@ export function createApp() {
     })
   );
 
-  app.use(express.json({ limit: "2mb" }));
+  // Scope larger 2mb JSON limit exclusively to routes expecting large review/chat payloads
+  app.use("/api/reviews/share", express.json({ limit: "2mb" }));
+  app.use("/api/coach", express.json({ limit: "2mb" }));
+  app.use(express.json({ limit: "128kb" }));
 
   const coachLimiter = createRateLimiter({
     windowMs: 60_000,
@@ -363,6 +370,16 @@ export function createApp() {
     windowMs: 60_000,
     maxRequests: 20,
     keyPrefix: "share",
+  });
+  const profileLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 60,
+    keyPrefix: "profile",
+  });
+  const tablebaseLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 60,
+    keyPrefix: "tablebase",
   });
 
   app.use("/api/coach", coachLimiter);
@@ -423,31 +440,35 @@ export function createApp() {
     }
   });
 
-  app.get("/api/import/chesscom-user/:username", async (req, res) => {
-    const lang = resolveRequestLanguage(req);
-    try {
-      const data = await fetchChessComUserGames(
-        req.params.username || "",
-        lang
-      );
-      res.json(data);
-    } catch (error) {
-      if (error instanceof ImportError) {
-        return res.status(error.status).json({ error: error.message });
+  app.get(
+    "/api/import/chesscom-user/:username",
+    importUrlLimiter,
+    async (req, res) => {
+      const lang = resolveRequestLanguage(req);
+      try {
+        const data = await fetchChessComUserGames(
+          req.params.username || "",
+          lang
+        );
+        res.json(data);
+      } catch (error) {
+        if (error instanceof ImportError) {
+          return res.status(error.status).json({ error: error.message });
+        }
+        return res.status(500).json({
+          error:
+            lang === "ar"
+              ? "تعذّر جلب مباريات الحساب من Chess.com."
+              : lang === "fr"
+                ? "Impossible de récupérer les parties depuis Chess.com."
+                : "Could not fetch games from Chess.com.",
+        });
       }
-      return res.status(500).json({
-        error:
-          lang === "ar"
-            ? "تعذّر جلب مباريات الحساب من Chess.com."
-            : lang === "fr"
-              ? "Impossible de récupérer les parties depuis Chess.com."
-              : "Could not fetch games from Chess.com.",
-      });
     }
-  });
+  );
 
   // Cached Player Avatar & Title Lookup (Chess.com, Lichess, Wikipedia historical portraits)
-  app.get("/api/player-profile", async (req, res) => {
+  app.get("/api/player-profile", profileLimiter, async (req, res) => {
     const rawName =
       typeof req.query.name === "string"
         ? req.query.name.replace(/[\r\n\t]+/g, " ").trim().slice(0, 120)
@@ -524,7 +545,7 @@ export function createApp() {
             {
               headers: {
                 Accept: "application/json",
-                "User-Agent": "MirqabChessAnalyzer/1.0",
+                "User-Agent": USER_AGENT,
               },
               signal: AbortSignal.timeout(4000),
             }
@@ -553,7 +574,7 @@ export function createApp() {
         {
           headers: {
             Accept: "application/json",
-            "User-Agent": "MirqabChessAnalyzer/1.0 (+https://chess-analyzer.local)",
+            "User-Agent": USER_AGENT,
           },
           signal: AbortSignal.timeout(4500),
         }
@@ -613,10 +634,10 @@ export function createApp() {
     return res.json({ shareId });
   });
 
-  app.get("/api/reviews/share/:id", async (req, res) => {
+  app.get("/api/reviews/share/:id", shareLimiter, async (req, res) => {
     const lang = resolveRequestLanguage(req);
     const shareId = req.params.id || "";
-    if (!/^[a-zA-Z0-9_-]{4,32}$/.test(shareId)) {
+    if (!SHARE_ID_PATTERN.test(shareId)) {
       return res.status(400).json({
         error:
           lang === "ar"
@@ -1049,9 +1070,11 @@ export function createApp() {
 
       const streamAbort = new AbortController();
       let closed = false;
-      req.on("close", () => {
-        closed = true;
-        streamAbort.abort();
+      res.on("close", () => {
+        if (!res.writableEnded) {
+          closed = true;
+          streamAbort.abort();
+        }
       });
 
       const writeEvent = (payload: Record<string, unknown>) => {
@@ -1215,6 +1238,24 @@ export function createApp() {
     }
   }
 
+  async function raceWithTimeout<T>(
+    promise: Promise<T>,
+    timeoutMs: number,
+    message: string
+  ): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
   function isHardPuzzleFallbackStatus(status: number): boolean {
     return status === 401 || status === 403 || status === 404 || status === 429;
   }
@@ -1232,7 +1273,7 @@ export function createApp() {
 
     const uaHeaders = {
       Accept: "application/json",
-      "User-Agent": "MirqabChessAnalyzer/1.0 (https://mirqab.local)",
+      "User-Agent": USER_AGENT,
     };
 
     const deadline = Date.now() + PUZZLE_UPSTREAM_TIMEOUT_MS;
@@ -1241,7 +1282,7 @@ export function createApp() {
     if (!lichessPuzzleQueue.isRateLimited()) {
       const liTimeout = Math.min(2500, Math.max(400, deadline - Date.now()));
       try {
-        const liRes = await Promise.race([
+        const liRes = await raceWithTimeout(
           lichessPuzzleQueue.enqueue(() =>
             fetchWithTimeout(
               "https://lichess.org/api/puzzle/daily",
@@ -1249,10 +1290,9 @@ export function createApp() {
               liTimeout
             )
           ),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Lichess puzzle timeout")), liTimeout)
-          ),
-        ]);
+          liTimeout,
+          "Lichess puzzle timeout"
+        );
         if (liRes.status === 429) {
           rateLimited = true;
           lichessPuzzleQueue.markRateLimited(60_000);
@@ -1314,7 +1354,7 @@ export function createApp() {
     const difficulty = sanitizePuzzleDifficulty(req.query.difficulty);
     const uaHeaders = {
       Accept: "application/json",
-      "User-Agent": "MirqabChessAnalyzer/1.0 (https://mirqab.local)",
+      "User-Agent": USER_AGENT,
     };
 
     const deadline = Date.now() + PUZZLE_UPSTREAM_TIMEOUT_MS;
@@ -1326,14 +1366,13 @@ export function createApp() {
         const url = `https://lichess.org/api/puzzle/next?angle=${encodeURIComponent(
           angle
         )}&difficulty=${encodeURIComponent(difficulty)}`;
-        const liRes = await Promise.race([
+        const liRes = await raceWithTimeout(
           lichessPuzzleQueue.enqueue(() =>
             fetchWithTimeout(url, { headers: uaHeaders }, liTimeout)
           ),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Lichess puzzle timeout")), liTimeout)
-          ),
-        ]);
+          liTimeout,
+          "Lichess puzzle timeout"
+        );
         if (liRes.status === 429) {
           rateLimited = true;
           lichessPuzzleQueue.markRateLimited(60_000);
@@ -1421,7 +1460,7 @@ export function createApp() {
         fetch(endpoint, {
           headers: {
             Accept: "application/json",
-            "User-Agent": "MirqabChessAnalyzer/1.0 (https://mirqab.local)",
+            "User-Agent": USER_AGENT,
           },
           signal: AbortSignal.timeout(5500),
         })
@@ -1536,7 +1575,7 @@ export function createApp() {
   });
 
   // Lichess Syzygy 7-Piece Endgame Tablebase Proxy
-  app.get("/api/tablebase", async (req, res) => {
+  app.get("/api/tablebase", tablebaseLimiter, async (req, res) => {
     const lang = resolveRequestLanguage(req);
     const fen = typeof req.query.fen === "string" ? req.query.fen.trim() : "";
     if (!fen) {
@@ -1584,7 +1623,7 @@ export function createApp() {
         {
           headers: {
             Accept: "application/json",
-            "User-Agent": "MirqabChessAnalyzer/1.0",
+            "User-Agent": USER_AGENT,
           },
           signal: AbortSignal.timeout(5000),
         }

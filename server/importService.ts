@@ -6,9 +6,46 @@ import type {
   ImportedGameResponse,
 } from "../shared/chess";
 
-const HTTP_TIMEOUT_MS = 12000;
+const HTTP_TIMEOUT_MS = 10000;
+const IMPORT_BUDGET_MS = 15000;
 const PROFILE_TIMEOUT_MS = 3500;
-const USER_AGENT = "MirqabChessAnalyzer/1.0 (+https://chess-analyzer.local)";
+const MAX_REDIRECTS = 3;
+const MAX_PROFILE_BYTES = 256 * 1024;
+const MAX_PGN_BYTES = 512 * 1024;
+const MAX_HTML_BYTES = 2 * 1024 * 1024;
+const MAX_ARCHIVE_LIST_BYTES = 512 * 1024;
+const MAX_ARCHIVE_MONTH_BYTES = 8 * 1024 * 1024;
+export const USER_AGENT =
+  "MirqabChessAnalyzer/1.0 (+https://chess-analyzer.local)";
+
+function remainingTimeoutMs(deadline: number, capMs = HTTP_TIMEOUT_MS): number {
+  return Math.max(250, Math.min(capMs, deadline - Date.now()));
+}
+
+function isTimeoutError(error: unknown): boolean {
+  if (axios.isAxiosError(error)) {
+    return error.code === "ECONNABORTED" || error.code === "ERR_CANCELED";
+  }
+  return error instanceof Error && error.name === "AbortError";
+}
+
+export function isAllowedChessComPubUrl(raw: unknown): boolean {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.hostname.toLowerCase() !== "api.chess.com") return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.port && parsed.port !== "443") return false;
+    if (!parsed.pathname.startsWith("/pub/")) return false;
+    if (parsed.pathname.includes("..")) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export type ImportErrorCode =
   | "EMPTY_URL"
@@ -262,6 +299,9 @@ export async function fetchChessComPlayerProfile(
       `https://api.chess.com/pub/player/${encodeURIComponent(username)}`,
       {
         timeout: PROFILE_TIMEOUT_MS,
+        maxContentLength: MAX_PROFILE_BYTES,
+        maxBodyLength: MAX_PROFILE_BYTES,
+        maxRedirects: MAX_REDIRECTS,
         headers: {
           Accept: "application/json",
           "User-Agent": USER_AGENT,
@@ -423,6 +463,9 @@ export async function importGameFromUrl(
       const exportUrl = `https://lichess.org/game/export/${sourceInfo.gameId}?clocks=0&evals=0&opening=1`;
       const response = await axios.get<string>(exportUrl, {
         timeout: HTTP_TIMEOUT_MS,
+        maxContentLength: MAX_PGN_BYTES,
+        maxBodyLength: MAX_PGN_BYTES,
+        maxRedirects: MAX_REDIRECTS,
         headers: {
           Accept: "application/x-chess-pgn, text/plain",
           "User-Agent": USER_AGENT,
@@ -463,7 +506,7 @@ export async function importGameFromUrl(
             "LICHESS_RATE_LIMITED"
           );
         }
-        if (error.code === "ECONNABORTED") {
+        if (isTimeoutError(error)) {
           throw new ImportError(
             getImportMessage("LICHESS_TIMEOUT", language),
             504,
@@ -479,39 +522,60 @@ export async function importGameFromUrl(
     }
   }
 
-  // Chess.com game import
-  try {
-    const callbackUrl = `https://www.chess.com/callback/${sourceInfo.gameType}/game/${sourceInfo.gameId}`;
-    const cbRes = await axios.get<{
-      game?: { pgnHeaders?: Record<string, string>; moveList?: string };
-      pgn?: string;
-    }>(callbackUrl, {
-      timeout: HTTP_TIMEOUT_MS,
-      headers: {
-        Accept: "application/json",
-        "User-Agent": USER_AGENT,
-      },
-    });
+  // Chess.com game import (shared 15s timeout budget across callback + HTML fallback)
+  const importDeadline = Date.now() + IMPORT_BUDGET_MS;
+  const importAbort = new AbortController();
+  const importTimer = setTimeout(() => importAbort.abort(), IMPORT_BUDGET_MS);
 
-    if (typeof cbRes.data?.pgn === "string" && cbRes.data.pgn.trim()) {
-      return await enrichChessComResponseWithProfiles(
-        cbRes.data.pgn.trim(),
-        sourceInfo.canonicalUrl
+  try {
+    try {
+      const callbackUrl = `https://www.chess.com/callback/${sourceInfo.gameType}/game/${sourceInfo.gameId}`;
+      const cbRes = await axios.get<{
+        game?: { pgnHeaders?: Record<string, string>; moveList?: string };
+        pgn?: string;
+      }>(callbackUrl, {
+        timeout: remainingTimeoutMs(importDeadline, 7500),
+        signal: importAbort.signal,
+        maxContentLength: MAX_PGN_BYTES,
+        maxBodyLength: MAX_PGN_BYTES,
+        maxRedirects: MAX_REDIRECTS,
+        headers: {
+          Accept: "application/json",
+          "User-Agent": USER_AGENT,
+        },
+      });
+
+      if (typeof cbRes.data?.pgn === "string" && cbRes.data.pgn.trim()) {
+        return await enrichChessComResponseWithProfiles(
+          cbRes.data.pgn.trim(),
+          sourceInfo.canonicalUrl
+        );
+      }
+    } catch {
+      // Fallback to HTML page scrape for embedded PGN unless budget already expired
+    }
+
+    if (Date.now() >= importDeadline || importAbort.signal.aborted) {
+      throw new ImportError(
+        getImportMessage("CHESSCOM_TIMEOUT", language),
+        504,
+        "CHESSCOM_TIMEOUT"
       );
     }
-  } catch {
-    // Fallback to HTML page scrape for embedded PGN
-  }
 
-  try {
-    const pageRes = await axios.get<string>(sourceInfo.canonicalUrl, {
-      timeout: HTTP_TIMEOUT_MS,
-      headers: {
-        Accept: "text/html",
-        "User-Agent": USER_AGENT,
-      },
-      responseType: "text",
-    });
+    try {
+      const pageRes = await axios.get<string>(sourceInfo.canonicalUrl, {
+        timeout: remainingTimeoutMs(importDeadline, HTTP_TIMEOUT_MS),
+        signal: importAbort.signal,
+        maxContentLength: MAX_HTML_BYTES,
+        maxBodyLength: MAX_HTML_BYTES,
+        maxRedirects: MAX_REDIRECTS,
+        headers: {
+          Accept: "text/html",
+          "User-Agent": USER_AGENT,
+        },
+        responseType: "text",
+      });
 
     const html = typeof pageRes.data === "string" ? pageRes.data : "";
     const pgnMatch = html.match(/"pgn"\s*:\s*"((?:\\.|[^"\\])*)"/);
@@ -554,7 +618,7 @@ export async function importGameFromUrl(
           "CHESSCOM_RATE_LIMITED"
         );
       }
-      if (error.code === "ECONNABORTED") {
+      if (isTimeoutError(error)) {
         throw new ImportError(
           getImportMessage("CHESSCOM_TIMEOUT", language),
           504,
@@ -567,6 +631,9 @@ export async function importGameFromUrl(
       502,
       "CHESSCOM_FETCH_FAILED"
     );
+  }
+  } finally {
+    clearTimeout(importTimer);
   }
 }
 
@@ -593,19 +660,27 @@ export async function fetchChessComUserGames(
     );
   }
 
-  try {
-    const [archivesRes] = await Promise.all([
-      axios.get<{ archives?: string[] }>(
-        `https://api.chess.com/pub/player/${encodeURIComponent(username)}/games/archives`,
-        {
-          timeout: HTTP_TIMEOUT_MS,
-          headers: { "User-Agent": USER_AGENT },
-        }
-      ),
-      fetchChessComPlayerProfile(username),
-    ]);
+  const deadline = Date.now() + IMPORT_BUDGET_MS;
+  const abortController = new AbortController();
+  const budgetTimer = setTimeout(() => abortController.abort(), IMPORT_BUDGET_MS);
 
-    const archives = archivesRes.data?.archives ?? [];
+  try {
+    const archivesRes = await axios.get<{ archives?: string[] }>(
+      `https://api.chess.com/pub/player/${encodeURIComponent(username)}/games/archives`,
+      {
+        timeout: remainingTimeoutMs(deadline, HTTP_TIMEOUT_MS),
+        signal: abortController.signal,
+        maxContentLength: MAX_ARCHIVE_LIST_BYTES,
+        maxBodyLength: MAX_ARCHIVE_LIST_BYTES,
+        maxRedirects: MAX_REDIRECTS,
+        headers: { "User-Agent": USER_AGENT },
+      }
+    );
+
+    const rawArchives = Array.isArray(archivesRes.data?.archives)
+      ? archivesRes.data.archives
+      : [];
+    const archives = rawArchives.filter((u) => isAllowedChessComPubUrl(u));
     if (archives.length === 0) {
       throw new ImportError(
         getImportMessage("CHESSCOM_NO_ARCHIVES", language, username),
@@ -621,10 +696,17 @@ export async function fetchChessComUserGames(
       i--
     ) {
       if (collected.length >= 20) break;
+      if (Date.now() >= deadline || abortController.signal.aborted) break;
+      const monthUrl = archives[i];
+      if (!isAllowedChessComPubUrl(monthUrl)) continue;
       const monthRes = await axios.get<{ games?: ChessComArchiveGame[] }>(
-        archives[i],
+        monthUrl,
         {
-          timeout: HTTP_TIMEOUT_MS,
+          timeout: remainingTimeoutMs(deadline, HTTP_TIMEOUT_MS),
+          signal: abortController.signal,
+          maxContentLength: MAX_ARCHIVE_MONTH_BYTES,
+          maxBodyLength: MAX_ARCHIVE_MONTH_BYTES,
+          maxRedirects: MAX_REDIRECTS,
           headers: { "User-Agent": USER_AGENT },
         }
       );
@@ -718,7 +800,7 @@ export async function fetchChessComUserGames(
           "CHESSCOM_RATE_LIMITED"
         );
       }
-      if (error.code === "ECONNABORTED") {
+      if (isTimeoutError(error)) {
         throw new ImportError(
           getImportMessage("CHESSCOM_TIMEOUT", language),
           504,
@@ -731,5 +813,7 @@ export async function fetchChessComUserGames(
       502,
       "CHESSCOM_FETCH_FAILED"
     );
+  } finally {
+    clearTimeout(budgetTimer);
   }
 }

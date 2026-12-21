@@ -29,7 +29,7 @@ import type {
   TacticalPuzzle,
 } from "@shared/chess";
 import { normalizePgnForCache } from "./analysisCache";
-import { db, handleFirestoreError, OperationType } from "./firebase";
+import { auth, db, handleFirestoreError, OperationType } from "./firebase";
 import { sanitizePuzzleActivity } from "./puzzleSources";
 import { sanitizeRepertoireCourseOverrides } from "./repertoireOverrides";
 import {
@@ -600,37 +600,53 @@ export async function saveCloudPuzzleActivity(
   }
 }
 
+const MAX_BATCH_OPS = 450;
+
 export async function saveCloudPuzzles(
   uid: string,
   puzzles: TacticalPuzzle[],
   existingIds?: Set<string>
 ): Promise<number> {
   if (puzzles.length === 0) return 0;
-  const toCreate = existingIds
-    ? puzzles.filter((p) => !existingIds.has(p.id))
-    : puzzles;
-  if (toCreate.length === 0) return 0;
+  const candidates = puzzles.filter((p) => {
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(p.id)) return false;
+    return existingIds ? !existingIds.has(p.id) : true;
+  });
+  if (candidates.length === 0) return 0;
 
   const path = `users/${uid}/puzzles`;
   try {
-    const batch = writeBatch(db);
-    let count = 0;
-    for (const rawPuzzle of toCreate) {
-      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawPuzzle.id)) continue;
-      const puzzle = sanitizePuzzleForCloud(rawPuzzle);
-      // Only write if not already in known set; avoids overwriting solved/attempts
-      if (!existingIds) {
-        const ref = doc(db, "users", uid, "puzzles", puzzle.id);
-        const existingSnap = await getDoc(ref);
-        if (existingSnap.exists()) continue;
-        batch.set(ref, puzzle);
-      } else {
-        const ref = doc(db, "users", uid, "puzzles", puzzle.id);
-        batch.set(ref, puzzle);
+    let toWrite: TacticalPuzzle[] = candidates;
+    if (!existingIds) {
+      // Check existence in parallel chunks instead of sequentially awaiting getDoc
+      const CHECK_CHUNK = 50;
+      const missing: TacticalPuzzle[] = [];
+      for (let i = 0; i < candidates.length; i += CHECK_CHUNK) {
+        const slice = candidates.slice(i, i + CHECK_CHUNK);
+        const snaps = await Promise.all(
+          slice.map((p) => getDoc(doc(db, "users", uid, "puzzles", p.id)))
+        );
+        for (let j = 0; j < slice.length; j++) {
+          if (!snaps[j].exists()) {
+            missing.push(slice[j]);
+          }
+        }
       }
-      count++;
+      toWrite = missing;
     }
-    if (count > 0) {
+
+    if (toWrite.length === 0) return 0;
+
+    let count = 0;
+    for (let i = 0; i < toWrite.length; i += MAX_BATCH_OPS) {
+      const chunk = toWrite.slice(i, i + MAX_BATCH_OPS);
+      const batch = writeBatch(db);
+      for (const rawPuzzle of chunk) {
+        const puzzle = sanitizePuzzleForCloud(rawPuzzle);
+        const ref = doc(db, "users", uid, "puzzles", puzzle.id);
+        batch.set(ref, puzzle);
+        count++;
+      }
       await batch.commit();
     }
     return count;
@@ -928,18 +944,21 @@ export function sanitizeCoachProfileForCloud(
       Math.min(5000, Math.round(profile.timeTroubleBlunders || 0))
     ),
     phaseAccuracy: {
-      opening: Math.max(
-        0,
-        Math.min(100, Math.round(profile.phaseAccuracy?.opening ?? 50))
-      ),
-      middlegame: Math.max(
-        0,
-        Math.min(100, Math.round(profile.phaseAccuracy?.middlegame ?? 50))
-      ),
-      endgame: Math.max(
-        0,
-        Math.min(100, Math.round(profile.phaseAccuracy?.endgame ?? 50))
-      ),
+      opening:
+        typeof profile.phaseAccuracy?.opening === "number" &&
+        Number.isFinite(profile.phaseAccuracy.opening)
+          ? Math.max(0, Math.min(100, Math.round(profile.phaseAccuracy.opening)))
+          : null,
+      middlegame:
+        typeof profile.phaseAccuracy?.middlegame === "number" &&
+        Number.isFinite(profile.phaseAccuracy.middlegame)
+          ? Math.max(0, Math.min(100, Math.round(profile.phaseAccuracy.middlegame)))
+          : null,
+      endgame:
+        typeof profile.phaseAccuracy?.endgame === "number" &&
+        Number.isFinite(profile.phaseAccuracy.endgame)
+          ? Math.max(0, Math.min(100, Math.round(profile.phaseAccuracy.endgame)))
+          : null,
     },
     weakestOpenings: (profile.weakestOpenings || []).slice(0, 5).map((o) => ({
       eco: String(o.eco || "—").slice(0, 12),
@@ -1262,11 +1281,13 @@ export async function saveCloudSharedReview(
     moves: (review.moves || []).slice(0, 500),
   });
   try {
+    const ownerUid = auth.currentUser?.uid;
     await setDoc(doc(db, "sharedReviews", shareId), {
       id: shareId,
       pgn: safeReview.pgn,
       createdAt: new Date().toISOString().slice(0, 64),
       review: safeReview,
+      ...(ownerUid ? { ownerUid } : {}),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);

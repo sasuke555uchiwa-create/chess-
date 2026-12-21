@@ -36,7 +36,7 @@ export function buildCoachChatSystemInstruction(params: {
         `- Handles: Lichess=${profile.lichessUsername || "none"}, Chess.com=${profile.chessComUsername || "none"}`,
         `- Overall Record: ${profile.overallRecord.wins}W / ${profile.overallRecord.draws}D / ${profile.overallRecord.losses}L (${profile.overallRecord.winRatePct}% win rate), Avg Game Length: ${profile.avgGameLengthMoves} moves`,
         `- Early collapses (<15 moves): ${profile.earlyLossesBeforeMove15}, Time-trouble blunders: ${profile.timeTroubleBlunders}`,
-        `- Phase Accuracy: Opening ${profile.phaseAccuracy.opening}%, Middlegame ${profile.phaseAccuracy.middlegame}%, Endgame ${profile.phaseAccuracy.endgame}%`,
+        `- Phase Accuracy: Opening ${profile.phaseAccuracy.opening !== null ? `${profile.phaseAccuracy.opening}%` : "N/A"}, Middlegame ${profile.phaseAccuracy.middlegame !== null ? `${profile.phaseAccuracy.middlegame}%` : "N/A"}, Endgame ${profile.phaseAccuracy.endgame !== null ? `${profile.phaseAccuracy.endgame}%` : "N/A"}`,
         `- Top Weakest Openings:`,
         ...(profile.weakestOpenings.length > 0
           ? profile.weakestOpenings.map(

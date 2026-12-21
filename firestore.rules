@@ -571,6 +571,9 @@ service cloud.firestore {
         && data.phaseAccuracy is map
         && data.phaseAccuracy.keys().hasAll(['opening', 'middlegame', 'endgame'])
         && data.phaseAccuracy.keys().hasOnly(['opening', 'middlegame', 'endgame'])
+        && (data.phaseAccuracy.opening == null || (data.phaseAccuracy.opening is number && data.phaseAccuracy.opening >= 0 && data.phaseAccuracy.opening <= 100))
+        && (data.phaseAccuracy.middlegame == null || (data.phaseAccuracy.middlegame is number && data.phaseAccuracy.middlegame >= 0 && data.phaseAccuracy.middlegame <= 100))
+        && (data.phaseAccuracy.endgame == null || (data.phaseAccuracy.endgame is number && data.phaseAccuracy.endgame >= 0 && data.phaseAccuracy.endgame <= 100))
         && data.weakestOpenings is list
         && data.weakestOpenings.size() <= 10
         && (
@@ -634,7 +637,7 @@ service cloud.firestore {
         && shareId.size() >= 8
         && shareId.size() <= 32
         && data.keys().hasAll(['id', 'pgn', 'createdAt', 'review'])
-        && data.keys().hasOnly(['id', 'pgn', 'createdAt', 'review'])
+        && data.keys().hasOnly(['id', 'pgn', 'createdAt', 'review', 'ownerUid'])
         && data.id is string
         && data.id == shareId
         && data.pgn is string
@@ -642,6 +645,15 @@ service cloud.firestore {
         && data.pgn.size() <= 65536
         && data.createdAt is string
         && data.createdAt.size() <= 64
+        && (
+          !('ownerUid' in data)
+          || (
+            data.ownerUid is string
+            && data.ownerUid.size() >= 1
+            && data.ownerUid.size() <= 128
+            && data.ownerUid == request.auth.uid
+          )
+        )
         && data.review is map
         && data.review.keys().hasAll(['id', 'pgn', 'white', 'black', 'result', 'moves', 'depth', 'analyzedAt'])
         && data.review.id is string
@@ -655,7 +667,7 @@ service cloud.firestore {
 
     match /users/{userId}/preferences/{prefId} {
       allow get: if isValidId(userId) && prefId == 'settings' && isOwner(userId);
-      allow list: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
       allow create, update: if isValidId(userId)
         && prefId == 'settings'
         && isOwner(userId)
@@ -791,7 +803,7 @@ service cloud.firestore {
 
     match /users/{userId}/coachProfile/{profileId} {
       allow get: if isValidId(userId) && profileId == 'latest' && isOwner(userId);
-      allow list: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
       allow create: if isValidId(userId)
         && profileId == 'latest'
         && isOwner(userId)
@@ -822,7 +834,7 @@ service cloud.firestore {
 
     match /users/{userId}/coachChats/{chatId} {
       allow get: if isValidId(userId) && chatId == 'default' && isOwner(userId);
-      allow list: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
       allow create: if isValidId(userId)
         && chatId == 'default'
         && isOwner(userId)
@@ -842,8 +854,14 @@ service cloud.firestore {
     match /sharedReviews/{shareId} {
       allow get: if isValidId(shareId) && shareId.size() >= 8 && shareId.size() <= 32;
       allow list: if false;
-      allow create: if isSignedIn() && isValidSharedReview(incoming(), shareId);
-      allow update, delete: if false;
+      allow create: if isSignedIn()
+        && isValidSharedReview(incoming(), shareId)
+        && (!('ownerUid' in incoming()) || incoming().ownerUid == request.auth.uid);
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && ('ownerUid' in existing())
+        && existing().ownerUid is string
+        && existing().ownerUid == request.auth.uid;
     }
 
     match /{document=**} {

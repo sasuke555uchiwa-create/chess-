@@ -16,6 +16,10 @@ import {
   sanitizeCoachProfileForCloud,
 } from "./cloudSync";
 import {
+  escapePgnHeaderValue,
+  parseLichessNdjsonGames,
+} from "./externalChessApi";
+import {
   findCitedSampleGames,
   formatCpAsPawns,
   resolveSampleBlunderPreview,
@@ -532,6 +536,68 @@ describe("server coachChatHelper", () => {
     expect(samplePreview?.playedTo).toBe("c5");
     expect(samplePreview?.orientation).toBe("b");
     expect(samplePreview?.fenBefore.split(" ")[1]).toBe("b");
+  });
+
+  it("aligns extractPlyClocksFromPgn per mainline ply with nulls for missing clocks and skips variations", () => {
+    const pgn =
+      '[Event "Test"]\n\n1. e4 {[%clk 0:03:00]} e5 (1... c5 {[%clk 0:09:99]}) 2. Nf3 {[%clk 0:02:55]} Nc6 {[%clk 0:02:50]} 3. O-O 1-0';
+    expect(extractPlyClocksFromPgn(pgn)).toEqual([180, null, 175, 170, null]);
+  });
+
+  it("returns null phaseAccuracy when a phase has no evaluated cpLoss samples and preserves null in cloud sanitization", async () => {
+    const summary = await scanBulkGamesStatistically([
+      makeLinkedGame({
+        id: "only_opening",
+        userOutcome: "win",
+        pgn: "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0",
+      }),
+    ]);
+
+    const profile = finalizeCoachProfile({
+      sourcePlatform: "lichess",
+      lichessUsername: "tester",
+      chessComUsername: null,
+      targetGamesCount: 100,
+      scan: summary,
+      phaseLosses: {
+        opening: [40, 60],
+        middlegame: [],
+        endgame: [],
+      },
+    });
+
+    expect(profile.phaseAccuracy.opening).not.toBeNull();
+    expect(profile.phaseAccuracy.middlegame).toBeNull();
+    expect(profile.phaseAccuracy.endgame).toBeNull();
+
+    const sanitized = sanitizeCoachProfileForCloud(profile);
+    expect(sanitized.phaseAccuracy.middlegame).toBeNull();
+    expect(sanitized.phaseAccuracy.endgame).toBeNull();
+  });
+
+  it("escapes backslashes, quotes, and brackets in fallback Lichess PGN headers", () => {
+    expect(escapePgnHeaderValue('Name "X"] \\test\nline2')).toBe(
+      'Name \\"X\\" \\\\test line2'
+    );
+
+    const ndjson = JSON.stringify({
+      id: "abc12345",
+      variant: "standard",
+      speed: "blitz",
+      status: "resign",
+      winner: "white",
+      players: {
+        white: { user: { name: 'Alice"] [Result "0-1' }, rating: 1500 },
+        black: { user: { name: "Bob\\One" }, rating: 1500 },
+      },
+      opening: { eco: "C20", name: 'King "Pawn"] Opening' },
+      moves: "e4 e5",
+    });
+    const parsed = parseLichessNdjsonGames(ndjson, "Bob\\One");
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].pgn).toContain('[White "Alice\\" [Result \\"0-1"]');
+    expect(parsed[0].pgn).toContain('[Black "Bob\\\\One"]');
+    expect(parsed[0].pgn).toContain('[Opening "King \\"Pawn\\" Opening"]');
   });
 });
 

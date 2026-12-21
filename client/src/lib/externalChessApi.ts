@@ -83,9 +83,37 @@ interface RawLichessGame {
   moves?: string;
 }
 
+export function escapePgnHeaderValue(raw: string): string {
+  return String(raw)
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/\]/g, "");
+}
+
+export function isAllowedChessComPubUrl(raw: unknown): boolean {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.hostname.toLowerCase() !== "api.chess.com") return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.port && parsed.port !== "443") return false;
+    if (!parsed.pathname.startsWith("/pub/")) return false;
+    if (parsed.pathname.includes("..")) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function buildFallbackPgnFromLichess(g: RawLichessGame): string {
-  const whiteName = g.players?.white?.user?.name || "White";
-  const blackName = g.players?.black?.user?.name || "Black";
+  const whiteName = escapePgnHeaderValue(g.players?.white?.user?.name || "White");
+  const blackName = escapePgnHeaderValue(g.players?.black?.user?.name || "Black");
+  const speed = escapePgnHeaderValue(g.speed || "Game");
+  const siteId = escapePgnHeaderValue(g.id || "");
   const result =
     g.winner === "white"
       ? "1-0"
@@ -95,9 +123,13 @@ function buildFallbackPgnFromLichess(g: RawLichessGame): string {
           ? "1/2-1/2"
           : "*";
   const moves = (g.moves || "").trim();
-  const ecoHeader = g.opening?.eco ? `[ECO "${g.opening.eco}"]\n` : "";
-  const openingHeader = g.opening?.name ? `[Opening "${g.opening.name}"]\n` : "";
-  return `[Event "Lichess ${g.speed || "Game"}"]\n[Site "https://lichess.org/${g.id || ""}"]\n[White "${whiteName}"]\n[Black "${blackName}"]\n[Result "${result}"]\n${ecoHeader}${openingHeader}\n${moves} ${result}`.trim();
+  const ecoHeader = g.opening?.eco
+    ? `[ECO "${escapePgnHeaderValue(g.opening.eco)}"]\n`
+    : "";
+  const openingHeader = g.opening?.name
+    ? `[Opening "${escapePgnHeaderValue(g.opening.name)}"]\n`
+    : "";
+  return `[Event "Lichess ${speed}"]\n[Site "https://lichess.org/${siteId}"]\n[White "${whiteName}"]\n[Black "${blackName}"]\n[Result "${result}"]\n${ecoHeader}${openingHeader}\n${moves} ${result}`.trim();
 }
 
 export function parseLichessNdjsonGames(
@@ -403,7 +435,9 @@ export async function fetchChessComLinkedGames(
       throw new DOMException("Aborted", "AbortError");
     }
     if (collected.length >= clampedMax) break;
-    const monthRes = await fetchWithTimeout(archives[i], {
+    const monthUrl = archives[i];
+    if (!isAllowedChessComPubUrl(monthUrl)) continue;
+    const monthRes = await fetchWithTimeout(monthUrl, {
       headers: { Accept: "application/json" },
       signal: options?.signal,
     });

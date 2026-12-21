@@ -602,9 +602,9 @@ export interface CoachPlayerProfile {
   earlyLossesBeforeMove15: number;
   timeTroubleBlunders: number;
   phaseAccuracy: {
-    opening: number;
-    middlegame: number;
-    endgame: number;
+    opening: number | null;
+    middlegame: number | null;
+    endgame: number | null;
   };
   weakestOpenings: CoachOpeningStat[];
   topMistakePatterns: CoachMistakePattern[];

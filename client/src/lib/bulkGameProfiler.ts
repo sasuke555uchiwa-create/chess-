@@ -92,23 +92,100 @@ export function getNonKingMaterialFromFen(fen: string): number {
   }
 }
 
+function parseClkCommentSeconds(comment: string): number | null {
+  const m = comment.match(/\[%clk\s+(\d+):(\d+)(?::(\d+(?:\.\d+)?))?\]/);
+  if (!m) return null;
+  const p1 = Number(m[1]);
+  const p2 = Number(m[2]);
+  const p3 = m[3] !== undefined ? Number(m[3]) : null;
+  const totalSeconds =
+    p3 !== null ? p1 * 3600 + p2 * 60 + p3 : p1 * 60 + p2;
+  return Number.isFinite(totalSeconds) ? totalSeconds : null;
+}
+
 export function extractPlyClocksFromPgn(pgn: string): Array<number | null> {
   const clocks: Array<number | null> = [];
   // Strip PGN headers first
   const body = pgn.replace(/^\[[^\]]*\]\s*$/gm, " ");
-  // Match [%clk H:MM:SS] or [%clk MM:SS] inside braces or move tokens
-  const clkRegex = /\{\s*[^}]*?\[%clk\s+(\d+):(\d+)(?::(\d+(?:\.\d+)?))?\][^}]*\}/g;
-  // Walk move-comment pairs roughly using braces after moves
-  // Better: split on `{` boundaries or extract every clk tag sequentially
-  let match: RegExpExecArray | null;
-  while ((match = clkRegex.exec(body)) !== null) {
-    const p1 = Number(match[1]);
-    const p2 = Number(match[2]);
-    const p3 = match[3] !== undefined ? Number(match[3]) : null;
-    const totalSeconds =
-      p3 !== null ? p1 * 3600 + p2 * 60 + p3 : p1 * 60 + p2;
-    clocks.push(Number.isFinite(totalSeconds) ? totalSeconds : null);
+
+  let variationDepth = 0;
+  let i = 0;
+  const len = body.length;
+
+  while (i < len) {
+    const ch = body[i];
+
+    // Skip whitespace
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+
+    // Semicolon line comment
+    if (ch === ";") {
+      while (i < len && body[i] !== "\n") i++;
+      continue;
+    }
+
+    // Brace comment { ... }
+    if (ch === "{") {
+      const start = i + 1;
+      let end = start;
+      while (end < len && body[end] !== "}") end++;
+      const commentText = body.slice(start, end);
+      if (variationDepth === 0 && clocks.length > 0) {
+        const parsedClk = parseClkCommentSeconds(commentText);
+        if (parsedClk !== null) {
+          clocks[clocks.length - 1] = parsedClk;
+        }
+      }
+      i = end < len ? end + 1 : len;
+      continue;
+    }
+
+    // Variation nesting ( ... ) — ignore sidelines completely
+    if (ch === "(") {
+      variationDepth++;
+      i++;
+      continue;
+    }
+    if (ch === ")") {
+      if (variationDepth > 0) variationDepth--;
+      i++;
+      continue;
+    }
+
+    // Read next bare token
+    let end = i;
+    while (end < len && !/[\s{}();]/.test(body[end])) end++;
+    const token = body.slice(i, end);
+    i = end;
+
+    if (variationDepth > 0 || !token) continue;
+
+    // Skip move numbers (e.g., "1.", "12...", "..."), NAGs ("$1"), and game results
+    if (
+      /^\d+\.*$/.test(token) ||
+      /^\.+$/.test(token) ||
+      /^\$\d+$/.test(token) ||
+      token === "1-0" ||
+      token === "0-1" ||
+      token === "1/2-1/2" ||
+      token === "*"
+    ) {
+      continue;
+    }
+
+    // Mainline move token: reserve its exact ply slot with null until/unless a [%clk] comment follows
+    const isMoveToken =
+      /^(?:O-O(?:-O)?|0-0(?:-0)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#!?]*$/i.test(
+        token
+      );
+    if (isMoveToken) {
+      clocks.push(null);
+    }
   }
+
   return clocks;
 }
 
@@ -429,7 +506,7 @@ export async function scanBulkGamesStatistically(
 
     // Inspect clocks and tactical heuristics for user moves
     const clocks = extractPlyClocksFromPgn(g.pgn);
-    const hasClocks = clocks.length >= Math.min(8, parsedMoves.length);
+    const hasClocks = clocks.some((c) => c !== null);
     const castledBy14 = didUserCastleByPly(parsedMoves, g.userColor, 28);
 
     // Check Move 12 sample task (priority on losses & frequent openings)
@@ -638,9 +715,9 @@ function classifyMistakeFromPosition(params: {
   return "tactical_oversight";
 }
 
-function accuracyFromAvgCpLoss(avgCpLoss: number | null, fallbackPct: number): number {
+function accuracyFromAvgCpLoss(avgCpLoss: number | null): number | null {
   if (avgCpLoss === null || !Number.isFinite(avgCpLoss)) {
-    return Math.max(35, Math.min(96, Math.round(fallbackPct)));
+    return null;
   }
   // Calibration similar to Lichess/Chess.com ACPL->accuracy curve
   const raw = 100 * Math.exp(-0.0038 * Math.max(0, avgCpLoss));
@@ -673,23 +750,16 @@ export function finalizeCoachProfile(params: {
       ? Math.round(arr.reduce((sum, v) => sum + v, 0) / arr.length)
       : null;
 
-  const baseFallbackAcc = 55 + Math.round(scan.overallRecord.winRatePct * 0.35);
   const openingPenalty = scan.earlyLossesBeforeMove15 * 2;
+  const rawOpeningAcc = accuracyFromAvgCpLoss(avgOf(phaseLosses.opening));
 
   const phaseAccuracy = {
-    opening: Math.max(
-      25,
-      accuracyFromAvgCpLoss(avgOf(phaseLosses.opening), baseFallbackAcc) -
-        Math.min(12, openingPenalty)
-    ),
-    middlegame: accuracyFromAvgCpLoss(
-      avgOf(phaseLosses.middlegame),
-      baseFallbackAcc - 3
-    ),
-    endgame: accuracyFromAvgCpLoss(
-      avgOf(phaseLosses.endgame),
-      baseFallbackAcc - 5
-    ),
+    opening:
+      rawOpeningAcc !== null
+        ? Math.max(25, rawOpeningAcc - Math.min(12, openingPenalty))
+        : null,
+    middlegame: accuracyFromAvgCpLoss(avgOf(phaseLosses.middlegame)),
+    endgame: accuracyFromAvgCpLoss(avgOf(phaseLosses.endgame)),
   };
 
   // Build Weakest Openings (top 5: prioritize openings with >= 2 games if available)

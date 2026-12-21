@@ -148,6 +148,18 @@ describe("Server security, rate limits, share validation, and API key handling",
     const badIdRes = await fetch(`${baseUrl}/api/reviews/share/bad`);
     expect(badIdRes.status).toBe(400);
 
+    // Unified 8..32 char shareId validation rejects 6-char IDs too
+    const tooShortIdRes = await fetch(`${baseUrl}/api/reviews/share/abc123`);
+    expect(tooShortIdRes.status).toBe(400);
+
+    // Non-share routes enforce the tighter 128kb JSON body limit
+    const oversizedImportRes = await fetch(`${baseUrl}/api/import/url`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: "x".repeat(150_000) }),
+    });
+    expect(oversizedImportRes.status).toBe(413);
+
     const emptyCounts = {
       brilliant: 0,
       great: 0,

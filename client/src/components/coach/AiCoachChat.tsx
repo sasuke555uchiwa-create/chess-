@@ -1328,13 +1328,18 @@ export function AiCoachChat({
                           {bar.label}
                         </span>
                         <span className="font-mono tabular-nums font-bold text-white">
-                          {bar.value}%
+                          {bar.value !== null ? `${bar.value}%` : "—"}
                         </span>
                       </div>
                       <div className="w-full h-1.5 rounded-full bg-[var(--surface-1)] overflow-hidden">
                         <div
                           className={`h-full ${bar.colorClass} rounded-full`}
-                          style={{ width: `${Math.max(4, bar.value)}%` }}
+                          style={{
+                            width:
+                              bar.value !== null
+                                ? `${Math.max(4, bar.value)}%`
+                                : "0%",
+                          }}
                         />
                       </div>
                     </div>

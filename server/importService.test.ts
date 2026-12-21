@@ -1,8 +1,10 @@
 import axios from "axios";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  fetchChessComUserGames,
   ImportError,
   importGameFromUrl,
+  isAllowedChessComPubUrl,
   normalizePlayerLookupName,
   parseGameUrl,
   sanitizeExternalHttpsUrl,
@@ -73,6 +75,68 @@ describe("parseGameUrl", () => {
     ).toBe("https://images.chesscomfiles.com/avatar.jpg");
     expect(sanitizeExternalHttpsUrl("http://insecure.example.com/a.jpg")).toBeNull();
     expect(sanitizeExternalHttpsUrl("javascript:alert(1)")).toBeNull();
+  });
+
+  it("validates Chess.com pub archive URLs strictly and skips unsafe archive entries", async () => {
+    expect(
+      isAllowedChessComPubUrl(
+        "https://api.chess.com/pub/player/hikaru/games/2026/12"
+      )
+    ).toBe(true);
+    expect(
+      isAllowedChessComPubUrl("http://api.chess.com/pub/player/hikaru/games/2026/12")
+    ).toBe(false);
+    expect(
+      isAllowedChessComPubUrl("https://evil.example/pub/player/hikaru/games/2026/12")
+    ).toBe(false);
+    expect(
+      isAllowedChessComPubUrl("https://api.chess.com/pub/../internal/secret")
+    ).toBe(false);
+    expect(
+      isAllowedChessComPubUrl("https://user:pass@api.chess.com/pub/player/a/games")
+    ).toBe(false);
+    expect(
+      isAllowedChessComPubUrl("https://api.chess.com/callback/live/game/123")
+    ).toBe(false);
+
+    const calledUrls: string[] = [];
+    vi.spyOn(axios, "get").mockImplementation(async (url: string) => {
+      calledUrls.push(url);
+      if (url.endsWith("/games/archives")) {
+        return {
+          data: {
+            archives: [
+              "https://169.254.169.254/latest/meta-data/",
+              "https://api.chess.com/pub/player/testuser_ssrf/games/2026/12",
+            ],
+          },
+        } as unknown as Awaited<ReturnType<typeof axios.get>>;
+      }
+      if (url.endsWith("/games/2026/12")) {
+        return {
+          data: {
+            games: [
+              {
+                url: "https://www.chess.com/game/live/987654",
+                pgn: '[White "testuser_ssrf"]\n[Black "Opponent"]\n\n1. e4 e5 1-0',
+                time_class: "blitz",
+                end_time: 1766016000,
+                rated: true,
+                white: { username: "testuser_ssrf", rating: 2000, result: "win" },
+                black: { username: "Opponent", rating: 1950, result: "resigned" },
+              },
+            ],
+          },
+        } as unknown as Awaited<ReturnType<typeof axios.get>>;
+      }
+      return {
+        data: { avatar: null, title: null },
+      } as unknown as Awaited<ReturnType<typeof axios.get>>;
+    });
+
+    const result = await fetchChessComUserGames("testuser_ssrf", "en");
+    expect(result.games).toHaveLength(1);
+    expect(calledUrls.some((u) => u.includes("169.254.169.254"))).toBe(false);
   });
 
   it("attaches whiteAvatar, blackAvatar, whiteTitle, and blackTitle on Chess.com URL import", async () => {
