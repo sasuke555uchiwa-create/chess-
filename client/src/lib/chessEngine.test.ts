@@ -2,9 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chess } from "chess.js";
 import {
   analyzeGameWithStockfish,
+  classifyMove,
   classifySingleMoveFromEvals,
   computeCaps2Accuracy,
+  estimateGamePerformanceElo,
+  evalToWinProbability,
   evaluateBranchMoveWithEngine,
+  expectedAccuracyForElo,
+  formatEvalDisplay,
+  parseUciEvalScore,
   StockfishWorkerEngine,
 } from "./chessEngine";
 
@@ -808,5 +814,232 @@ describe("CAPS2 accuracy model (Harmonic + Volatility-Weighted Blend)", () => {
     );
     expect(gameScore).toBe(100);
   });
-});
 
+  it("excludes book and forced moves from computeCaps2Accuracy and analyzeGameWithStockfish", async () => {
+    const withBook = computeCaps2Accuracy(
+      [
+        { acc: 100, winBefore: 52, classification: "book" },
+        { acc: 100, winBefore: 50, classification: "book" },
+        { acc: 100, winBefore: 50, classification: "forced" },
+        { acc: 60, winBefore: 50, classification: "inaccuracy" },
+        { acc: 40, winBefore: 50, classification: "mistake" },
+      ],
+      0.45
+    );
+    const withoutBook = computeCaps2Accuracy(
+      [
+        { acc: 60, winBefore: 50, classification: "inaccuracy" },
+        { acc: 40, winBefore: 50, classification: "mistake" },
+      ],
+      0.45
+    );
+    expect(withBook).toBe(withoutBook);
+
+    // End-to-end check: 4 book plies + 2 non-book plies where White blunders on move 3
+    const pgn = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4";
+    const fakeEvalByMoveIndex = new Map<string, any>();
+    const startFen = new Chess().fen();
+    const g = new Chess();
+    const seq = ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4"];
+    const fens: string[] = [startFen];
+    for (const san of seq) {
+      g.move(san);
+      fens.push(g.fen());
+    }
+    const evals = [30, 25, 30, 25, 40, -180, -180, -180];
+    fens.forEach((f, idx) => {
+      fakeEvalByMoveIndex.set(f, {
+        evalScore: { cp: evals[idx] ?? 0, mate: null },
+        bestMoveUci: idx === 4 ? "d2d4" : "e2e4",
+        bestMoveSan: idx === 4 ? "d4" : "e4",
+        lines: [],
+      });
+    });
+
+    const fakeEngine = {
+      init: vi.fn(async () => {}),
+      evaluatePosition: vi.fn(async (fen: string) => {
+        return (
+          fakeEvalByMoveIndex.get(fen) ?? {
+            evalScore: { cp: 0, mate: null },
+            bestMoveUci: null,
+            bestMoveSan: null,
+            lines: [],
+          }
+        );
+      }),
+      terminate: vi.fn(),
+    } as unknown as StockfishWorkerEngine;
+
+    const review = await analyzeGameWithStockfish(pgn, {
+      engine: fakeEngine,
+      mode: "fast",
+    });
+    expect(review.white.counts.book).toBeGreaterThanOrEqual(2);
+    // If book moves (acc 100) were included, White's accuracy would stay much higher (~80%+)
+    expect(review.white.accuracy).toBeLessThan(65);
+  });
+
+  it("never awards brilliant when secondLine is null or shallow", () => {
+    const base = {
+      ply: 20,
+      inOpeningBook: false,
+      playedUci: "d5e6",
+      bestMoveUci: "d5e6",
+      winBefore: 55,
+      winAfter: 70,
+      cpLoss: 0,
+      evalAfter: { cp: 10000, mate: 1 },
+      color: "w" as const,
+      missedForcedMate: false,
+      opponentJustBlundered: false,
+      isCheckmate: false,
+      isSacrifice: true,
+    };
+
+    expect(classifyMove({ ...base, secondLine: null })).not.toBe("brilliant");
+    expect(
+      classifyMove({
+        ...base,
+        secondLine: { evalScore: { cp: 40, mate: null }, depth: 5 },
+      })
+    ).not.toBe("brilliant");
+    expect(
+      classifyMove({
+        ...base,
+        secondLine: { evalScore: { cp: 40, mate: null }, depth: 10 },
+      })
+    ).toBe("brilliant");
+  });
+
+  it("uses minimax-sound great criteria without noisy eval flips", () => {
+    // Losing->equal swing alone without narrow alternative or opponent blunder is not great
+    expect(
+      classifyMove({
+        ply: 24,
+        inOpeningBook: false,
+        playedUci: "e4e5",
+        bestMoveUci: "d2d4",
+        winBefore: 35,
+        winAfter: 50,
+        cpLoss: 0,
+        evalAfter: { cp: 0, mate: null },
+        color: "w",
+        missedForcedMate: false,
+        opponentJustBlundered: false,
+        isCheckmate: false,
+        isSacrifice: false,
+        secondLine: { evalScore: { cp: -60, mate: null }, depth: 10 },
+      })
+    ).toBe("best");
+
+    // Critical punishment after opponent blunder qualifies as great
+    expect(
+      classifyMove({
+        ply: 24,
+        inOpeningBook: false,
+        playedUci: "e4e5",
+        bestMoveUci: "e4e5",
+        winBefore: 60,
+        winAfter: 60,
+        cpLoss: 0,
+        evalAfter: { cp: 110, mate: null },
+        color: "w",
+        missedForcedMate: false,
+        opponentJustBlundered: true,
+        isCheckmate: false,
+        isSacrifice: false,
+        secondLine: { evalScore: { cp: 0, mate: null }, depth: 10 },
+      })
+    ).toBe("great");
+
+    // Only good move (gap >= 12%) qualifies as great
+    expect(
+      classifyMove({
+        ply: 24,
+        inOpeningBook: false,
+        playedUci: "e4e5",
+        bestMoveUci: "e4e5",
+        winBefore: 60,
+        winAfter: 60,
+        cpLoss: 0,
+        evalAfter: { cp: 110, mate: null },
+        color: "w",
+        missedForcedMate: false,
+        opponentJustBlundered: false,
+        isCheckmate: false,
+        isSacrifice: false,
+        secondLine: { evalScore: { cp: -100, mate: null }, depth: 10 },
+      })
+    ).toBe("great");
+  });
+
+  it("never lets tricky overwrite excellent moves while keeping sharp good/inaccuracy moves tricky", () => {
+    const excellentTrap = classifyMove({
+      ply: 18,
+      inOpeningBook: false,
+      playedUci: "g1f3",
+      bestMoveUci: "d2d4",
+      winBefore: 56,
+      winAfter: 54.5,
+      cpLoss: 15,
+      evalAfter: { cp: 45, mate: null },
+      color: "w",
+      missedForcedMate: false,
+      opponentJustBlundered: false,
+      isCheckmate: false,
+      isSacrifice: false,
+      opponentReplyGap: 20,
+      isSharpTactical: true,
+    });
+    expect(excellentTrap).toBe("excellent");
+
+    const goodTrap = classifyMove({
+      ply: 18,
+      inOpeningBook: false,
+      playedUci: "g1f3",
+      bestMoveUci: "d2d4",
+      winBefore: 56,
+      winAfter: 52,
+      cpLoss: 45,
+      evalAfter: { cp: 20, mate: null },
+      color: "w",
+      missedForcedMate: false,
+      opponentJustBlundered: false,
+      isCheckmate: false,
+      isSacrifice: false,
+      opponentReplyGap: 15,
+      isSharpTactical: true,
+    });
+    expect(goodTrap).toBe("tricky");
+  });
+
+  it("handles UCI score mate 0 consistently for both White and Black turns", () => {
+    const blackMated = parseUciEvalScore("info depth 1 score mate 0", "b");
+    expect(blackMated).toEqual({ cp: 10000, mate: 0 });
+    expect(evalToWinProbability(blackMated!)).toBe(100);
+    expect(formatEvalDisplay(blackMated!)).toBe("+M0");
+
+    const whiteMated = parseUciEvalScore("info depth 1 score mate 0", "w");
+    expect(whiteMated).toEqual({ cp: -10000, mate: 0 });
+    expect(evalToWinProbability(whiteMated!)).toBe(0);
+    expect(formatEvalDisplay(whiteMated!)).toBe("-M0");
+  });
+
+  it("calibrates low-accuracy Elo below 800 and anchors expected accuracy by opponent rating", () => {
+    const weakElo = estimateGamePerformanceElo(35, 230);
+    expect(weakElo).toBeGreaterThanOrEqual(200);
+    expect(weakElo).toBeLessThanOrEqual(600);
+
+    expect(expectedAccuracyForElo(800)).toBe(62);
+    expect(expectedAccuracyForElo(1200)).toBe(72);
+    expect(expectedAccuracyForElo(1600)).toBe(78);
+    expect(expectedAccuracyForElo(2000)).toBe(84);
+    expect(expectedAccuracyForElo(2400)).toBe(90);
+
+    const lowOppPerf = estimateGamePerformanceElo(62, 110, 800);
+    const highOppPerf = estimateGamePerformanceElo(62, 110, 2000);
+    expect(lowOppPerf).toBeLessThan(1200);
+    expect(highOppPerf).toBeGreaterThan(lowOppPerf);
+  });
+});

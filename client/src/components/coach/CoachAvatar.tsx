@@ -189,6 +189,19 @@ export const CoachAvatar = memo(function CoachAvatar({
         : "oneshot"
   );
   const [activeClip, setActiveClip] = useState<string>(targetClip);
+  const [posterFailed, setPosterFailed] = useState(false);
+
+  const handleImageError = (failedUrl: string) => {
+    if (failedUrl === IDLE_CALM_POSTER) {
+      setPosterFailed(true);
+      return;
+    }
+    displayedSrcRef.current = IDLE_CALM_POSTER;
+    setPreviousSrc(null);
+    setIsTransitioning(false);
+    setDisplayedSrc(IDLE_CALM_POSTER);
+    setPlaybackMode("poster");
+  };
 
   const crossFadeTo = (nextSrc: string) => {
     const prev = displayedSrcRef.current;
@@ -357,7 +370,7 @@ export const CoachAvatar = memo(function CoachAvatar({
           animationsAllowed: allowMotion,
         });
 
-  if (!persona.hasAvatarPack) {
+  if (!persona.hasAvatarPack || posterFailed) {
     const fallbackSize =
       sizeClass ||
       (variant === "bust"
@@ -405,6 +418,10 @@ export const CoachAvatar = memo(function CoachAvatar({
               alt=""
               aria-hidden="true"
               draggable={false}
+              onError={() => {
+                setPreviousSrc(null);
+                setIsTransitioning(false);
+              }}
               className="absolute inset-0 w-full h-full object-cover object-center opacity-0 transition-opacity duration-150 pointer-events-none"
             />
           )}
@@ -413,6 +430,7 @@ export const CoachAvatar = memo(function CoachAvatar({
               src={displayedSrc}
               alt={label}
               draggable={false}
+              onError={() => handleImageError(displayedSrc)}
               className="relative w-full h-full object-cover object-center transition-opacity duration-150"
             />
           )}
@@ -440,6 +458,7 @@ export const CoachAvatar = memo(function CoachAvatar({
           src={displayedSrc}
           alt={label}
           draggable={false}
+          onError={() => handleImageError(displayedSrc)}
           className={`w-full h-full object-cover object-[50%_20%] scale-[1.32] transition-opacity duration-150 ${motionClass}`}
         />
       )}

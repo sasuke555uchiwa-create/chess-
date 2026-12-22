@@ -82,6 +82,26 @@ export function AppHeader({
   const activeMeta =
     SECTION_NAV_ITEMS.find((i) => i.id === activeSection) ?? SECTION_NAV_ITEMS[0];
 
+  const safePhotoUrl = React.useMemo(() => {
+    const raw = user?.photoURL?.trim();
+    if (!raw) return null;
+    if (raw.startsWith("https://") || raw.startsWith("/")) {
+      return raw;
+    }
+    return null;
+  }, [user?.photoURL]);
+
+  const [photoFailed, setPhotoFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    setPhotoFailed(false);
+  }, [safePhotoUrl]);
+
+  const userInitial = (user?.displayName || user?.email || "")
+    .trim()
+    .charAt(0)
+    .toUpperCase();
+
   return (
     <header className="h-12 sm:h-14 border-b border-[var(--border-subtle)] surface-glass sticky top-0 z-30 shrink-0 shadow-[var(--rim-highlight)]">
       <div className="max-w-[1360px] mx-auto w-full h-full px-2.5 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-2">
@@ -320,16 +340,20 @@ export function AppHeader({
                 data-testid="user-menu-button"
                 className="btn-chess-secondary px-1.5 py-1 sm:px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
-                {user.photoURL ? (
+                {safePhotoUrl && !photoFailed ? (
                   <img
-                    src={user.photoURL}
+                    src={safePhotoUrl}
                     alt={user.displayName || t("nav.defaultUser")}
                     referrerPolicy="no-referrer"
+                    onError={() => setPhotoFailed(true)}
                     className="w-5 h-5 rounded-full object-cover border border-white/20 shrink-0"
                   />
                 ) : (
-                  <span className="w-5 h-5 rounded-full bg-[#81B64C]/25 text-[#A7E16C] flex items-center justify-center shrink-0">
-                    <UserIcon className="w-3 h-3" />
+                  <span
+                    data-testid="user-avatar-fallback"
+                    className="w-5 h-5 rounded-full bg-[#81B64C]/25 border border-[#81B64C]/40 text-[#A7E16C] flex items-center justify-center text-[10px] font-bold leading-none shrink-0"
+                  >
+                    {userInitial || <UserIcon className="w-3 h-3" />}
                   </span>
                 )}
                 <span className="hidden sm:inline truncate max-w-[120px] text-white">

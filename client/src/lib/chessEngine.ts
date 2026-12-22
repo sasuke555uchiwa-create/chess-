@@ -146,6 +146,9 @@ function getRemainingNonKingMaterial(fen: string): number {
 
 export function evalToWinProbability(score: EvalScore): number {
   if (score.mate !== null) {
+    if (score.mate === 0) {
+      return score.cp >= 0 ? 100 : 0;
+    }
     return score.mate > 0 ? 100 : 0;
   }
   const clamped = Math.max(-1500, Math.min(1500, score.cp));
@@ -155,11 +158,39 @@ export function evalToWinProbability(score: EvalScore): number {
 
 export function formatEvalDisplay(score: EvalScore): string {
   if (score.mate !== null) {
+    if (score.mate === 0) {
+      return score.cp >= 0 ? "+M0" : "-M0";
+    }
     return score.mate > 0 ? `+M${score.mate}` : `-M${Math.abs(score.mate)}`;
   }
   const pawns = score.cp / 100;
   if (Math.abs(pawns) < 0.05) return "0.0";
   return `${pawns > 0 ? "+" : ""}${pawns.toFixed(1)}`;
+}
+
+export function parseUciEvalScore(
+  line: string,
+  turn: "w" | "b"
+): EvalScore | null {
+  const cpMatch = line.match(/\bscore cp (-?\d+)/);
+  const mateMatch = line.match(/\bscore mate (-?\d+)/);
+  if (!cpMatch && !mateMatch) return null;
+
+  const sign = turn === "w" ? 1 : -1;
+  if (mateMatch) {
+    const rawMate = Number(mateMatch[1]);
+    if (rawMate === 0) {
+      // Side to move is checkmated, so the opponent has won
+      const winnerSign = turn === "w" ? -1 : 1;
+      return { cp: winnerSign * 10000, mate: 0 };
+    }
+    return {
+      cp: (rawMate < 0 ? -10000 : 10000) * sign,
+      mate: rawMate * sign,
+    };
+  }
+
+  return { cp: Number(cpMatch![1]) * sign, mate: null };
 }
 
 function uciLineToSan(fen: string, uciMoves: string[]): string[] {
@@ -195,7 +226,7 @@ export interface ClassifyMoveParams {
   opponentJustBlundered: boolean;
   isCheckmate: boolean;
   isForced?: boolean;
-  secondLine?: { evalScore: EvalScore } | null;
+  secondLine?: { evalScore: EvalScore; depth?: number } | null;
   isSacrifice: boolean;
   /** Gap in win% between opponent's best and 2nd-best reply (high gap = sharp trap / tricky move) */
   opponentReplyGap?: number | null;
@@ -339,15 +370,23 @@ export function classifyMove(params: ClassifyMoveParams): MoveClassification {
     ((color === "w" && evalAfter.mate > 0) ||
       (color === "b" && evalAfter.mate < 0));
 
-  // Brilliant (!!): best or excellent sacrifice, sound after (winAfter >= 45),
-  // and not already completely winning via the 2nd-best alternative
+  // Brilliant (!!): best or excellent sacrifice verified with MultiPV line 2,
+  // sound after (winAfter >= 45), and not already completely winning via the 2nd-best alternative
+  const MIN_BRILLIANT_DEPTH = 8;
+  const hasVerifiedSecondLine =
+    secondLine !== undefined &&
+    secondLine !== null &&
+    (secondLine.depth === undefined || secondLine.depth >= MIN_BRILLIANT_DEPTH);
   const noWinningAlternative =
-    !secondLine ||
-    (secondWinBefore !== null && secondWinBefore < 88) ||
-    (secondCpBefore !== null && secondCpBefore < 450);
-  const mateWithoutMateAlternative = playerMateAfter && !secondIsForcedMate;
+    hasVerifiedSecondLine &&
+    secondWinBefore !== null &&
+    secondWinBefore < 85 &&
+    (secondCpBefore === null || secondCpBefore < 450);
+  const mateWithoutMateAlternative =
+    hasVerifiedSecondLine && playerMateAfter && !secondIsForcedMate;
 
   const qualifiesBrilliant =
+    hasVerifiedSecondLine &&
     (isEngineTop || winDrop <= 2.0) &&
     isSacrifice &&
     winAfter >= 45 &&
@@ -357,40 +396,41 @@ export function classifyMove(params: ClassifyMoveParams): MoveClassification {
     return "brilliant";
   }
 
-  // Great (!): only good move (gap >= 12%) or flipped losing/equal evaluation
+  // Great (!): only good move (gap >= 12%) or critical punishment after opponent mistake
   const isOnlyGoodMove =
     secondWinBefore !== null && winBefore - secondWinBefore >= 12;
-  const flippedLosingToEqual = winBefore < 40 && winAfter >= 46;
-  const flippedEqualToWinning = winBefore <= 58 && winAfter >= 72;
+  const isCriticalPunishment =
+    opponentJustBlundered &&
+    winDrop <= 1.5 &&
+    winAfter >= 45 &&
+    (secondWinBefore === null || winBefore - secondWinBefore >= 8);
 
   if (
     winDrop <= 1.5 &&
-    ((isOnlyGoodMove && winAfter >= 25) ||
-      flippedLosingToEqual ||
-      flippedEqualToWinning)
+    ((isOnlyGoodMove && winAfter >= 25) || isCriticalPunishment)
   ) {
     return "great";
   }
 
   // Chess.com Expected Points V2 thresholds
   if (isEngineTop || (cpLoss <= 5 && winDrop <= 0.5)) return "best";
+  if (winDrop <= 2.0) return "excellent";
 
-  // Tricky / Interesting (!?): playable practical move that poses a sharp trap
-  // (forces a narrow opponent defense or creates a sharp sacrifice/tactical complication)
+  // Tricky / Interesting (!?): playable practical move (good / mild inaccuracy)
+  // that poses a sharp trap without overwriting best or excellent moves
   const posesSharpTrap =
     (opponentReplyGap !== null && opponentReplyGap >= 11) ||
     (isSacrifice && winAfter >= 35) ||
     (isSharpTactical && opponentReplyGap !== null && opponentReplyGap >= 6);
   if (
     posesSharpTrap &&
-    winDrop <= 7.5 &&
+    winDrop <= 8.0 &&
     winAfter >= 32 &&
     !missedForcedMate
   ) {
     return "tricky";
   }
 
-  if (winDrop <= 2.0) return "excellent";
   if (winDrop <= 5.0) return "good";
 
   // Missed Win ("أضاعت فرصة"): failed to convert forced mate, decisive winning advantage,
@@ -1449,22 +1489,15 @@ export class StockfishWorkerEngine {
         if (line.startsWith("info ") && line.includes(" score ")) {
           const depthMatch = line.match(/\bdepth (\d+)/);
           const pvIdxMatch = line.match(/\bmultipv (\d+)/);
-          const cpMatch = line.match(/\bscore cp (-?\d+)/);
-          const mateMatch = line.match(/\bscore mate (-?\d+)/);
           const pvMatch = line.match(/\bpv (.+)$/);
 
           const pvIdx = pvIdxMatch ? Number(pvIdxMatch[1]) : 1;
           const infoDepth = depthMatch ? Number(depthMatch[1]) : depth;
 
-          const sign = turn === "w" ? 1 : -1;
-          const evalScore: EvalScore = mateMatch
-            ? {
-                cp: mateMatch[1].startsWith("-")
-                  ? -10000 * sign
-                  : 10000 * sign,
-                mate: Number(mateMatch[1]) * sign,
-              }
-            : { cp: (cpMatch ? Number(cpMatch[1]) : 0) * sign, mate: null };
+          const evalScore: EvalScore = parseUciEvalScore(line, turn) ?? {
+            cp: 0,
+            mate: null,
+          };
 
           const pvUci = pvMatch ? pvMatch[1].trim().split(/\s+/) : [];
           linesMap.set(pvIdx, {
@@ -1532,7 +1565,11 @@ function emptyCounts(): Record<MoveClassification, number> {
 }
 
 export function computeCaps2Accuracy(
-  entries: Array<{ acc: number; winBefore: number }>,
+  entries: Array<{
+    acc: number;
+    winBefore: number;
+    classification?: MoveClassification;
+  }>,
   harmonicShare = 0.5
 ): number {
   if (entries.length === 0) return 0;
@@ -1540,7 +1577,8 @@ export function computeCaps2Accuracy(
   let harmonicDenom = 0;
   let totalWeight = 0;
 
-  for (const { acc, winBefore } of entries) {
+  for (const { acc, winBefore, classification } of entries) {
+    if (classification === "book" || classification === "forced") continue;
     let w = 1.0;
     if (winBefore >= 25 && winBefore <= 75) {
       w = 1.5;
@@ -1562,15 +1600,42 @@ export function computeCaps2Accuracy(
   return Math.round(finalAcc * 10) / 10;
 }
 
+const EXPECTED_ACCURACY_BANDS: ReadonlyArray<readonly [number, number]> = [
+  [800, 62],
+  [1200, 72],
+  [1600, 78],
+  [2000, 84],
+  [2400, 90],
+];
+
+export function expectedAccuracyForElo(opponentElo: number): number {
+  if (opponentElo <= EXPECTED_ACCURACY_BANDS[0][0]) {
+    return EXPECTED_ACCURACY_BANDS[0][1];
+  }
+  const last = EXPECTED_ACCURACY_BANDS[EXPECTED_ACCURACY_BANDS.length - 1];
+  if (opponentElo >= last[0]) {
+    return last[1];
+  }
+  for (let i = 0; i < EXPECTED_ACCURACY_BANDS.length - 1; i++) {
+    const [e1, a1] = EXPECTED_ACCURACY_BANDS[i];
+    const [e2, a2] = EXPECTED_ACCURACY_BANDS[i + 1];
+    if (opponentElo >= e1 && opponentElo <= e2) {
+      const t = (opponentElo - e1) / (e2 - e1);
+      return a1 + t * (a2 - a1);
+    }
+  }
+  return 78;
+}
+
 export function estimateGamePerformanceElo(
   weightedAccuracy: number,
   acpl: number,
   opponentElo?: number | null
 ): number {
   const clampedAcc = Math.max(0, Math.min(100, weightedAccuracy));
-  const clampedAcpl = Math.max(0, Math.min(250, acpl));
-  const eloFromAcc = 800 + Math.pow(clampedAcc / 100, 1.35) * 2200;
-  const eloFromAcpl = 2950 - clampedAcpl * 10;
+  const clampedAcpl = Math.max(0, Math.min(500, acpl));
+  const eloFromAcc = 100 + Math.pow(clampedAcc / 100, 2.35) * 2900;
+  const eloFromAcpl = Math.max(100, 2850 - clampedAcpl * 13);
   let blended = 0.65 * eloFromAcc + 0.35 * eloFromAcpl;
 
   if (
@@ -1578,11 +1643,12 @@ export function estimateGamePerformanceElo(
     Number.isFinite(opponentElo) &&
     opponentElo >= 400
   ) {
-    const oppAnchored = opponentElo + (clampedAcc - 80) * 18;
+    const expectedAcc = expectedAccuracyForElo(opponentElo);
+    const oppAnchored = opponentElo + (clampedAcc - expectedAcc) * 18;
     blended = 0.65 * blended + 0.35 * oppAnchored;
   }
 
-  return Math.max(400, Math.min(3300, Math.round(blended / 10) * 10));
+  return Math.max(200, Math.min(3300, Math.round(blended / 10) * 10));
 }
 
 const avgOrNull = (arr: number[]): number | null =>
@@ -1771,7 +1837,7 @@ export function classifySingleMoveFromEvals(
     isForced ||
     (playerWinBefore >= 96 && playerWinAfter >= 96) ||
     (playerHadForcedMate && playerHasForcedMate);
-  const acplLoss = alreadyCompletelyWinning ? 0 : Math.min(200, cpLoss);
+  const acplLoss = alreadyCompletelyWinning ? 0 : Math.min(500, cpLoss);
 
   const explanationAr = buildMoveExplanation({
     classification,
@@ -2247,18 +2313,25 @@ export async function analyzeGameWithStockfish(
           isErrorMove && isTimeTroubleClock(clockSec, clockInfo.baseSeconds),
       };
 
+      const excludeFromAccuracy =
+        analyzedMove.classification === "book" ||
+        analyzedMove.classification === "forced";
       if (step.color === "w") {
         whiteCounts[analyzedMove.classification]++;
-        const entry = { acc: moveAcc, winBefore: playerWinBefore };
-        whiteMoveEntries.push(entry);
-        whiteCpLosses.push(acplLoss);
-        whitePhase[phaseKey].push(entry);
+        if (!excludeFromAccuracy) {
+          const entry = { acc: moveAcc, winBefore: playerWinBefore };
+          whiteMoveEntries.push(entry);
+          whiteCpLosses.push(acplLoss);
+          whitePhase[phaseKey].push(entry);
+        }
       } else {
         blackCounts[analyzedMove.classification]++;
-        const entry = { acc: moveAcc, winBefore: playerWinBefore };
-        blackMoveEntries.push(entry);
-        blackCpLosses.push(acplLoss);
-        blackPhase[phaseKey].push(entry);
+        if (!excludeFromAccuracy) {
+          const entry = { acc: moveAcc, winBefore: playerWinBefore };
+          blackMoveEntries.push(entry);
+          blackCpLosses.push(acplLoss);
+          blackPhase[phaseKey].push(entry);
+        }
       }
 
       prevClassification = analyzedMove.classification;
