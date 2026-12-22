@@ -88,6 +88,7 @@ interface AiCoachChatProps {
   onRequestReanalyze: () => void;
   onAnalyzeSampleGame: (game: CoachSampleGame) => void;
   onPracticeSampleGame?: (game: CoachSampleGame) => void;
+  onPlaySampleGameVsBot?: (game: CoachSampleGame) => void;
   onOpenLearn: () => void;
   onOpenSettings?: () => void;
 }
@@ -266,12 +267,14 @@ function CitedSampleGameCard({
   pieceStyle = "neo",
   onAnalyzeSampleGame,
   onPracticeSampleGame,
+  onPlaySampleGameVsBot,
 }: {
   game: CoachSampleGame;
   themeKey?: BoardThemeKey;
   pieceStyle?: PieceStyleKey;
   onAnalyzeSampleGame: (game: CoachSampleGame) => void;
   onPracticeSampleGame?: (game: CoachSampleGame) => void;
+  onPlaySampleGameVsBot?: (game: CoachSampleGame) => void;
 }) {
   const { t } = useLanguage();
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -420,6 +423,18 @@ function CitedSampleGameCard({
             <span>{t("coach2.summary.analyzeOnBoard")}</span>
           </button>
 
+          {onPlaySampleGameVsBot && (
+            <button
+              type="button"
+              onClick={() => onPlaySampleGameVsBot(game)}
+              data-testid={`coach-cited-bot-${game.id}`}
+              className="px-2.5 py-1.5 rounded bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[#81B64C]/40 text-xs font-semibold text-[#A7E16C] whitespace-nowrap inline-flex items-center gap-1"
+            >
+              <Swords className="w-3.5 h-3.5 shrink-0" />
+              <span>{t("playBot.launchShort")}</span>
+            </button>
+          )}
+
           {game.url && (
             <a
               href={game.url}
@@ -514,6 +529,7 @@ export function AiCoachChat({
   onRequestReanalyze,
   onAnalyzeSampleGame,
   onPracticeSampleGame,
+  onPlaySampleGameVsBot,
   onOpenLearn,
   onOpenSettings,
 }: AiCoachChatProps) {
@@ -1524,6 +1540,17 @@ export function AiCoachChat({
                             <Play className="w-3 h-3 fill-current shrink-0" />
                             <span>{t("coach2.summary.analyzeOnBoard")}</span>
                           </button>
+                          {onPlaySampleGameVsBot && (
+                            <button
+                              type="button"
+                              onClick={() => onPlaySampleGameVsBot(game)}
+                              data-testid={`coach-sample-bot-${game.id}`}
+                              className="px-2 py-1 rounded bg-[var(--surface-1)] hover:bg-[var(--surface-3)] border border-[#81B64C]/40 text-[11px] font-semibold text-[#A7E16C] whitespace-nowrap inline-flex items-center gap-1"
+                            >
+                              <Swords className="w-3 h-3 shrink-0" />
+                              <span>{t("playBot.launchShort")}</span>
+                            </button>
+                          )}
                           {game.url && (
                             <a
                               href={game.url}
@@ -1751,6 +1778,7 @@ export function AiCoachChat({
                                   pieceStyle={pieceStyle}
                                   onAnalyzeSampleGame={onAnalyzeSampleGame}
                                   onPracticeSampleGame={onPracticeSampleGame}
+                                  onPlaySampleGameVsBot={onPlaySampleGameVsBot}
                                 />
                               ))}
                             </div>

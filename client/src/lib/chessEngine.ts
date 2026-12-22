@@ -1023,6 +1023,13 @@ export function supportsMultiThreadedStockfish(): boolean {
   );
 }
 
+export interface BotEngineOptions {
+  skillLevel?: number;
+  limitStrength?: boolean;
+  uciElo?: number;
+  maxMovetimeMs?: number;
+}
+
 export class StockfishWorkerEngine {
   private worker: Worker | null = null;
   private readyPromise: Promise<void> | null = null;
@@ -1030,6 +1037,9 @@ export class StockfishWorkerEngine {
   private multiThreaded = false;
   private isSearching = false;
   private lastMultiPv: number | null = null;
+  private lastSkillLevel: number | null = null;
+  private lastLimitStrength: boolean | null = null;
+  private lastUciElo: number | null = null;
   private runtimeErrorHandler: ((err: Error) => void) | null = null;
   private bestMoveWaiters: Array<() => void> = [];
   private bootTimeoutMs: number;
@@ -1075,6 +1085,9 @@ export class StockfishWorkerEngine {
     this.readyPromise = null;
     this.isSearching = false;
     this.lastMultiPv = null;
+    this.lastSkillLevel = null;
+    this.lastLimitStrength = null;
+    this.lastUciElo = null;
     this.runtimeErrorHandler = null;
     this.setReadyState(false);
     this.notifyBestMoveWaiters();
@@ -1127,6 +1140,9 @@ export class StockfishWorkerEngine {
         this.multiThreaded = enableThreads;
         this.isSearching = false;
         this.lastMultiPv = null;
+        this.lastSkillLevel = null;
+        this.lastLimitStrength = null;
+        this.lastUciElo = null;
 
         let gotUciOk = false;
 
@@ -1338,10 +1354,11 @@ export class StockfishWorkerEngine {
     depth = 12,
     multiPv = 2,
     timeoutMs = 15000,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    botOptions?: BotEngineOptions
   ): Promise<PositionEvalResult> {
     const task = this.queue.then(() =>
-      this.runEvaluation(fen, depth, multiPv, timeoutMs, signal)
+      this.runEvaluation(fen, depth, multiPv, timeoutMs, signal, botOptions)
     );
     this.queue = task.catch(() => undefined);
     return task;
@@ -1352,7 +1369,8 @@ export class StockfishWorkerEngine {
     depth: number,
     multiPv: number,
     timeoutMs: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    botOptions?: BotEngineOptions
   ): Promise<PositionEvalResult> {
     if (signal?.aborted) {
       throw new DOMException("Aborted", "AbortError");
@@ -1410,7 +1428,10 @@ export class StockfishWorkerEngine {
 
     const activeWorker = worker;
     const turn = fen.split(" ")[1] === "b" ? "b" : "w";
-    const searchBudgetMs = Math.max(2500, timeoutMs - 2000);
+    const searchBudgetMs =
+      botOptions?.maxMovetimeMs !== undefined
+        ? Math.max(250, Math.min(timeoutMs - 500, botOptions.maxMovetimeMs))
+        : Math.max(2500, timeoutMs - 2000);
 
     return new Promise<PositionEvalResult>((resolve, reject) => {
       const linesMap = new Map<number, EngineLine>();
@@ -1524,6 +1545,33 @@ export class StockfishWorkerEngine {
 
       try {
         activeWorker.addEventListener("message", onMessage);
+        const desiredLimit = Boolean(botOptions?.limitStrength);
+        const desiredSkill =
+          typeof botOptions?.skillLevel === "number"
+            ? Math.max(0, Math.min(20, Math.round(botOptions.skillLevel)))
+            : 20;
+        if (this.lastLimitStrength !== desiredLimit) {
+          activeWorker.postMessage(
+            `setoption name UCI_LimitStrength value ${desiredLimit ? "true" : "false"}`
+          );
+          this.lastLimitStrength = desiredLimit;
+        }
+        if (desiredLimit && typeof botOptions?.uciElo === "number") {
+          const clampedElo = Math.max(
+            1320,
+            Math.min(3190, Math.round(botOptions.uciElo))
+          );
+          if (this.lastUciElo !== clampedElo) {
+            activeWorker.postMessage(`setoption name UCI_Elo value ${clampedElo}`);
+            this.lastUciElo = clampedElo;
+          }
+        }
+        if (this.lastSkillLevel !== desiredSkill) {
+          activeWorker.postMessage(
+            `setoption name Skill Level value ${desiredSkill}`
+          );
+          this.lastSkillLevel = desiredSkill;
+        }
         if (this.lastMultiPv !== multiPv) {
           activeWorker.postMessage(`setoption name MultiPV value ${multiPv}`);
           this.lastMultiPv = multiPv;

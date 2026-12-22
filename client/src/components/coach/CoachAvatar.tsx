@@ -158,6 +158,7 @@ export const CoachAvatar = memo(function CoachAvatar({
   const queueStateRef = useRef<CoachQueueState>({
     isAnimating: false,
     playingClip: isLoopingClip ? targetClip : "idle_calm",
+    playingTriggerKey: null,
     pendingReaction: null,
     restingLoopClip: "idle_calm",
   });
@@ -192,6 +193,18 @@ export const CoachAvatar = memo(function CoachAvatar({
   const [posterFailed, setPosterFailed] = useState(false);
 
   const handleImageError = (failedUrl: string) => {
+    clearReturnTimer();
+    isAnimatingRef.current = false;
+    pendingReactionRef.current = null;
+    queueStateRef.current = {
+      ...queueStateRef.current,
+      isAnimating: false,
+      playingClip: null,
+      playingTriggerKey: null,
+      pendingReaction: null,
+      restingLoopClip: "idle_calm",
+    };
+
     if (failedUrl === IDLE_CALM_POSTER) {
       setPosterFailed(true);
       return;
@@ -200,6 +213,7 @@ export const CoachAvatar = memo(function CoachAvatar({
     setPreviousSrc(null);
     setIsTransitioning(false);
     setDisplayedSrc(IDLE_CALM_POSTER);
+    setActiveClip("idle_calm");
     setPlaybackMode("poster");
   };
 
@@ -271,6 +285,7 @@ export const CoachAvatar = memo(function CoachAvatar({
       queueStateRef.current = {
         isAnimating: false,
         playingClip: "idle_calm",
+        playingTriggerKey: null,
         pendingReaction: null,
         restingLoopClip: "idle_calm",
       };
@@ -295,6 +310,7 @@ export const CoachAvatar = memo(function CoachAvatar({
       queueStateRef.current = {
         isAnimating: false,
         playingClip: targetClip,
+        playingTriggerKey: triggerKey,
         pendingReaction: null,
         restingLoopClip: targetClip,
       };
@@ -358,6 +374,15 @@ export const CoachAvatar = memo(function CoachAvatar({
         window.clearTimeout(returnIdleTimerRef.current);
         returnIdleTimerRef.current = null;
       }
+      isAnimatingRef.current = false;
+      pendingReactionRef.current = null;
+      queueStateRef.current = {
+        ...queueStateRef.current,
+        isAnimating: false,
+        playingClip: null,
+        playingTriggerKey: null,
+        pendingReaction: null,
+      };
     };
   }, []);
 
@@ -427,6 +452,7 @@ export const CoachAvatar = memo(function CoachAvatar({
           )}
           {displayedSrc && (
             <img
+              key={displayedSrc}
               src={displayedSrc}
               alt={label}
               draggable={false}
@@ -455,6 +481,7 @@ export const CoachAvatar = memo(function CoachAvatar({
     >
       {displayedSrc && (
         <img
+          key={displayedSrc}
           src={displayedSrc}
           alt={label}
           draggable={false}

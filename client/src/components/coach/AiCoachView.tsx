@@ -38,6 +38,7 @@ interface AiCoachViewProps {
   onChatUpdate: (session: CoachChatSession) => void;
   onAnalyzeSampleGame: (game: CoachSampleGame) => void;
   onPracticeSampleGame?: (game: CoachSampleGame) => void;
+  onPlaySampleGameVsBot?: (game: CoachSampleGame) => void;
   onOpenLearn: () => void;
   onOpenSettings?: () => void;
 }
@@ -58,6 +59,7 @@ export function AiCoachView({
   onChatUpdate,
   onAnalyzeSampleGame,
   onPracticeSampleGame,
+  onPlaySampleGameVsBot,
   onOpenLearn,
   onOpenSettings,
 }: AiCoachViewProps) {
@@ -266,6 +268,7 @@ export function AiCoachView({
           }}
           onAnalyzeSampleGame={onAnalyzeSampleGame}
           onPracticeSampleGame={onPracticeSampleGame}
+          onPlaySampleGameVsBot={onPlaySampleGameVsBot}
           onOpenLearn={onOpenLearn}
           onOpenSettings={onOpenSettings}
         />

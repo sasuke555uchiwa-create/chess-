@@ -178,6 +178,12 @@ import { MobileMatchReportSheet } from "@/components/review/mobile/MobileMatchRe
 import { MobileMoveStrip } from "@/components/review/mobile/MobileMoveStrip";
 import { MobileReviewActionBar } from "@/components/review/mobile/MobileReviewActionBar";
 import { MobileReviewToolsSheet } from "@/components/review/mobile/MobileReviewToolsSheet";
+import {
+  PlayVsBotModal,
+  STANDARD_START_FEN,
+  type PlayVsBotLaunchState,
+} from "@/components/play/PlayVsBotModal";
+import { resolveSampleBlunderPreview } from "@/components/coach/coachMarkdownUtils";
 
 type ActiveModal = "import" | "history" | "settings" | "puzzles" | null;
 type AnalyzeSubTab = "board" | "linked";
@@ -242,6 +248,7 @@ export default function Home() {
   const [learnPreferredTrigger, setLearnPreferredTrigger] = useState(0);
   const [learnFocusWeakest, setLearnFocusWeakest] = useState(false);
   const [learnDrillFocused, setLearnDrillFocused] = useState(false);
+  const [botLaunch, setBotLaunch] = useState<PlayVsBotLaunchState | null>(null);
   useEffect(() => {
     if (activeSection !== "learn" && learnDrillFocused) {
       setLearnDrillFocused(false);
@@ -1646,6 +1653,49 @@ export default function Home() {
     [handleLoadAndAnalyze, resolveSampleBlunderPly]
   );
 
+  const handlePlaySampleGameVsBot = useCallback((game: CoachSampleGame) => {
+    const preview = resolveSampleBlunderPreview(game);
+    let targetFen = preview?.fenBefore ?? STANDARD_START_FEN;
+    if (!preview && game.pgn) {
+      try {
+        const parsed = parsePgnGame(game.pgn, languageRef.current);
+        const last = parsed.moves[parsed.moves.length - 1];
+        if (last?.fenAfter) {
+          targetFen = last.fenAfter;
+        }
+      } catch {
+        // fallback to standard start
+      }
+    }
+    setBotLaunch({
+      startFen: targetFen,
+      defaultSide: game.userColor,
+      title: game.openingName,
+      eco: game.eco,
+    });
+  }, []);
+
+  const handleReviewBotGame = useCallback(
+    (pgn: string) => {
+      setBotLaunch(null);
+      setActiveSection("analyze");
+      setAnalyzeSubTab("board");
+      setPgnInput(pgn);
+      void handleLoadAndAnalyze(pgn, true, { source: "pgn" });
+    },
+    [handleLoadAndAnalyze]
+  );
+
+  const handlePlayFromHere = useCallback(() => {
+    const activeOpening = review?.opening ?? detectedOpening ?? null;
+    setBotLaunch({
+      startFen: activeFen,
+      defaultSide: "current",
+      title: activeOpening?.nameAr || review?.headers?.White || undefined,
+      eco: activeOpening?.eco || undefined,
+    });
+  }, [activeFen, detectedOpening, review]);
+
   const effectiveLearnGames = useMemo<ExternalLinkedGame[]>(() => {
     const existingIds = new Set(linkedGames.map((g) => g.id));
     const extraFromCoach: ExternalLinkedGame[] = [];
@@ -2992,6 +3042,9 @@ export default function Home() {
               setAnalyzeSubTab("linked");
             }}
             onDrillFocusChange={setLearnDrillFocused}
+            onReviewBotGame={handleReviewBotGame}
+            selectedCoachId={prefs.selectedCoachId}
+            coachUseGif={prefs.coachUseGif}
           />
         ) : activeSection === "puzzles" ? (
           <PuzzlesView
@@ -3030,6 +3083,7 @@ export default function Home() {
               onChatUpdate={handleCoachChatUpdate}
               onAnalyzeSampleGame={handleAnalyzeSampleGame}
               onPracticeSampleGame={handlePracticeSampleGame}
+              onPlaySampleGameVsBot={handlePlaySampleGameVsBot}
               onOpenLearn={() => {
                 setLearnPreferredCourseId("from_my_games");
                 setLearnFocusWeakest(true);
@@ -3670,6 +3724,7 @@ export default function Home() {
             coachUseGif={prefs.coachUseGif}
             showCoachAvatar={prefs.showCoachAvatar}
             onUpdateCoachPrefs={updatePrefs}
+            onPlayFromHere={handlePlayFromHere}
           />
         </div>
 
@@ -3704,6 +3759,7 @@ export default function Home() {
           }
           onOpenReport={() => setMobileShowReport(true)}
           onApplyBestMove={handleApplyBestMove}
+          onPlayFromHere={handlePlayFromHere}
         />
 
         {/* Two-step Post-Analysis Mobile Match Summary Report */}
@@ -3953,6 +4009,24 @@ export default function Home() {
         onClose={() => setActiveModal(null)}
         onUpdatePuzzle={handleUpdatePuzzle}
         onDeletePuzzle={handleDeletePuzzle}
+      />
+
+      <PlayVsBotModal
+        open={Boolean(botLaunch)}
+        startFen={botLaunch?.startFen ?? STANDARD_START_FEN}
+        defaultSide={botLaunch?.defaultSide ?? "current"}
+        title={botLaunch?.title}
+        eco={botLaunch?.eco}
+        themeKey={prefs.boardTheme}
+        pieceStyle={prefs.pieceStyle}
+        soundPack={prefs.soundPack}
+        soundEnabled={prefs.soundEnabled}
+        animationsEnabled={prefs.animationsEnabled}
+        showCoordinates={prefs.showCoordinates}
+        selectedCoachId={prefs.selectedCoachId}
+        coachUseGif={prefs.coachUseGif}
+        onClose={() => setBotLaunch(null)}
+        onReviewPlayedGame={handleReviewBotGame}
       />
     </div>
   );

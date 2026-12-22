@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   finishCoachClip,
   requestCoachClip,
+  resetCoachQueue,
   type CoachQueueState,
 } from "./coachAnimationQueue";
 
@@ -97,5 +98,60 @@ describe("coachAnimationQueue", () => {
     const done = finishCoachClip(reqLoop.nextState, isLooping);
     expect(done.action).toEqual({ type: "play_loop", clip: "thinking" });
     expect(done.nextState.isAnimating).toBe(false);
+  });
+
+  it("replays the same clip type when pending triggerKey differs from playingTriggerKey", () => {
+    const initial: CoachQueueState = {
+      isAnimating: false,
+      playingClip: "idle_calm",
+      playingTriggerKey: null,
+      pendingReaction: null,
+      restingLoopClip: "idle_calm",
+    };
+
+    const first = requestCoachClip(initial, "facepalm", "ply-6", false);
+    expect(first.action).toEqual({
+      type: "play_oneshot",
+      clip: "facepalm",
+      triggerKey: "ply-6",
+    });
+    expect(first.nextState.playingTriggerKey).toBe("ply-6");
+
+    // Second consecutive blunder arrives with a distinct triggerKey while first plays
+    const second = requestCoachClip(first.nextState, "facepalm", "ply-8", false);
+    expect(second.action.type).toBe("enqueue_only");
+    expect(second.nextState.pendingReaction).toEqual({
+      clip: "facepalm",
+      triggerKey: "ply-8",
+    });
+
+    const afterFirst = finishCoachClip(second.nextState, isLooping);
+    expect(afterFirst.action).toEqual({
+      type: "play_oneshot",
+      clip: "facepalm",
+      triggerKey: "ply-8",
+    });
+    expect(afterFirst.nextState.isAnimating).toBe(true);
+    expect(afterFirst.nextState.playingTriggerKey).toBe("ply-8");
+    expect(afterFirst.nextState.pendingReaction).toBeNull();
+  });
+
+  it("unlocks isAnimating and clears playing/pending slots cleanly on reset", () => {
+    const reset = resetCoachQueue();
+    expect(reset).toEqual({
+      isAnimating: false,
+      playingClip: null,
+      playingTriggerKey: null,
+      pendingReaction: null,
+      restingLoopClip: "idle_calm",
+    });
+
+    const next = requestCoachClip(reset, "celebrate", "ply-10", false);
+    expect(next.action).toEqual({
+      type: "play_oneshot",
+      clip: "celebrate",
+      triggerKey: "ply-10",
+    });
+    expect(next.nextState.isAnimating).toBe(true);
   });
 });

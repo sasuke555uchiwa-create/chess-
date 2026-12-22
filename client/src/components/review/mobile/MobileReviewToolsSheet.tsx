@@ -13,6 +13,7 @@ import {
   SmilePlus,
   Sparkles,
   Star,
+  Swords,
   X,
 } from "lucide-react";
 import { Drawer } from "vaul";
@@ -49,6 +50,7 @@ interface MobileReviewToolsSheetProps {
   onReanalyze: () => void;
   onOpenReport: () => void;
   onApplyBestMove: (uci: string) => void;
+  onPlayFromHere?: () => void;
 }
 
 export const MobileReviewToolsSheet = memo(function MobileReviewToolsSheet({
@@ -75,6 +77,7 @@ export const MobileReviewToolsSheet = memo(function MobileReviewToolsSheet({
   onReanalyze,
   onOpenReport,
   onApplyBestMove,
+  onPlayFromHere,
 }: MobileReviewToolsSheetProps) {
   const { t } = useLanguage();
   const [sheetTab, setSheetTab] = useState<ToolsSheetView>("tools");
@@ -281,6 +284,21 @@ export const MobileReviewToolsSheet = memo(function MobileReviewToolsSheet({
                     <span className="truncate">{t("analysis.reanalyze")}</span>
                   </button>
                 </div>
+
+                {onPlayFromHere && (
+                  <button
+                    type="button"
+                    data-testid="mobile-tools-play-bot-btn"
+                    onClick={() => {
+                      onOpenChange(false);
+                      onPlayFromHere();
+                    }}
+                    className="w-full btn-chess-primary py-2.5 px-3 text-xs font-extrabold flex items-center justify-center gap-2"
+                  >
+                    <Swords className="w-4 h-4" />
+                    <span>{t("playBot.launchFromHere")}</span>
+                  </button>
+                )}
 
                 {canUpgradeDeep && onUpgradeToDeep && (
                   <button

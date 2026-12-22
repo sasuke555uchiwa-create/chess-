@@ -7,6 +7,7 @@ import {
   Loader2,
   Play,
   RotateCcw,
+  Swords,
 } from "lucide-react";
 import {
   CLASSIFICATION_META,
@@ -71,6 +72,7 @@ interface CoachCardProps {
   onShowFollowUp: (move: AnalyzedMove) => void;
   onStartRetry: (move: AnalyzedMove) => void;
   onExitBranch?: () => void;
+  onPlayFromHere?: () => void;
 }
 
 export const CoachCard = memo(function CoachCard({
@@ -95,6 +97,7 @@ export const CoachCard = memo(function CoachCard({
   onShowFollowUp,
   onStartRetry,
   onExitBranch,
+  onPlayFromHere,
 }: CoachCardProps) {
   const { language, isRtl, t } = useLanguage();
   const persona = getCoachPersona(selectedCoachId);
@@ -603,6 +606,18 @@ export const CoachCard = memo(function CoachCard({
                   className="px-2.5 py-1.5 rounded-md bg-[var(--surface-1)]/80 hover:bg-[var(--surface-3)] text-xs font-semibold text-[var(--accent-primary)] border border-[var(--accent-primary)]/30 whitespace-nowrap shrink-0"
                 >
                   {t("coach.criticalMoment")}
+                </button>
+              )}
+
+              {onPlayFromHere && (
+                <button
+                  type="button"
+                  data-testid="coach-card-play-bot-btn"
+                  onClick={onPlayFromHere}
+                  className="px-2.5 py-1.5 rounded-md bg-[var(--surface-1)]/90 hover:bg-[var(--surface-2)] text-xs font-semibold text-[#A7E16C] border border-[#81B64C]/40 flex items-center gap-1 whitespace-nowrap shrink-0"
+                >
+                  <Swords className="w-3 h-3" />
+                  <span>{t("playBot.launchFromHere")}</span>
                 </button>
               )}
 

@@ -70,7 +70,8 @@ import {
 } from "@/lib/preferences";
 import { ChessBoard } from "@/components/ChessBoard";
 import { LearnLinesList } from "@/components/learn/LearnLinesList";
-import { PlayVsEnginePanel } from "@/components/learn/PlayVsEnginePanel";
+import { PlayVsBotModal } from "@/components/play/PlayVsBotModal";
+import type { CoachPersonaId } from "@shared/coachPersonas";
 import { MiniChessBoard } from "@/components/MiniChessBoard";
 import { renderBiDiChessText } from "@/lib/bidiText";
 import { fetchExplorerMoves, getCachedExplorerMoves } from "@/lib/explorerApi";
@@ -184,6 +185,9 @@ interface LotusLearnViewProps {
   onResetRepertoireOverrides?: (courseId: string, fenKeys: string[]) => void;
   onGoToLinkedAccounts: () => void;
   onDrillFocusChange?: (focused: boolean) => void;
+  onReviewBotGame?: (pgn: string) => void;
+  selectedCoachId?: CoachPersonaId;
+  coachUseGif?: boolean;
 }
 
 const OPENING_HUB_COURSES: OpeningCourseDefinition[] = [
@@ -217,6 +221,9 @@ export function LotusLearnView({
   onResetRepertoireOverrides,
   onGoToLinkedAccounts,
   onDrillFocusChange,
+  onReviewBotGame,
+  selectedCoachId,
+  coachUseGif,
 }: LotusLearnViewProps) {
   const { language, isRtl, t } = useLanguage();
 
@@ -1680,9 +1687,10 @@ export function LotusLearnView({
   // =========================================================================
   if (enginePlayState) {
     return (
-      <PlayVsEnginePanel
+      <PlayVsBotModal
+        open={true}
         startFen={enginePlayState.fen}
-        playerColor={enginePlayState.playerColor}
+        defaultSide={enginePlayState.playerColor}
         title={enginePlayState.title}
         eco={enginePlayState.eco}
         themeKey={themeKey}
@@ -1691,9 +1699,16 @@ export function LotusLearnView({
         soundEnabled={soundEnabled}
         animationsEnabled={animationsEnabled}
         showCoordinates={showCoordinates}
-        onBack={() => {
+        selectedCoachId={selectedCoachId}
+        coachUseGif={coachUseGif}
+        onClose={() => {
           setEnginePlayState(null);
           handleExitDrill();
+        }}
+        onReviewPlayedGame={(pgn) => {
+          setEnginePlayState(null);
+          handleExitDrill();
+          onReviewBotGame?.(pgn);
         }}
       />
     );

@@ -5,7 +5,8 @@ export interface QueuedCoachClip {
 
 export interface CoachQueueState {
   isAnimating: boolean;
-  playingClip: string;
+  playingClip: string | null;
+  playingTriggerKey?: string | number | null;
   pendingReaction: QueuedCoachClip | null;
   restingLoopClip: string;
 }
@@ -14,6 +15,20 @@ export type CoachQueueAction =
   | { type: "play_oneshot"; clip: string; triggerKey: string | number | null }
   | { type: "play_loop"; clip: string }
   | { type: "enqueue_only" };
+
+/**
+ * Resets queue state cleanly so StrictMode remounts, unmounts, or media errors
+ * can never leave CoachAvatar permanently locked in an animating state.
+ */
+export function resetCoachQueue(restingLoopClip = "idle_calm"): CoachQueueState {
+  return {
+    isAnimating: false,
+    playingClip: null,
+    playingTriggerKey: null,
+    pendingReaction: null,
+    restingLoopClip,
+  };
+}
 
 /**
  * Pure non-interrupting single-slot coalescing queue for CoachAvatar reactions.
@@ -27,8 +42,6 @@ export function requestCoachClip(
 ): { nextState: CoachQueueState; action: CoachQueueAction } {
   if (isLooping) {
     if (state.isAnimating) {
-      // Do not cut off active one-shot; update desired resting loop & clear stale reaction only if target is thinking/talking?
-      // Wait: if user lands back on an idle/book move (D) while A plays, overwrite pending with D so A transitions cleanly to D!
       return {
         nextState: {
           ...state,
@@ -44,6 +57,7 @@ export function requestCoachClip(
         ...state,
         isAnimating: false,
         playingClip: targetClip,
+        playingTriggerKey: triggerKey,
         restingLoopClip: targetClip,
         pendingReaction: null,
       },
@@ -68,6 +82,7 @@ export function requestCoachClip(
       ...state,
       isAnimating: true,
       playingClip: targetClip,
+      playingTriggerKey: triggerKey,
       pendingReaction: null,
     },
     action: { type: "play_oneshot", clip: targetClip, triggerKey },
@@ -76,24 +91,33 @@ export function requestCoachClip(
 
 /**
  * Called when the active one-shot clip finishes naturally.
- * Plays pending reaction if it is a different one-shot clip; otherwise transitions cleanly to resting loop.
+ * Plays pending reaction if it is a different one-shot clip OR the same clip with a new triggerKey;
+ * otherwise transitions cleanly to resting loop.
  */
 export function finishCoachClip(
   state: CoachQueueState,
   isLoopingClip: (clip: string) => boolean
 ): { nextState: CoachQueueState; action: CoachQueueAction } {
   const pending = state.pendingReaction;
+  const isSameClip = pending !== null && pending.clip === state.playingClip;
+  const hasNewTriggerKey =
+    pending !== null &&
+    pending.triggerKey !== null &&
+    pending.triggerKey !== undefined &&
+    state.playingTriggerKey !== undefined &&
+    pending.triggerKey !== state.playingTriggerKey;
 
   if (
     pending &&
     !isLoopingClip(pending.clip) &&
-    pending.clip !== state.playingClip
+    (!isSameClip || hasNewTriggerKey)
   ) {
     return {
       nextState: {
         ...state,
         isAnimating: true,
         playingClip: pending.clip,
+        playingTriggerKey: pending.triggerKey,
         pendingReaction: null,
       },
       action: {
@@ -114,6 +138,7 @@ export function finishCoachClip(
       ...state,
       isAnimating: false,
       playingClip: nextLoop,
+      playingTriggerKey: null,
       restingLoopClip: nextLoop,
       pendingReaction: null,
     },

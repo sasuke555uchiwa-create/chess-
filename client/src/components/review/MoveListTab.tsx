@@ -59,6 +59,7 @@ interface MoveListTabProps {
   onSelectVariationStep?: (variationId: string, stepIdx: number) => void;
   onDeleteVariation?: (variationId: string) => void;
   onExitBranch?: () => void;
+  onPlayFromHere?: () => void;
 }
 
 function formatResultLabel(
@@ -196,6 +197,7 @@ export const MoveListTab = memo(function MoveListTab({
   onSelectVariationStep,
   onDeleteVariation,
   onExitBranch,
+  onPlayFromHere,
 }: MoveListTabProps) {
   const { language, t } = useLanguage();
   const variationsByAnchor = useMemo(() => {
@@ -314,6 +316,7 @@ export const MoveListTab = memo(function MoveListTab({
         onShowFollowUp={onShowFollowUp}
         onStartRetry={onStartRetry}
         onExitBranch={onExitBranch}
+        onPlayFromHere={onPlayFromHere}
       />
 
       {/* Evaluation Curve */}

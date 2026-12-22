@@ -93,6 +93,7 @@ interface ReviewPanelProps {
     coachUseGif?: boolean;
     showCoachAvatar?: boolean;
   }) => void;
+  onPlayFromHere?: () => void;
 }
 
 export const ReviewPanel = memo(function ReviewPanel({
@@ -142,6 +143,7 @@ export const ReviewPanel = memo(function ReviewPanel({
   coachUseGif,
   showCoachAvatar,
   onUpdateCoachPrefs,
+  onPlayFromHere,
 }: ReviewPanelProps) {
   const { language, t } = useLanguage();
   const [moveFilter, setMoveFilter] = useState<MoveFilter>("all");
@@ -606,6 +608,7 @@ export const ReviewPanel = memo(function ReviewPanel({
             onSelectVariationStep={onSelectVariationStep}
             onDeleteVariation={onDeleteVariation}
             onExitBranch={onExitBranch}
+            onPlayFromHere={onPlayFromHere}
           />
         )}
 
