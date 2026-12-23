@@ -10,6 +10,30 @@ import type {
 } from "@shared/chess";
 import { SEED_PUZZLES } from "@/data/seedPuzzles";
 import type { LocalizedCopy } from "./openingCourses";
+import {
+  getCachedExtraSeedPuzzles,
+  mergePuzzlePools,
+  mergeSeenPuzzleIds,
+  sanitizeSeenPuzzleIds,
+} from "./puzzleDeck";
+
+export {
+  MAX_SEEN_PUZZLE_IDS,
+  SEEN_PUZZLES_STORAGE_KEY,
+  THEME_DECK_STORAGE_KEY,
+  drawNextFromThemeDeck,
+  getCachedExtraSeedPuzzles,
+  loadExtraSeedPuzzles,
+  loadLocalSeenPuzzleIds,
+  loadLocalThemeDecks,
+  mergePuzzlePools,
+  mergeSeenPuzzleIds,
+  sanitizeSeenPuzzleIds,
+  saveLocalSeenPuzzleIds,
+  saveLocalThemeDecks,
+  shuffleArray,
+} from "./puzzleDeck";
+export type { DrawFromDeckResult, ThemeDeckMap } from "./puzzleDeck";
 
 export type UnifiedPuzzleThemeId =
   | "fork"
@@ -22,6 +46,16 @@ export type UnifiedPuzzleThemeId =
   | "clearance"
   | "sacrifice"
   | "removingDefender"
+  | "intermezzo"
+  | "zugzwang"
+  | "quietMove"
+  | "defensiveMove"
+  | "trappedPiece"
+  | "exposedKing"
+  | "attackingF2F7"
+  | "smotheredMate"
+  | "backRankMate"
+  | "advantage"
   | "passedPawn"
   | "bishopEndgame"
   | "rookEndgame"
@@ -222,6 +256,124 @@ export const PUZZLE_THEME_CATALOG: readonly UnifiedPuzzleThemeMeta[] = [
     },
     coachPatternTags: ["king_safety", "tactical_oversight"],
   },
+  {
+    id: "intermezzo",
+    lichessAngle: "intermezzo",
+    title: { en: "Intermezzo", fr: "Coup intermédiaire", ar: "نقلة بينية" },
+    subtitle: {
+      en: "Insert a forcing threat before recapturing",
+      fr: "Intercalez une menace avant de reprendre",
+      ar: "أدخل تهديدًا إجباريًا قبل إعادة الأخذ",
+    },
+    coachPatternTags: ["tactical_oversight", "hanging_pieces"],
+  },
+  {
+    id: "zugzwang",
+    lichessAngle: "zugzwang",
+    title: { en: "Zugzwang", fr: "Zugzwang", ar: "تزوغزفانغ" },
+    subtitle: {
+      en: "Force the opponent into a fatal move",
+      fr: "Forcer l'adversaire à jouer un coup perdant",
+      ar: "أجبر الخصم على نقلة تضر بوضعه",
+    },
+    coachPatternTags: ["endgame_conversion"],
+  },
+  {
+    id: "quietMove",
+    lichessAngle: "quietMove",
+    title: { en: "Quiet Move", fr: "Coup silencieux", ar: "نقلة هادئة" },
+    subtitle: {
+      en: "Create an unstoppable non-forcing threat",
+      fr: "Créez une menace imparable sans échec",
+      ar: "اصنع تهديدًا قاتلًا بهدوء ودون كش",
+    },
+    coachPatternTags: ["tactical_oversight", "endgame_conversion"],
+  },
+  {
+    id: "defensiveMove",
+    lichessAngle: "defensiveMove",
+    title: { en: "Defensive Move", fr: "Coup défensif", ar: "دفاع دقيق" },
+    subtitle: {
+      en: "Find the only resource that holds the position",
+      fr: "Trouvez l'unique ressource qui sauve",
+      ar: "اعثر على النقلة الوحيدة التي تنقذ الموقف",
+    },
+    coachPatternTags: ["king_safety", "time_trouble"],
+  },
+  {
+    id: "trappedPiece",
+    lichessAngle: "trappedPiece",
+    title: { en: "Trapped Piece", fr: "Pièce enfermée", ar: "قطعة محاصرة" },
+    subtitle: {
+      en: "Cut off every escape square and win the piece",
+      fr: "Coupez toutes les cases de fuite",
+      ar: "أغلق كل مخارج القطعة واكسبها",
+    },
+    coachPatternTags: ["tactical_oversight", "hanging_pieces"],
+  },
+  {
+    id: "exposedKing",
+    lichessAngle: "exposedKing",
+    title: { en: "Exposed King", fr: "Roi exposé", ar: "ملك مكشوف" },
+    subtitle: {
+      en: "Hunt down an unshielded king in the open",
+      fr: "Traquez un roi sans protection",
+      ar: "طارد ملكًا مكشوفًا بلا غطاء من البيادق",
+    },
+    coachPatternTags: ["king_safety", "opening_collapse"],
+  },
+  {
+    id: "attackingF2F7",
+    lichessAngle: "attackingF2F7",
+    title: {
+      en: "Attacking f2/f7",
+      fr: "Attaque sur f2/f7",
+      ar: "الهجوم على f2/f7",
+    },
+    subtitle: {
+      en: "Strike the weakest square by the king",
+      fr: "Frappez la case la plus faible du roi",
+      ar: "اضرب أضعف مربع بجوار الملك في الافتتاح",
+    },
+    coachPatternTags: ["opening_collapse", "king_safety"],
+  },
+  {
+    id: "smotheredMate",
+    lichessAngle: "smotheredMate",
+    title: { en: "Smothered Mate", fr: "Mat à l'étouffée", ar: "مات الخنق" },
+    subtitle: {
+      en: "Deliver knight mate against a boxed-in king",
+      fr: "Mattez au cavalier un roi enfermé",
+      ar: "كش مات بالحصان ضد ملك محصور بقطعه",
+    },
+    coachPatternTags: ["king_safety", "tactical_oversight"],
+  },
+  {
+    id: "backRankMate",
+    lichessAngle: "backRankMate",
+    title: {
+      en: "Back Rank Mate",
+      fr: "Mat du couloir",
+      ar: "مات الصف الأخير",
+    },
+    subtitle: {
+      en: "Exploit a king trapped behind its pawns",
+      fr: "Punissez un roi bloqué par ses pions",
+      ar: "استغل انحصار الملك خلف بيادقه",
+    },
+    coachPatternTags: ["king_safety", "time_trouble"],
+  },
+  {
+    id: "advantage",
+    lichessAngle: "advantage",
+    title: { en: "Convert Advantage", fr: "Convertir l'avantage", ar: "تحويل الأفضلية" },
+    subtitle: {
+      en: "Turn a tactical edge into a winning position",
+      fr: "Transformez l'avantage en gain concret",
+      ar: "حوّل التفوق إلى فوز حاسم ومضمون",
+    },
+    coachPatternTags: ["endgame_conversion", "tactical_oversight"],
+  },
 ];
 
 export interface OpeningFilterOption {
@@ -403,12 +555,19 @@ export function applyPuzzleSetupMove(puzzle: UnifiedPuzzle): PuzzleSetupResult {
   };
 }
 
+export function getCombinedSeedPuzzles(
+  extraPool?: readonly UnifiedPuzzle[]
+): UnifiedPuzzle[] {
+  return mergePuzzlePools(SEED_PUZZLES, extraPool ?? getCachedExtraSeedPuzzles());
+}
+
 export function selectLocalSeedPuzzles(options: {
   theme?: UnifiedPuzzleThemeId | null;
   openingTag?: string | null;
   excludeIds?: Set<string>;
   targetRating?: number;
   limit?: number;
+  poolOverride?: readonly UnifiedPuzzle[];
 }): UnifiedPuzzle[] {
   const {
     theme = null,
@@ -416,9 +575,10 @@ export function selectLocalSeedPuzzles(options: {
     excludeIds,
     targetRating = 1240,
     limit = 20,
+    poolOverride,
   } = options;
 
-  let pool = [...SEED_PUZZLES];
+  let pool = [...(poolOverride ?? getCombinedSeedPuzzles())];
   if (theme) {
     pool = pool.filter((p) => p.themes.includes(theme));
   }
@@ -446,15 +606,20 @@ export function selectLocalSeedPuzzles(options: {
 }
 
 export function getSeedPuzzleById(id: string): UnifiedPuzzle | null {
-  return SEED_PUZZLES.find((p) => p.id === id) ?? null;
+  return (
+    SEED_PUZZLES.find((p) => p.id === id) ??
+    getCachedExtraSeedPuzzles().find((p) => p.id === id) ??
+    null
+  );
 }
 
 export function getDailyFallbackPuzzle(dateKey = getUtcDateKey()): UnifiedPuzzle {
+  const pool = getCombinedSeedPuzzles();
   let hash = 0;
   for (let i = 0; i < dateKey.length; i++) {
     hash = (hash * 31 + dateKey.charCodeAt(i)) >>> 0;
   }
-  return SEED_PUZZLES[hash % SEED_PUZZLES.length];
+  return pool[hash % pool.length];
 }
 
 export const PUZZLE_FETCH_TIMEOUT_MS = 4000;
@@ -674,11 +839,13 @@ export function createDefaultPuzzleActivity(
   rating = 1240,
   solvedIds: string[] = []
 ): PuzzleActivityState {
+  const cleanSolved = solvedIds.slice(-500);
   return {
     id: "progress",
     rating: Math.max(600, Math.min(3200, Math.round(rating))),
-    solvedIds: solvedIds.slice(-500),
-    attemptedIds: solvedIds.slice(-500),
+    solvedIds: cleanSolved,
+    attemptedIds: cleanSolved,
+    seenPuzzleIds: sanitizeSeenPuzzleIds(cleanSolved),
     dailyStatus: null,
     updatedAt: new Date().toISOString(),
   };
@@ -704,6 +871,10 @@ export function sanitizePuzzleActivity(
         new Set(raw.attemptedIds.filter((s): s is string => typeof s === "string" && s.length > 0))
       ).slice(-500)
     : [...solvedIds];
+
+  const seenPuzzleIds = sanitizeSeenPuzzleIds(
+    Array.isArray(raw.seenPuzzleIds) ? raw.seenPuzzleIds : attemptedIds
+  );
 
   let dailyStatus: DailyPuzzleStatus | null = null;
   if (
@@ -733,6 +904,7 @@ export function sanitizePuzzleActivity(
     rating,
     solvedIds,
     attemptedIds,
+    seenPuzzleIds,
     dailyStatus,
     updatedAt:
       typeof raw.updatedAt === "string"
@@ -818,6 +990,10 @@ export function mergePuzzleActivityStates(
     rating: newer.rating,
     solvedIds,
     attemptedIds,
+    seenPuzzleIds: mergeSeenPuzzleIds(
+      a.seenPuzzleIds ?? a.attemptedIds,
+      b.seenPuzzleIds ?? b.attemptedIds
+    ),
     dailyStatus,
     updatedAt: new Date(Math.max(aTime, bTime, Date.now())).toISOString(),
   };

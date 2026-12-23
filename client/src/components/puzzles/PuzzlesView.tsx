@@ -51,6 +51,7 @@ import {
   PUZZLE_THEME_CATALOG,
   applyPuzzleSetupMove,
   dequeuePrefetchPuzzle,
+  drawNextFromThemeDeck,
   enqueuePrefetchPuzzle,
   fetchDailyPuzzle,
   fetchNextRatedPuzzle,
@@ -60,11 +61,19 @@ import {
   getRecommendedOpeningTagsFromProfile,
   getRecommendedUnifiedThemes,
   getUtcDateKey,
+  loadExtraSeedPuzzles,
   loadLocalPuzzleActivity,
+  loadLocalSeenPuzzleIds,
+  loadLocalThemeDecks,
+  mergePuzzlePools,
+  mergeSeenPuzzleIds,
   saveLocalPuzzleActivity,
+  saveLocalSeenPuzzleIds,
+  saveLocalThemeDecks,
   selectLocalSeedPuzzles,
   validateUserSolutionMove,
   type PuzzleSetupResult,
+  type ThemeDeckMap,
   type UnifiedPuzzleThemeId,
 } from "@/lib/puzzleSources";
 import { getLocalizedCopy } from "@/lib/openingCourses";
@@ -319,6 +328,51 @@ export function PuzzlesView({
   const solvedSet = useMemo(() => new Set(solvedIds), [solvedIds]);
   const [ratingDelta, setRatingDelta] = useState<number | null>(null);
 
+  // Lazy-loaded extra verified seed pool (/data/puzzles-extra.json)
+  const [extraSeedPuzzles, setExtraSeedPuzzles] = useState<UnifiedPuzzle[]>([]);
+  useEffect(() => {
+    let active = true;
+    void loadExtraSeedPuzzles().then((loaded) => {
+      if (active && loaded.length > 0) setExtraSeedPuzzles(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const allSeedPuzzles = useMemo(
+    () => mergePuzzlePools(SEED_PUZZLES, extraSeedPuzzles),
+    [extraSeedPuzzles]
+  );
+
+  // Persistent zero-repeat seenPuzzleIds & per-theme shuffled unseen decks
+  const seenIdsRef = useRef<string[]>(
+    mergeSeenPuzzleIds(
+      activity.seenPuzzleIds ?? activity.attemptedIds,
+      loadLocalSeenPuzzleIds()
+    )
+  );
+  const themeDecksRef = useRef<ThemeDeckMap>(loadLocalThemeDecks());
+
+  useEffect(() => {
+    const merged = mergeSeenPuzzleIds(
+      activity.seenPuzzleIds ?? activity.attemptedIds,
+      seenIdsRef.current
+    );
+    seenIdsRef.current = merged;
+    saveLocalSeenPuzzleIds(merged);
+  }, [activity.seenPuzzleIds, activity.attemptedIds]);
+
+  const markPuzzleSeen = useCallback(
+    (puzzleId: string) => {
+      if (!puzzleId) return;
+      const merged = mergeSeenPuzzleIds([puzzleId], seenIdsRef.current);
+      seenIdsRef.current = merged;
+      saveLocalSeenPuzzleIds(merged);
+    },
+    []
+  );
+
   // Daily puzzle state
   const todayKey = useMemo(() => getUtcDateKey(), []);
   const [dailyPuzzle, setDailyPuzzle] = useState<UnifiedPuzzle>(() =>
@@ -572,18 +626,18 @@ export function PuzzlesView({
     for (const theme of PUZZLE_THEME_CATALOG) {
       map.set(theme.id, []);
     }
-    for (const puzzle of SEED_PUZZLES) {
+    for (const puzzle of allSeedPuzzles) {
       for (const th of puzzle.themes) {
         const list = map.get(th as UnifiedPuzzleThemeId);
         if (list) list.push(puzzle);
       }
     }
     return map;
-  }, []);
+  }, [allSeedPuzzles]);
 
   const openingCatalogWithCounts = useMemo(() => {
     return OPENING_FILTER_CATALOG.map((item) => {
-      const count = SEED_PUZZLES.filter((p) =>
+      const count = allSeedPuzzles.filter((p) =>
         p.openingTags.some(
           (tag) => tag.toLowerCase() === item.tag.toLowerCase()
         )
@@ -599,7 +653,7 @@ export function PuzzlesView({
         if (a.isWeakest !== b.isWeakest) return a.isWeakest ? -1 : 1;
         return b.count - a.count;
       });
-  }, [recommendedOpenings]);
+  }, [allSeedPuzzles, recommendedOpenings]);
 
   const loadUnifiedPuzzle = useCallback(
     (puzzle: UnifiedPuzzle) => {
@@ -637,19 +691,43 @@ export function PuzzlesView({
       setSessionSeenIds((prev) =>
         prev.includes(puzzle.id) ? prev : [...prev.slice(-80), puzzle.id]
       );
+      markPuzzleSeen(puzzle.id);
     },
-    [clearTimers]
+    [clearTimers, markPuzzleSeen]
+  );
+
+  const drawFromSeedDeck = useCallback(
+    (
+      deckKey: string,
+      pool: readonly UnifiedPuzzle[]
+    ): UnifiedPuzzle | null => {
+      if (pool.length === 0) return null;
+      const res = drawNextFromThemeDeck({
+        themeKey: deckKey,
+        poolIds: pool.map((p) => p.id),
+        seenIds: seenIdsRef.current,
+        decks: themeDecksRef.current,
+        markDrawnAsSeen: true,
+      });
+      themeDecksRef.current = res.nextDecks;
+      saveLocalThemeDecks(res.nextDecks);
+      seenIdsRef.current = res.nextSeenIds;
+      saveLocalSeenPuzzleIds(res.nextSeenIds);
+      if (res.recycled) {
+        toast.info(t("puzzles.hub.themeRecycled"));
+      }
+      if (!res.puzzleId) return null;
+      return pool.find((p) => p.id === res.puzzleId) ?? pool[0] ?? null;
+    },
+    [t]
   );
 
   const openThemeQueue = useCallback(
     (themeId: UnifiedPuzzleThemeId) => {
-      const list = selectLocalSeedPuzzles({
-        theme: themeId,
-        excludeIds: solvedSet,
-        targetRating: rating,
-        limit: 40,
-      });
-      if (list.length === 0) return;
+      const pool = seedByTheme.get(themeId) ?? [];
+      if (pool.length === 0) return;
+      const picked = drawFromSeedDeck(`theme:${themeId}`, pool);
+      if (!picked) return;
       const meta = PUZZLE_THEME_CATALOG.find((m) => m.id === themeId);
       setActiveThemeId(themeId);
       setActiveOpeningTag(null);
@@ -657,34 +735,35 @@ export function PuzzlesView({
       setActiveContextLabel(
         meta ? getLocalizedCopy(meta.title, language) : themeId
       );
-      setActiveQueue(list);
+      setActiveQueue(pool);
       setQueueIndex(0);
       setRatingDelta(null);
-      loadUnifiedPuzzle(list[0]);
+      loadUnifiedPuzzle(picked);
       schedulePrefetch(themeId);
     },
-    [solvedSet, rating, language, loadUnifiedPuzzle, schedulePrefetch]
+    [seedByTheme, drawFromSeedDeck, language, loadUnifiedPuzzle, schedulePrefetch]
   );
 
   const openOpeningQueue = useCallback(
     (openingTag: string, label: string) => {
-      const list = selectLocalSeedPuzzles({
-        openingTag,
-        excludeIds: solvedSet,
-        targetRating: rating,
-        limit: 40,
-      });
-      if (list.length === 0) return;
+      const pool = allSeedPuzzles.filter((p) =>
+        p.openingTags.some(
+          (tag) => tag.toLowerCase() === openingTag.toLowerCase()
+        )
+      );
+      if (pool.length === 0) return;
+      const picked = drawFromSeedDeck(`opening:${openingTag}`, pool);
+      if (!picked) return;
       setActiveThemeId(null);
       setActiveOpeningTag(openingTag);
       setIsDailySession(false);
       setActiveContextLabel(label);
-      setActiveQueue(list);
+      setActiveQueue(pool);
       setQueueIndex(0);
       setRatingDelta(null);
-      loadUnifiedPuzzle(list[0]);
+      loadUnifiedPuzzle(picked);
     },
-    [solvedSet, rating, loadUnifiedPuzzle]
+    [allSeedPuzzles, drawFromSeedDeck, loadUnifiedPuzzle]
   );
 
   const openDailyPuzzle = useCallback(() => {
@@ -699,34 +778,22 @@ export function PuzzlesView({
   }, [dailyPuzzle, t, loadUnifiedPuzzle]);
 
   const openSmartQueue = useCallback(() => {
-    const prioritized = [...SEED_PUZZLES].sort((a, b) => {
-      const aUnsolved = solvedSet.has(a.id) ? 1 : 0;
-      const bUnsolved = solvedSet.has(b.id) ? 1 : 0;
-      if (aUnsolved !== bUnsolved) return aUnsolved - bUnsolved;
-      const aRec = a.themes.some((th) =>
-        recommendedThemes.has(th as UnifiedPuzzleThemeId)
-      )
-        ? 0
-        : 1;
-      const bRec = b.themes.some((th) =>
-        recommendedThemes.has(th as UnifiedPuzzleThemeId)
-      )
-        ? 0
-        : 1;
-      if (aRec !== bRec) return aRec - bRec;
-      return Math.abs(a.rating - rating) - Math.abs(b.rating - rating);
-    });
-    if (prioritized.length === 0) return;
+    const recommendedPool = allSeedPuzzles.filter((p) =>
+      p.themes.some((th) => recommendedThemes.has(th as UnifiedPuzzleThemeId))
+    );
+    const pool = recommendedPool.length >= 12 ? recommendedPool : allSeedPuzzles;
+    const picked = drawFromSeedDeck("smart:__all__", pool);
+    if (!picked) return;
     setActiveThemeId(null);
     setActiveOpeningTag(null);
     setIsDailySession(false);
     setActiveContextLabel(t("puzzles.hub.themesHeading"));
-    setActiveQueue(prioritized.slice(0, 40));
+    setActiveQueue(pool);
     setQueueIndex(0);
     setRatingDelta(null);
-    loadUnifiedPuzzle(prioritized[0]);
+    loadUnifiedPuzzle(picked);
     schedulePrefetch(null);
-  }, [solvedSet, recommendedThemes, rating, t, loadUnifiedPuzzle, schedulePrefetch]);
+  }, [allSeedPuzzles, recommendedThemes, drawFromSeedDeck, t, loadUnifiedPuzzle, schedulePrefetch]);
 
   const handleCloseSolver = useCallback(() => {
     clearTimers();
@@ -778,11 +845,19 @@ export function PuzzlesView({
           };
         }
 
+        const nextSeenIds = mergeSeenPuzzleIds(
+          [puzzleId],
+          seenIdsRef.current
+        );
+        seenIdsRef.current = nextSeenIds;
+        saveLocalSeenPuzzleIds(nextSeenIds);
+
         return {
           ...current,
           rating: nextRating,
           solvedIds: nextSolvedIds,
           attemptedIds: nextAttemptedIds,
+          seenPuzzleIds: nextSeenIds,
           dailyStatus: nextDaily,
         };
       });
@@ -1049,33 +1124,45 @@ export function PuzzlesView({
     setRatingDelta(null);
     setIsDailySession(false);
 
+    // Explicitly mark current puzzle as seen (covers skipped puzzles too!)
+    if (activePuzzle?.id) {
+      markPuzzleSeen(activePuzzle.id);
+      commitActivity((current) => ({
+        ...current,
+        seenPuzzleIds: mergeSeenPuzzleIds(
+          [activePuzzle.id],
+          seenIdsRef.current
+        ),
+      }));
+    }
+
     const excludeSet = new Set([
       ...solvedIds,
+      ...seenIdsRef.current,
       ...sessionSeenIds,
       ...(activePuzzle ? [activePuzzle.id] : []),
     ]);
 
     try {
-      // Opening-filtered sessions advance instantly from the local opening-tagged seed queue
+      // Opening-filtered sessions advance via shuffled zero-repeat deck
       if (activeOpeningTag) {
-        const nextIdx =
-          activeQueue.length > 0 ? (queueIndex + 1) % activeQueue.length : 0;
-        const nextPuzzle =
-          activeQueue[nextIdx] ??
-          selectLocalSeedPuzzles({
-            openingTag: activeOpeningTag,
-            excludeIds: excludeSet,
-            targetRating: rating,
-            limit: 1,
-          })[0];
-        if (nextPuzzle) {
-          setQueueIndex(nextIdx);
-          loadUnifiedPuzzle(nextPuzzle);
+        const pool =
+          activeQueue.length > 0
+            ? activeQueue
+            : allSeedPuzzles.filter((p) =>
+                p.openingTags.some(
+                  (tag) => tag.toLowerCase() === activeOpeningTag.toLowerCase()
+                )
+              );
+        const picked = drawFromSeedDeck(`opening:${activeOpeningTag}`, pool);
+        if (picked) {
+          setQueueIndex((prev) => prev + 1);
+          loadUnifiedPuzzle(picked);
         }
         return;
       }
 
-      // 0ms instant serve from per-theme prefetch queue (live or local)
+      // 0ms instant serve from per-theme live prefetch queue (strictly unseen!)
       const queueKey = getPrefetchQueueKey(activeThemeId);
       const prefetched = dequeuePrefetchPuzzle(
         prefetchQueueRef.current,
@@ -1089,23 +1176,27 @@ export function PuzzlesView({
         return;
       }
 
-      // Immediate local seed bank fallback (0ms, zero waiting)
-      const nextFromActive = activeQueue.find((p) => !excludeSet.has(p.id));
-      const fallback =
-        nextFromActive ??
+      // Zero-repeat shuffled unseen deck draw (only recycles when 100% exhausted)
+      const deckKey = activeThemeId ? `theme:${activeThemeId}` : "smart:__all__";
+      const pool = activeThemeId
+        ? seedByTheme.get(activeThemeId) ?? []
+        : activeQueue.length > 0
+          ? activeQueue
+          : allSeedPuzzles;
+      const picked =
+        drawFromSeedDeck(deckKey, pool) ??
         selectLocalSeedPuzzles({
           theme: activeThemeId,
           excludeIds: excludeSet,
           targetRating: rating,
           limit: 1,
+          poolOverride: allSeedPuzzles,
         })[0] ??
-        (activeQueue.length > 0
-          ? activeQueue[(queueIndex + 1) % activeQueue.length]
-          : SEED_PUZZLES[0]);
+        allSeedPuzzles[0];
 
-      if (fallback) {
+      if (picked) {
         setQueueIndex((prev) => prev + 1);
-        loadUnifiedPuzzle(fallback);
+        loadUnifiedPuzzle(picked);
       }
       schedulePrefetch(activeThemeId);
     } finally {
@@ -1119,7 +1210,11 @@ export function PuzzlesView({
     activeOpeningTag,
     activeThemeId,
     activeQueue,
-    queueIndex,
+    allSeedPuzzles,
+    seedByTheme,
+    drawFromSeedDeck,
+    markPuzzleSeen,
+    commitActivity,
     rating,
     loadUnifiedPuzzle,
     schedulePrefetch,
@@ -1141,8 +1236,8 @@ export function PuzzlesView({
     t("puzzles.hub.reachRating").replace("{target}", String(target));
 
   const totalSeedSolved = useMemo(
-    () => SEED_PUZZLES.filter((p) => solvedSet.has(p.id)).length,
-    [solvedSet]
+    () => allSeedPuzzles.filter((p) => solvedSet.has(p.id)).length,
+    [allSeedPuzzles, solvedSet]
   );
 
   // =================== PUZZLE RUSH / SURVIVAL MODE ===================
@@ -1463,6 +1558,19 @@ export function PuzzlesView({
                   >
                     <Eye className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                     <span>{t("puzzles.solution")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleNextPuzzle}
+                    data-testid="puzzle-skip-btn"
+                    title={t("puzzles.solver.nextLiveBtn")}
+                    className="min-h-[42px] px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                  >
+                    {isRtl ? (
+                      <ArrowLeft className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <ArrowRight className="w-4 h-4 shrink-0" />
+                    )}
                   </button>
                 </>
               ) : (
@@ -1916,15 +2024,24 @@ export function PuzzlesView({
         </>
       ) : (
         <>
-          <div className="flex items-center justify-between px-0.5">
-            <h2 className="text-sm sm:text-base font-bold text-white">
-              {t("puzzles.hub.themesHeading")}
-            </h2>
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-white truncate">
+                {t("puzzles.hub.themesHeading")}
+              </h2>
+              <span
+                title={t("puzzles.hub.noRepeatHint")}
+                className="text-[11px] text-[var(--text-muted)] hover:text-white cursor-help truncate hidden sm:inline"
+              >
+                {t("puzzles.hub.noRepeatTooltip")}
+              </span>
+            </div>
             <span
               dir="ltr"
-              className="text-xs font-mono tabular-nums text-[var(--text-muted)]"
+              title={t("puzzles.hub.noRepeatHint")}
+              className="text-xs font-mono tabular-nums text-[var(--text-muted)] shrink-0"
             >
-              {formatSolvedRatio(totalSeedSolved, SEED_PUZZLES.length)}
+              {formatSolvedRatio(totalSeedSolved, allSeedPuzzles.length)}
             </span>
           </div>
 

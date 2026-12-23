@@ -37,10 +37,17 @@ import {
   sanitizePuzzleDifficulty,
 } from "../../../server/lichessProxyHelper";
 
-describe("CC0 Seed Puzzle Bank (188+ puzzles, 16 themes)", () => {
-  it("contains >= 150 verified puzzles and >= 10 per theme across all 16 themes", () => {
+import fs from "node:fs";
+import path from "node:path";
+
+describe("CC0 Seed Puzzle Bank (436+ puzzles, 26 themes)", () => {
+  it("contains >= 150 base seed puzzles and >= 10 per theme across all 26 themes with puzzles-extra.json", () => {
     assert.ok(SEED_PUZZLES.length >= 150, `Expected >= 150, got ${SEED_PUZZLES.length}`);
-    assert.equal(PUZZLE_THEME_CATALOG.length, 16);
+    assert.equal(PUZZLE_THEME_CATALOG.length, 26);
+
+    const extraPath = path.resolve(process.cwd(), "client/public/data/puzzles-extra.json");
+    const extraPuzzles = JSON.parse(fs.readFileSync(extraPath, "utf8")) as typeof SEED_PUZZLES;
+    const combined = [...SEED_PUZZLES, ...extraPuzzles];
 
     const seenIds = new Set<string>();
     const counts = new Map<string, number>();
@@ -49,7 +56,7 @@ describe("CC0 Seed Puzzle Bank (188+ puzzles, 16 themes)", () => {
       counts.set(theme.id, 0);
     }
 
-    for (const puzzle of SEED_PUZZLES) {
+    for (const puzzle of combined) {
       assert.ok(!seenIds.has(puzzle.id), `Duplicate puzzle ID: ${puzzle.id}`);
       seenIds.add(puzzle.id);
       assert.ok(puzzle.moves.length >= 2, `Puzzle ${puzzle.id} needs setup + solution move`);

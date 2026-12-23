@@ -91,9 +91,19 @@ import {
   normalizeRepertoireFenKey,
   resolveLessonWithOverrides,
 } from "@/lib/repertoireOverrides";
+import {
+  buildSpotTheIdeaPrompt,
+  computeBlindRecallScore,
+  getDueSrsPositions,
+  loadSrsStore,
+  recordPositionSrsReview,
+  saveSrsStore,
+  type SrsPositionStore,
+} from "@/lib/srsEngine";
 
 type LearnSubTab = "course" | "critical" | "lines";
 type CompareViewMode = "both" | "best" | "played";
+type DrillLearnMode = "guided" | "spot_idea" | "blind";
 
 interface WrongMoveComparison {
   fenBefore: string;
@@ -274,6 +284,20 @@ export function LotusLearnView({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [usedHelpInDrill, setUsedHelpInDrill] = useState(false);
 
+  // Per-position SM-2 SRS store + Interactive Learning Modes
+  const [srsStore, setSrsStore] = useState<SrsPositionStore>(() => loadSrsStore());
+  const [drillMode, setDrillMode] = useState<DrillLearnMode>("guided");
+  const [spotIdeaState, setSpotIdeaState] = useState<{
+    stepKey: string;
+    selectedId: string | null;
+    unlocked: boolean;
+  }>({ stepKey: "", selectedId: null, unlocked: false });
+
+  const dueSrsPositions = useMemo(
+    () => getDueSrsPositions(srsStore),
+    [srsStore]
+  );
+
   // Gamification, post-move insight arrow, summary & Play vs Engine state
   const [drillCombo, setDrillCombo] = useState(0);
   const [drillMaxCombo, setDrillMaxCombo] = useState(0);
@@ -421,6 +445,28 @@ export function LotusLearnView({
     [allCourses, selectedCourseId]
   );
 
+  const commitSrsReview = useCallback(
+    (
+      fen: string,
+      expectedSan: string,
+      quality: 0 | 1 | 2 | 3 | 4 | 5
+    ) => {
+      if (!activeDrill || !fen) return;
+      setSrsStore((prev) => {
+        const next = recordPositionSrsReview(prev, {
+          fen,
+          courseId: activeCourse.id,
+          nodeId: activeDrill.id,
+          label: activeDrill.title,
+          expectedSan,
+          quality,
+        });
+        return saveSrsStore(next);
+      });
+    },
+    [activeDrill, activeCourse.id]
+  );
+
   const courseOverrides = useMemo(
     () => repertoireOverrides[activeCourse.id] ?? null,
     [repertoireOverrides, activeCourse.id]
@@ -548,6 +594,7 @@ export function LotusLearnView({
       setSwitchLineSheetOpen(false);
       setLoadingContinuation(false);
       setCompareView("both");
+      setSpotIdeaState({ stepKey: "", selectedId: null, unlocked: false });
       setDrillStatus("playing");
       setFeedback(null);
       setUsedHelpInDrill(false);
@@ -850,15 +897,30 @@ export function LotusLearnView({
   }, [dailyTarget, startNodeDrill]);
 
   const handleStartDueReview = useCallback(() => {
+    const firstSrs = dueSrsPositions[0];
+    if (firstSrs) {
+      const targetCourse = allCourses.find((c) => c.id === firstSrs.courseId);
+      const targetNode = targetCourse?.nodes.find((n) => n.id === firstSrs.nodeId);
+      if (targetCourse && targetNode) {
+        setSelectedCourseId(targetCourse.id);
+        setHubLevel("course");
+        setSubTab("course");
+        startNodeDrill(targetNode, targetCourse);
+        return;
+      }
+    }
     const firstDue = dueItems[0];
-    if (!firstDue) return;
+    if (!firstDue) {
+      toast.info(t("learn.srs.empty"));
+      return;
+    }
     const targetCourse = allCourses.find((c) => c.id === firstDue.courseId);
     if (!targetCourse) return;
     setSelectedCourseId(targetCourse.id);
     setHubLevel("course");
     setSubTab("course");
     startNodeDrill(firstDue.node, targetCourse);
-  }, [allCourses, dueItems, startNodeDrill]);
+  }, [allCourses, dueItems, dueSrsPositions, startNodeDrill, t]);
 
   const startTrapDrill = useCallback(
     (trap: OpeningCriticalTrap) => {
@@ -1316,6 +1378,7 @@ export function LotusLearnView({
             best: effectiveExpectedSan,
           })
         );
+        commitSrsReview(baseFen, effectiveExpectedSan, 1);
         playChessSound("blunder", soundEnabled, soundPack);
         return true;
       }
@@ -1349,6 +1412,12 @@ export function LotusLearnView({
         text: whyIdea,
         isTrap: activeDrill.kind === "trap",
       });
+      commitSrsReview(
+        baseFen,
+        effectiveExpectedSan,
+        isFirstTry ? (usedHelpInDrill ? 4 : 5) : 3
+      );
+      setSpotIdeaState({ stepKey: "", selectedId: null, unlocked: false });
       setBoardFen(chess.fen());
       setLastMove({ from: played.from, to: played.to });
       playChessSound(
@@ -1460,6 +1529,7 @@ export function LotusLearnView({
       activeDrill,
       altComparison,
       boardFen,
+      commitSrsReview,
       completeActiveDrill,
       completedSteps,
       drillCombo,
@@ -1474,6 +1544,7 @@ export function LotusLearnView({
       stepIdx,
       stepMissedSet,
       t,
+      usedHelpInDrill,
       wrongComparison,
     ]
   );
@@ -1487,6 +1558,7 @@ export function LotusLearnView({
     setAltComparison(null);
     setSwitchLineSheetOpen(false);
     setLoadingContinuation(false);
+    setSpotIdeaState({ stepKey: "", selectedId: null, unlocked: false });
     setWhyBanner(null);
     setFeedback(null);
     if (stepSnapshots.length === 0) return;
@@ -1722,9 +1794,11 @@ export function LotusLearnView({
       1,
       activeDrill.totalPlayerMoves || activeDrill.steps.length
     );
+    const isBlindMode = drillMode === "blind";
+    const isSpotIdeaMode = drillMode === "spot_idea";
     const isLessonComplete =
       drillStatus === "completed" || completedSteps >= totalPlayerMoves;
-    const isBoardLocked =
+    const isBoardLockedBase =
       isLessonComplete || drillStatus === "waiting_reply";
     const resolvedSummary: LessonSummaryStats = lessonSummary ?? {
       accuracyPct: Math.round(
@@ -1758,8 +1832,32 @@ export function LotusLearnView({
           )
         : t("learn.yourTurn");
 
-    const activeBestArrow =
-      wrongComparison && compareView === "played"
+    const activeExpectedSan = currentStepObj
+      ? resolveExpectedSanWithOverride(boardFen, currentStepObj.expectedSan)
+      : "";
+    const currentStepKey = `${activeDrill.id}:${stepIdx}:${boardFen}`;
+    const spotPrompt =
+      isSpotIdeaMode && currentStepObj && boardFen && !isLessonComplete
+        ? buildSpotTheIdeaPrompt(boardFen, activeExpectedSan, language)
+        : null;
+    const isSpotUnlocked =
+      !isSpotIdeaMode ||
+      (spotIdeaState.stepKey === currentStepKey && spotIdeaState.unlocked);
+    const isSpotWaitingChoice =
+      isSpotIdeaMode &&
+      drillStatus === "playing" &&
+      !isLessonComplete &&
+      !isSpotUnlocked &&
+      Boolean(spotPrompt);
+    const isBoardLocked = isBoardLockedBase || isSpotWaitingChoice;
+    const blindRecall = computeBlindRecallScore(
+      resolvedSummary.firstTryCorrect,
+      resolvedSummary.totalSteps
+    );
+
+    const activeBestArrow = isBlindMode
+      ? null
+      : wrongComparison && compareView === "played"
         ? null
         : wrongComparison
           ? wrongComparison.bestArrow
@@ -1973,15 +2071,55 @@ export function LotusLearnView({
               pieceStyle={pieceStyle}
               lastMove={lastMove}
               moveClassification={activeClassification}
-              hintSquare={hintSquare}
+              hintSquare={isBlindMode ? null : hintSquare}
               bestMoveArrow={activeBestArrow}
-              altMoveArrow={activeAltGreenArrow}
-              threatArrow={activePlayedRedArrow}
+              altMoveArrow={isBlindMode ? null : activeAltGreenArrow}
+              threatArrow={isBlindMode ? null : activePlayedRedArrow}
               animationsEnabled={animationsEnabled}
               showCoordinates={showCoordinates}
               animationKey={`${activeDrill.id}-${stepIdx}-${compareView}`}
               onMoveAttempt={isBoardLocked ? undefined : handleDrillMove}
             />
+
+            {/* 3-Mode Learning Switcher: Guided | Spot the Idea | Blind Test */}
+            {!isLessonComplete && (
+              <div
+                data-testid="learn-drill-mode-switcher"
+                className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+              >
+                {(
+                  [
+                    { id: "guided" as const, label: t("learn.mode.guided") },
+                    { id: "spot_idea" as const, label: t("learn.mode.spotIdea") },
+                    { id: "blind" as const, label: t("learn.mode.blindTest") },
+                  ] as const
+                ).map((m) => {
+                  const active = drillMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      data-testid={`learn-mode-${m.id}`}
+                      onClick={() => {
+                        setDrillMode(m.id);
+                        setSpotIdeaState({ stepKey: "", selectedId: null, unlocked: false });
+                        if (m.id === "blind") {
+                          setHintSquare(null);
+                          setBestMoveArrow(null);
+                        }
+                      }}
+                      className={`py-1.5 px-2 rounded-lg text-[10px] sm:text-[11px] font-bold truncate transition-colors ${
+                        active
+                          ? "bg-[#81B64C]/22 text-[#A7E16C] border border-[#81B64C]/50"
+                          : "text-[var(--text-muted)] hover:text-white border border-transparent"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Comparison Banner + Clickable Move Pills right below the board */}
             {altComparison ? (
@@ -2173,7 +2311,7 @@ export function LotusLearnView({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className={`grid gap-2 text-center ${isBlindMode ? "grid-cols-4" : "grid-cols-3"}`}>
                       <div className="rounded-xl bg-black/25 border border-white/10 py-2 px-1">
                         <div className="text-[10px] text-[var(--text-muted)]">
                           {t("learn.summary.accuracy")}
@@ -2207,6 +2345,22 @@ export function LotusLearnView({
                           {resolvedSummary.maxCombo}x
                         </div>
                       </div>
+                      {isBlindMode && (
+                        <div
+                          data-testid="learn-blind-recall-badge"
+                          className="rounded-xl bg-[#81B64C]/18 border border-[#81B64C]/45 py-2 px-1"
+                        >
+                          <div className="text-[10px] text-[#D9F99D]">
+                            {t("learn.blind.recallGrade")}
+                          </div>
+                          <div
+                            dir="ltr"
+                            className="text-sm sm:text-base font-mono tabular-nums font-extrabold text-white"
+                          >
+                            {blindRecall.grade} · {blindRecall.pct}%
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
@@ -2283,6 +2437,62 @@ export function LotusLearnView({
                       <span>{renderBiDiChessText(feedback)}</span>
                     </div>
                   </div>
+                ) : isBlindMode ? (
+                  <div
+                    data-testid="learn-blind-badge"
+                    className="rounded-xl bg-[#2B2523] border border-[#F59E0B]/35 px-3.5 py-2.5 text-xs flex items-center justify-center gap-2 text-[#FDE68A] font-bold"
+                  >
+                    <Shield className="w-4 h-4 shrink-0 text-[#F59E0B]" />
+                    <span>{t("learn.blind.badge")}</span>
+                  </div>
+                ) : isSpotIdeaMode && spotPrompt && !isSpotUnlocked ? (
+                  <div
+                    data-testid="learn-spot-idea-card"
+                    className="rounded-xl bg-[var(--surface-1)] border border-[#81B64C]/40 p-3 space-y-2"
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#A7E16C]">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t("learn.spotIdea.prompt")}</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {spotPrompt.options.map((opt) => {
+                        const selectedId =
+                          spotIdeaState.stepKey === currentStepKey
+                            ? spotIdeaState.selectedId
+                            : null;
+                        const isPicked = selectedId === opt.id;
+                        const revealCorrect = Boolean(selectedId && opt.isCorrect);
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={`learn-spot-opt-${opt.id}`}
+                            onClick={() => {
+                              setSpotIdeaState({
+                                stepKey: currentStepKey,
+                                selectedId: opt.id,
+                                unlocked: true,
+                              });
+                              if (opt.isCorrect) {
+                                toast.success(t("learn.spotIdea.correct"));
+                              } else {
+                                toast.info(t("learn.spotIdea.wrong"));
+                              }
+                            }}
+                            className={`px-2.5 py-2 rounded-lg text-start text-[11px] font-semibold border transition-colors ${
+                              revealCorrect
+                                ? "bg-[#22C55E]/20 border-[#22C55E]/60 text-[#DCFCE7]"
+                                : isPicked
+                                  ? "bg-[#EF4444]/20 border-[#EF4444]/60 text-[#FCA5A5]"
+                                  : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border-[var(--border-subtle)] text-white"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 ) : (
                   <div
                     data-testid="learn-strategic-clue"
@@ -2350,7 +2560,7 @@ export function LotusLearnView({
 
                   <button
                     type="button"
-                    disabled={drillStatus !== "playing"}
+                    disabled={drillStatus !== "playing" || isBlindMode}
                     onClick={handleDrillHint}
                     data-testid="learn-bottom-hint-button"
                     aria-label={t("learn.focus.hintAria")}
@@ -2660,17 +2870,21 @@ export function LotusLearnView({
               {t("learn.xp", { xp: totalXp })}
             </span>
           </div>
-          {dueItems.length > 0 && (
-            <button
-              type="button"
-              onClick={handleStartDueReview}
-              data-testid="learn-review-due-btn"
-              className="text-[#FDE68A] hover:underline font-sans font-bold text-xs flex items-center gap-1"
-            >
-              <CalendarClock className="w-3.5 h-3.5" />
-              <span>{t("learn.reviewDueCta", { count: dueItems.length })}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleStartDueReview}
+            data-testid="learn-review-due-btn"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F59E0B]/15 hover:bg-[#F59E0B]/25 border border-[#F59E0B]/40 text-[#FDE68A] font-sans font-bold text-xs transition-colors"
+          >
+            <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {dueSrsPositions.length + dueItems.length > 0
+                ? t("learn.srs.count", {
+                    count: dueSrsPositions.length || dueItems.length,
+                  })
+                : t("learn.srs.title")}
+            </span>
+          </button>
         </div>
 
         {/* Grouped Miniature Chessboard Preview Cards: As White */}

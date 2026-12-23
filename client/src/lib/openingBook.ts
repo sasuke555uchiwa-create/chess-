@@ -182,9 +182,20 @@ function ensureCc0NextMovesIndex(entries: IndexedCc0Entry[]) {
   return idx;
 }
 
-function toPosKey(fen: string): string {
+/**
+ * Canonical transposition-safe FEN/EPD key (piece placement + turn + castling rights).
+ * Ignores en-passant, halfmove clock, and fullmove number so transpositions match reliably.
+ */
+export function normalizeFenKey(fen: string): string {
   const parts = fen.trim().split(/\s+/);
-  return parts.slice(0, 3).join(" ");
+  const placement = parts[0] ?? "";
+  const turn = parts[1] ?? "w";
+  const castling = parts[2] ?? "-";
+  return `${placement} ${turn} ${castling}`;
+}
+
+function toPosKey(fen: string): string {
+  return normalizeFenKey(fen);
 }
 
 function ensureCc0Index(): {

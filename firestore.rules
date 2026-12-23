@@ -401,6 +401,7 @@ service cloud.firestore {
           'rating',
           'solvedIds',
           'attemptedIds',
+          'seenPuzzleIds',
           'dailyStatus',
           'updatedAt'
         ])
@@ -413,6 +414,14 @@ service cloud.firestore {
         && data.solvedIds.size() <= 500
         && data.attemptedIds is list
         && data.attemptedIds.size() <= 500
+        && (
+          !('seenPuzzleIds' in data)
+          || (
+            data.seenPuzzleIds is list
+            && data.seenPuzzleIds.size() <= 1000
+            && (data.seenPuzzleIds.size() == 0 || data.seenPuzzleIds[0] is string)
+          )
+        )
         && (
           data.dailyStatus == null
           || (
@@ -782,6 +791,7 @@ service cloud.firestore {
               'rating',
               'solvedIds',
               'attemptedIds',
+              'seenPuzzleIds',
               'dailyStatus',
               'updatedAt'
             ])

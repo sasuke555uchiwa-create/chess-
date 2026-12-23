@@ -693,6 +693,7 @@ export interface PuzzleActivityState {
   rating: number;
   solvedIds: string[];
   attemptedIds: string[];
+  seenPuzzleIds?: string[];
   dailyStatus: DailyPuzzleStatus | null;
   updatedAt: string;
 }

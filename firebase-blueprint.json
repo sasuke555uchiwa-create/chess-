@@ -252,7 +252,7 @@
     },
     "PuzzleActivityState": {
       "title": "PuzzleActivityState",
-      "description": "Synced global puzzle Elo rating, solved/attempted puzzle IDs (capped at 500 each), and daily puzzle status stored at users/{uid}/puzzles/progress.",
+      "description": "Synced global puzzle Elo rating, solved/attempted puzzle IDs (capped at 500 each), zero-repeat seenPuzzleIds (capped at 1000), and daily puzzle status stored at users/{uid}/puzzles/progress.",
       "type": "object",
       "properties": {
         "id": {
@@ -267,6 +267,9 @@
           "type": "array"
         },
         "attemptedIds": {
+          "type": "array"
+        },
+        "seenPuzzleIds": {
           "type": "array"
         },
         "dailyStatus": {

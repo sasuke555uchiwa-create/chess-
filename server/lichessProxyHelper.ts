@@ -314,6 +314,15 @@ const VALID_LICHESS_ANGLES = new Set([
   "opening",
   "backRankMate",
   "kingsideAttack",
+  "intermezzo",
+  "zugzwang",
+  "quietMove",
+  "defensiveMove",
+  "trappedPiece",
+  "exposedKing",
+  "attackingF2F7",
+  "smotheredMate",
+  "advantage",
 ]);
 
 export function sanitizeLichessPuzzleAngle(raw: unknown): string {

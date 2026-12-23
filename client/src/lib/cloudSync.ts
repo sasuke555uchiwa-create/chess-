@@ -584,6 +584,7 @@ export async function saveCloudPuzzleActivity(
     rating: clean.rating,
     solvedIds: clean.solvedIds.slice(-500),
     attemptedIds: clean.attemptedIds.slice(-500),
+    seenPuzzleIds: (clean.seenPuzzleIds ?? []).slice(-1000),
     dailyStatus: clean.dailyStatus ?? null,
     updatedAt: clean.updatedAt.slice(0, 64),
   };
@@ -596,6 +597,7 @@ export async function saveCloudPuzzleActivity(
         rating: payload.rating,
         solvedIds: payload.solvedIds,
         attemptedIds: payload.attemptedIds,
+        seenPuzzleIds: payload.seenPuzzleIds,
         dailyStatus: payload.dailyStatus,
         updatedAt: payload.updatedAt,
       });
