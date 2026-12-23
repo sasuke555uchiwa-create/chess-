@@ -39,6 +39,7 @@ import {
   type CoachPersonaId,
 } from "@shared/coachPersonas";
 import { CoachAvatar } from "./CoachAvatar";
+import { CoachCountryFlag } from "./CoachCountryFlag";
 import { CoachPersonaSwitcher } from "./CoachPersonaSwitcher";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
@@ -1088,9 +1089,23 @@ export function AiCoachChat({
                   }
                 />
               ) : (
-                <h2 className="text-[13px] font-bold text-white truncate">
-                  {activePersona.name[language]}
-                </h2>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    dir="ltr"
+                    className="px-1 py-[1.5px] rounded-[3px] text-[9px] font-mono font-extrabold text-white leading-none shrink-0"
+                    style={{ backgroundColor: activePersona.titleBadgeBgColor }}
+                  >
+                    {activePersona.titleBadge}
+                  </span>
+                  <h2 className="text-[13px] font-bold text-white truncate">
+                    {activePersona.name[language].replace(/^GM\s+/i, "")}
+                  </h2>
+                  <CoachCountryFlag
+                    countryCode={activePersona.countryCode}
+                    label={activePersona.originLabel[language]}
+                    size="xs"
+                  />
+                </div>
               )}
               <span
                 dir="ltr"
@@ -1104,9 +1119,24 @@ export function AiCoachChat({
             {/* Desktop full title + switcher + metadata */}
             <div className="hidden sm:block min-w-0">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-base font-bold text-white truncate">
-                  {activePersona.name[language]}
-                </h2>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    dir="ltr"
+                    data-testid="coach-chat-header-title-badge"
+                    className="px-1.5 py-[2px] rounded-[3px] text-[10px] font-mono font-extrabold text-white leading-none tracking-tight shrink-0"
+                    style={{ backgroundColor: activePersona.titleBadgeBgColor }}
+                  >
+                    {activePersona.titleBadge}
+                  </span>
+                  <h2 className="text-base font-bold text-white truncate">
+                    {activePersona.name[language].replace(/^GM\s+/i, "")}
+                  </h2>
+                  <CoachCountryFlag
+                    countryCode={activePersona.countryCode}
+                    label={activePersona.originLabel[language]}
+                    size="sm"
+                  />
+                </div>
                 {onUpdateCoachPrefs && (
                   <CoachPersonaSwitcher
                     selectedCoachId={activePersona.id}

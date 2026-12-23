@@ -390,8 +390,8 @@ export const EvalChart = memo(function EvalChart({
     : null;
 
   return (
-    <div className="rounded-lg bg-[var(--surface-1)]/90 border border-[var(--border-subtle)] p-2.5">
-      <div className="flex items-center justify-between gap-2 mb-1.5 px-0.5">
+    <div className="rounded-lg bg-black/20 border border-white/[0.06] p-2">
+      <div className="flex items-center justify-between gap-2 mb-1 px-0.5">
         <span className="text-[11px] font-semibold text-[var(--text-secondary)] shrink-0">
           {t("eval.chartTitle")}
         </span>
@@ -435,7 +435,7 @@ export const EvalChart = memo(function EvalChart({
 
       <div
         ref={containerRef}
-        className="relative w-full h-[116px] rounded-md bg-[#262D35]/70 overflow-hidden border border-white/5"
+        className="relative w-full h-[94px] lg:h-[90px] rounded-md bg-[#262D35]/70 overflow-hidden border border-white/5"
         dir="ltr"
       >
         {size.width > 40 ? (

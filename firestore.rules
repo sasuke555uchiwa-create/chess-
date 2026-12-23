@@ -82,7 +82,9 @@ service cloud.firestore {
           'neo',
           'alpha',
           'royal',
-          'minimal'
+          'minimal',
+          'classic_outline',
+          'royal_gold'
         ]
         && data.soundPack is string
         && data.soundPack.size() <= 40
@@ -162,7 +164,7 @@ service cloud.firestore {
           || (
             data.selectedCoachId is string
             && data.selectedCoachId.size() <= 40
-            && data.selectedCoachId in ['ahmad_alkhatib', 'mirqab_master']
+            && data.selectedCoachId in ['ahmad_alkhatib', 'magnus_carlsen', 'mirqab_master']
           )
         )
         && (
@@ -178,6 +180,23 @@ service cloud.firestore {
           || (data.updatedAt is string && data.updatedAt.size() <= 64)
           || data.updatedAt is timestamp
         );
+    }
+
+    function isValidPuzzleStats(data) {
+      return data.keys().hasAll(['bestBlitz3', 'bestSurvival', 'totalRuns', 'updatedAt'])
+        && data.keys().hasOnly(['bestBlitz3', 'bestSurvival', 'totalRuns', 'updatedAt'])
+        && data.bestBlitz3 is number
+        && data.bestBlitz3 >= 0
+        && data.bestBlitz3 <= 500
+        && data.bestSurvival is number
+        && data.bestSurvival >= 0
+        && data.bestSurvival <= 500
+        && data.totalRuns is number
+        && data.totalRuns >= 0
+        && data.totalRuns <= 1000000
+        && data.updatedAt is string
+        && data.updatedAt.size() >= 1
+        && data.updatedAt.size() <= 64;
     }
 
     function isValidSavedGame(data, gameId) {
@@ -666,13 +685,37 @@ service cloud.firestore {
     }
 
     match /users/{userId}/preferences/{prefId} {
-      allow get: if isValidId(userId) && prefId == 'settings' && isOwner(userId);
+      allow get: if isValidId(userId)
+        && (prefId == 'settings' || prefId == 'puzzleStats')
+        && isOwner(userId);
       allow list: if false;
-      allow create, update: if isValidId(userId)
-        && prefId == 'settings'
+      allow create: if isValidId(userId)
         && isOwner(userId)
-        && isValidPreferences(incoming());
-      allow delete: if isValidId(userId) && prefId == 'settings' && isOwner(userId);
+        && (
+          (prefId == 'settings' && isValidPreferences(incoming()))
+          || (prefId == 'puzzleStats' && isValidPuzzleStats(incoming()))
+        );
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && (
+          (prefId == 'settings' && isValidPreferences(incoming()))
+          || (
+            prefId == 'puzzleStats'
+            && isValidPuzzleStats(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'bestBlitz3',
+              'bestSurvival',
+              'totalRuns',
+              'updatedAt'
+            ])
+            && incoming().bestBlitz3 >= existing().bestBlitz3
+            && incoming().bestSurvival >= existing().bestSurvival
+            && incoming().totalRuns >= existing().totalRuns
+          )
+        );
+      allow delete: if isValidId(userId)
+        && (prefId == 'settings' || prefId == 'puzzleStats')
+        && isOwner(userId);
     }
 
     match /users/{userId}/secrets/{secretId} {

@@ -7,6 +7,7 @@ import {
 } from "@shared/coachPersonas";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { CoachAvatar } from "./CoachAvatar";
+import { CoachCountryFlag } from "./CoachCountryFlag";
 
 interface CoachPersonaSwitcherProps {
   selectedCoachId: CoachPersonaId;
@@ -64,14 +65,21 @@ export function CoachPersonaSwitcher({
         title={t("coachPersona.switchTitle")}
       >
         <span
-          className="px-1 py-px rounded text-[9px] font-bold font-mono leading-none text-white shrink-0"
-          style={{ backgroundColor: active.accentColor }}
+          dir="ltr"
+          data-testid="coach-title-badge-active"
+          className="px-1 py-[1.5px] rounded-[3px] text-[9px] font-extrabold font-mono leading-none text-white tracking-tight shrink-0"
+          style={{ backgroundColor: active.titleBadgeBgColor }}
         >
           {active.titleBadge}
         </span>
         <span className="font-semibold truncate max-w-[92px]">
           {active.shortName[language]}
         </span>
+        <CoachCountryFlag
+          countryCode={active.countryCode}
+          label={active.originLabel[language]}
+          size="xs"
+        />
         <ChevronDown className="w-3 h-3 opacity-70 shrink-0" />
       </button>
 
@@ -79,7 +87,7 @@ export function CoachPersonaSwitcher({
         <div
           role="menu"
           data-testid="coach-persona-menu"
-          className={`absolute top-full mt-1.5 z-50 w-64 rounded-xl bg-[#262522] border border-white/15 shadow-2xl p-2 space-y-1.5 ${
+          className={`absolute top-full mt-1.5 z-50 w-[272px] rounded-xl bg-[#262522] border border-white/15 shadow-2xl p-2 space-y-1.5 ${
             isRtl ? "right-0" : "left-0"
           }`}
         >
@@ -120,16 +128,23 @@ export function CoachPersonaSwitcher({
                     classification={isSelected ? "best" : null}
                   />
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <span
-                        className="px-1 py-px rounded text-[8.5px] font-mono font-bold text-white leading-none shrink-0"
-                        style={{ backgroundColor: persona.accentColor }}
+                        dir="ltr"
+                        data-testid={`coach-title-badge-${persona.id}`}
+                        className="px-1 py-[1.5px] rounded-[3px] text-[8.5px] font-mono font-extrabold text-white leading-none tracking-tight shrink-0"
+                        style={{ backgroundColor: persona.titleBadgeBgColor }}
                       >
                         {persona.titleBadge}
                       </span>
                       <span className="text-xs font-bold truncate">
                         {persona.name[language].replace(/^GM\s+/i, "")}
                       </span>
+                      <CoachCountryFlag
+                        countryCode={persona.countryCode}
+                        label={persona.originLabel[language]}
+                        size="xs"
+                      />
                     </div>
                     <p className="text-[10px] text-[var(--text-muted)] truncate">
                       {persona.subtitle[language]}

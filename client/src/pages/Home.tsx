@@ -3,23 +3,14 @@ import { Chess, DEFAULT_POSITION } from "chess.js";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Award,
-  ChevronFirst,
-  ChevronLast,
-  ChevronLeft,
-  ChevronRight,
-  FlipVertical2,
   History,
   Import,
+  Keyboard,
   LayoutGrid,
   Link2,
+  Minimize2,
   MoreHorizontal,
-  Navigation,
-  Pause,
-  Play,
-  RotateCcw,
   Settings,
-  SmilePlus,
-  Sparkles,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -39,6 +30,7 @@ import type {
   MoveClassification,
   PlayerProfileInfo,
   PuzzleActivityState,
+  PuzzleRushStats,
   RepertoireCourseOverrides,
   RepertoireOverrideEntry,
   TacticalPuzzle,
@@ -73,6 +65,7 @@ import {
   fetchCloudLearningProgress,
   fetchCloudPreferences,
   fetchCloudPuzzleActivity,
+  fetchCloudPuzzleRushStats,
   fetchCloudPuzzles,
   fetchCloudRepertoireOverrides,
   fetchCloudSharedReview,
@@ -89,6 +82,7 @@ import {
   saveCloudLearningProgress,
   saveCloudPreferences,
   saveCloudPuzzleActivity,
+  saveCloudPuzzleRushStats,
   saveCloudPuzzles,
   saveCloudRepertoireOverrides,
   saveCloudSharedReview,
@@ -97,6 +91,11 @@ import {
   updateCloudPuzzleProgress,
   type HistoryFilterTab,
 } from "@/lib/cloudSync";
+import {
+  loadLocalPuzzleRushStats,
+  mergePuzzleRushStats,
+  saveLocalPuzzleRushStats,
+} from "@/lib/puzzleRush";
 import {
   loadLocalRepertoireOverrides,
   mergeRepertoireOverridesMaps,
@@ -153,14 +152,12 @@ import {
   saveLocalPuzzleActivity,
 } from "@/lib/puzzleSources";
 import { AiCoachView } from "@/components/coach/AiCoachView";
-import {
-  BoardAnnotationPalette,
-  type BoardStampId,
-} from "@/components/BoardAnnotationPalette";
+import type { BoardStampId } from "@/components/BoardAnnotationPalette";
 import { ChessBoard } from "@/components/ChessBoard";
 import { ChessPieceSvg } from "@/components/ChessPieces";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { CommandPalette } from "@/components/layout/CommandPalette";
+import { DesktopSidebar } from "@/components/layout/DesktopSidebar";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { EvalBar } from "@/components/review/EvalBar";
 import { ImportPanel, type LoadedGameMeta } from "@/components/ImportPanel";
@@ -168,6 +165,12 @@ import { LinkedGamesView } from "@/components/LinkedGamesView";
 import { LotusLearnView } from "@/components/learn/LotusLearnView";
 import { HistoryModal } from "@/components/modals/HistoryModal";
 import { SettingsModal } from "@/components/modals/SettingsModal";
+import { ShortcutsModal } from "@/components/modals/ShortcutsModal";
+import {
+  findNextCriticalPly,
+  findPrevCriticalPly,
+  useChessHotkeys,
+} from "@/hooks/useChessHotkeys";
 import { PlayerClockBadge } from "@/components/PlayerClockBadge";
 import { PlayerCrest, PlayerTitleBadge } from "@/components/PlayerCrest";
 import { PuzzleTrainerModal } from "@/components/puzzles/PuzzleTrainerModal";
@@ -185,7 +188,13 @@ import {
 } from "@/components/play/PlayVsBotModal";
 import { resolveSampleBlunderPreview } from "@/components/coach/coachMarkdownUtils";
 
-type ActiveModal = "import" | "history" | "settings" | "puzzles" | null;
+type ActiveModal =
+  | "import"
+  | "history"
+  | "settings"
+  | "puzzles"
+  | "shortcuts"
+  | null;
 type AnalyzeSubTab = "board" | "linked";
 
 interface BranchStep {
@@ -208,6 +217,7 @@ export default function Home() {
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [desktopFocusMode, setDesktopFocusMode] = useState(false);
   const [mobileShowReport, setMobileShowReport] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const lastAutoReportReviewIdRef = useRef<string | null>(null);
@@ -224,6 +234,10 @@ export default function Home() {
     () => loadLocalPuzzleActivity()
   );
   const puzzleActivitySaveTimerRef = useRef<number | null>(null);
+  const [puzzleRushStats, setPuzzleRushStats] = useState<PuzzleRushStats>(() =>
+    loadLocalPuzzleRushStats()
+  );
+  const [puzzleRushFocused, setPuzzleRushFocused] = useState(false);
   const [learningProgress, setLearningProgress] = useState<
     Record<string, LearningCourseProgress>
   >(() => loadAllLearningProgress());
@@ -253,7 +267,10 @@ export default function Home() {
     if (activeSection !== "learn" && learnDrillFocused) {
       setLearnDrillFocused(false);
     }
-  }, [activeSection, learnDrillFocused]);
+    if (activeSection !== "puzzles" && puzzleRushFocused) {
+      setPuzzleRushFocused(false);
+    }
+  }, [activeSection, learnDrillFocused, puzzleRushFocused]);
   const [linkedLoading, setLinkedLoading] = useState({
     lichess: false,
     chesscom: false,
@@ -464,6 +481,7 @@ export default function Home() {
       setPuzzles(loadLocalPuzzles());
       setLearningProgress(loadAllLearningProgress());
       setRepertoireOverrides(loadLocalRepertoireOverrides());
+      setPuzzleRushStats(loadLocalPuzzleRushStats());
       setCoachProfile(loadLocalCoachProfile());
       setCoachChat(loadLocalCoachChat());
       if (wasSignedInUidRef.current) {
@@ -491,6 +509,7 @@ export default function Home() {
       fetchCloudGeminiApiKey(uid),
       fetchCloudPuzzleActivity(uid),
       fetchCloudRepertoireOverrides(uid),
+      fetchCloudPuzzleRushStats(uid),
     ])
       .then(
         ([
@@ -503,6 +522,7 @@ export default function Home() {
           geminiKeyRes,
           puzzleActivityRes,
           repertoireRes,
+          rushStatsRes,
         ]) => {
           if (cancelled) return;
 
@@ -562,6 +582,22 @@ export default function Home() {
             const localUpdated = Date.parse(localAct.updatedAt) || 0;
             if (!cloudAct || localUpdated > cloudUpdated || mergedAct.solvedIds.length > (cloudAct.solvedIds?.length ?? 0)) {
               void saveCloudPuzzleActivity(uid, mergedAct).catch(() => {});
+            }
+          }
+
+          if (rushStatsRes.status === "fulfilled") {
+            const cloudRush = rushStatsRes.value;
+            const localRush = loadLocalPuzzleRushStats();
+            const mergedRush = mergePuzzleRushStats(localRush, cloudRush);
+            setPuzzleRushStats(mergedRush);
+            saveLocalPuzzleRushStats(mergedRush);
+            if (
+              !cloudRush ||
+              mergedRush.bestBlitz3 > cloudRush.bestBlitz3 ||
+              mergedRush.bestSurvival > cloudRush.bestSurvival ||
+              mergedRush.totalRuns > cloudRush.totalRuns
+            ) {
+              void saveCloudPuzzleRushStats(uid, mergedRush).catch(() => {});
             }
           }
 
@@ -1581,6 +1617,18 @@ export default function Home() {
     []
   );
 
+  const handlePuzzleRushStatsChange = useCallback(
+    (next: PuzzleRushStats) => {
+      const clean = saveLocalPuzzleRushStats(next);
+      setPuzzleRushStats(clean);
+      const uid = userRef.current?.uid;
+      if (uid) {
+        void saveCloudPuzzleRushStats(uid, clean).catch(() => {});
+      }
+    },
+    []
+  );
+
   const handleCoachProfileReady = useCallback((profile: CoachPlayerProfile) => {
     setCoachProfile(profile);
     saveLocalCoachProfile(profile);
@@ -2375,66 +2423,7 @@ export default function Home() {
     playSoundForSan,
   ]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (accountMenuOpen) {
-          e.preventDefault();
-          setAccountMenuOpen(false);
-          return;
-        }
-        if (activeModal) {
-          e.preventDefault();
-          setActiveModal(null);
-          return;
-        }
-      }
-
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-
-      if (e.key === "ArrowRight") {
-        e.preventDefault();
-        handleStepNext();
-      } else if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        handleStepPrev();
-      } else if (e.key === "Home") {
-        e.preventDefault();
-        setIsAutoPlaying(false);
-        navigateToPly(0);
-      } else if (e.key === "End") {
-        e.preventDefault();
-        setIsAutoPlaying(false);
-        navigateToPly(parsedGame.moves.length);
-      } else if (e.key === " ") {
-        e.preventDefault();
-        const uci =
-          bestMoveArrow && `${bestMoveArrow.from}${bestMoveArrow.to}`;
-        if (uci) handleApplyBestMove(uci);
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    accountMenuOpen,
-    activeModal,
-    bestMoveArrow,
-    handleApplyBestMove,
-    handleStepNext,
-    handleStepPrev,
-    navigateToPly,
-    parsedGame.moves.length,
-  ]);
+  // Keyboard shortcuts wired cleanly via useChessHotkeys below after navigation callbacks are declared.
 
   const handleCopyFen = useCallback(async () => {
     try {
@@ -2615,6 +2604,86 @@ export default function Home() {
   const handleToggleOrientation = useCallback(() => {
     setOrientation((prev) => (prev === "w" ? "b" : "w"));
   }, []);
+
+  const handleToggleFocusMode = useCallback(() => {
+    setDesktopFocusMode((prev) => !prev);
+  }, []);
+
+  const handleJumpNextCritical = useCallback(() => {
+    const nextPly = findNextCriticalPly(review?.criticalPlies, currentPly);
+    if (nextPly === null) {
+      toast.info(t("shortcuts.noCriticalMoments"));
+      return;
+    }
+    setIsAutoPlaying(false);
+    navigateToPly(nextPly);
+  }, [currentPly, navigateToPly, review?.criticalPlies, t]);
+
+  const handleJumpPrevCritical = useCallback(() => {
+    const prevPly = findPrevCriticalPly(review?.criticalPlies, currentPly);
+    if (prevPly === null) {
+      toast.info(t("shortcuts.noCriticalMoments"));
+      return;
+    }
+    setIsAutoPlaying(false);
+    navigateToPly(prevPly);
+  }, [currentPly, navigateToPly, review?.criticalPlies, t]);
+
+  const boardHotkeysEnabled =
+    activeSection === "analyze" &&
+    analyzeSubTab === "board" &&
+    !activeModal &&
+    !commandPaletteOpen &&
+    !botLaunch &&
+    !mobileShowReport &&
+    !mobileToolsOpen;
+
+  const helpHotkeyAllowed =
+    !commandPaletteOpen &&
+    !botLaunch &&
+    (!activeModal || activeModal === "shortcuts");
+
+  useChessHotkeys({
+    boardEnabled: boardHotkeysEnabled,
+    helpAllowed: helpHotkeyAllowed,
+    onEscape: () => {
+      if (accountMenuOpen) {
+        setAccountMenuOpen(false);
+        return true;
+      }
+      if (activeModal) {
+        setActiveModal(null);
+        return true;
+      }
+      if (desktopFocusMode) {
+        setDesktopFocusMode(false);
+        return true;
+      }
+      return false;
+    },
+    onToggleHelp: () => {
+      setActiveModal((prev) => (prev === "shortcuts" ? null : "shortcuts"));
+    },
+    onNextMove: handleStepNext,
+    onPrevMove: handleStepPrev,
+    onFirstMove: handleStepFirst,
+    onLastMove: handleStepLast,
+    onNextCritical: handleJumpNextCritical,
+    onPrevCritical: handleJumpPrevCritical,
+    onFlipBoard: handleToggleOrientation,
+    onToggleFocusMode: handleToggleFocusMode,
+    onToggleBestArrow: () =>
+      updatePrefs({ showBestMoveArrow: !prefs.showBestMoveArrow }),
+    onToggleAutoPlay: handleToggleAutoPlay,
+    onToggleMute: () => updatePrefs({ soundEnabled: !prefs.soundEnabled }),
+    onPlayBestMove: () => {
+      const uci = bestMoveArrow && `${bestMoveArrow.from}${bestMoveArrow.to}`;
+      if (uci) handleApplyBestMove(uci);
+    },
+    onCopyFen: () => {
+      void handleCopyFen();
+    },
+  });
 
   const currentSquareStamps = useMemo(
     () => stampsByFen[activeFen] ?? {},
@@ -2884,9 +2953,9 @@ export default function Home() {
         activeSection === "coach"
           ? "h-[100dvh] overflow-hidden"
           : isMobileBoardReview
-            ? "h-[100dvh] overflow-hidden lg:h-auto lg:min-h-screen lg:overflow-visible"
-            : "min-h-screen"
-      } bg-[var(--background)] text-[var(--foreground)] flex flex-col`}
+            ? "h-[100dvh] overflow-hidden lg:h-dvh lg:overflow-hidden"
+            : "min-h-screen lg:h-dvh lg:overflow-hidden"
+      } bg-[var(--background)] text-[var(--foreground)] flex flex-col lg:flex-row`}
     >
       <AppHeader
         activeSection={activeSection}
@@ -2919,20 +2988,62 @@ export default function Home() {
         t={t}
       />
 
-      {/* Main Content Container (padded for Mobile Bottom Nav) */}
+      <DesktopSidebar
+        activeSection={activeSection}
+        analyzeSubTab={analyzeSubTab}
+        onSelectSection={setActiveSection}
+        onSelectAnalyzeBoard={() => {
+          setActiveSection("analyze");
+          setAnalyzeSubTab("board");
+        }}
+        onOpenLinkedGames={() => {
+          setActiveSection("analyze");
+          setAnalyzeSubTab("linked");
+        }}
+        onLogoClick={() => {
+          setActiveSection("analyze");
+          setAnalyzeSubTab("board");
+        }}
+        onOpenImport={() => setActiveModal("import")}
+        onOpenHistory={() => setActiveModal("history")}
+        onOpenSettings={() => setActiveModal("settings")}
+        onOpenShortcuts={() => setActiveModal("shortcuts")}
+        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        onToggleSound={() => updatePrefs({ soundEnabled: !prefs.soundEnabled })}
+        onChangeLanguage={(code) => updatePrefs({ language: code })}
+        onSignIn={() => void signInWithGoogle()}
+        onSignOut={() => void signOut()}
+        collapsed={
+          desktopFocusMode &&
+          activeSection === "analyze" &&
+          analyzeSubTab === "board"
+        }
+        soundEnabled={prefs.soundEnabled}
+        engineReady={engineReady}
+        puzzlesCount={puzzles.length}
+        linkedGamesCount={linkedGames.length}
+        language={language}
+        user={user}
+        authLoading={authLoading}
+        t={t}
+      />
+
+      {/* Main Content Container (padded for Mobile Bottom Nav; full 100dvh beside DesktopSidebar on lg+) */}
       <div
-        className={`flex-1 min-h-0 flex flex-col w-full max-w-[1440px] mx-auto px-2.5 sm:px-6 ${
+        className={`flex-1 min-w-0 min-h-0 flex flex-col w-full ${
           activeSection === "coach"
-            ? "md:py-3 overflow-hidden"
-            : activeSection === "learn" && learnDrillFocused
-              ? "pt-1.5 pb-2 sm:pt-3 sm:pb-4 space-y-2 sm:space-y-3"
-              : "pt-1.5 sm:pt-3 pb-16 md:pb-4 space-y-1.5 sm:space-y-3"
+            ? "max-w-[1600px] mx-auto px-2.5 sm:px-4 lg:max-w-none lg:mx-0 lg:px-6 lg:py-4 overflow-hidden"
+            : activeSection === "analyze" && analyzeSubTab === "board"
+              ? "max-w-[1600px] mx-auto px-2.5 sm:px-4 pt-1.5 sm:pt-3 pb-16 md:pb-6 space-y-1.5 sm:space-y-2.5 lg:max-w-none lg:mx-0 lg:px-0 lg:py-0 lg:space-y-0 lg:h-dvh lg:overflow-hidden"
+              : activeSection === "learn" && learnDrillFocused
+                ? "max-w-[1600px] mx-auto px-2.5 sm:px-4 lg:px-6 pt-1.5 pb-2 sm:pt-3 sm:pb-4 space-y-2 sm:space-y-3 lg:flex-1 lg:min-h-0 lg:overflow-y-auto"
+                : "max-w-[1600px] mx-auto px-2.5 sm:px-4 lg:px-6 pt-1.5 sm:pt-3 lg:pt-4 pb-16 md:pb-6 lg:pb-8 space-y-1.5 sm:space-y-2.5 lg:space-y-2.5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto"
         }`}
       >
         {activeSection === "analyze" && (
           <div
             className={`${
-              analyzeSubTab === "board" ? "hidden lg:flex" : "flex"
+              analyzeSubTab === "board" ? "hidden" : "flex lg:hidden"
             } flex-wrap items-center justify-between gap-2`}
           >
             <div
@@ -3002,9 +3113,11 @@ export default function Home() {
             className={
               activeSection === "coach"
                 ? "flex-1 min-h-0 flex flex-col"
-                : isMobileBoardReview
-                  ? "flex-1 min-h-0 flex flex-col lg:block lg:w-full"
-                  : "w-full"
+                : activeSection === "analyze" && analyzeSubTab === "board"
+                  ? "flex-1 min-h-0 flex flex-col lg:h-dvh lg:overflow-hidden"
+                  : isMobileBoardReview
+                    ? "flex-1 min-h-0 flex flex-col lg:block lg:w-full"
+                    : "w-full"
             }
           >
         {activeSection === "analyze" && analyzeSubTab === "linked" ? (
@@ -3058,7 +3171,10 @@ export default function Home() {
             showCoordinates={prefs.showCoordinates}
             isSignedIn={Boolean(user)}
             puzzleActivity={puzzleActivity}
+            rushStats={puzzleRushStats}
             onPuzzleActivityChange={handlePuzzleActivityChange}
+            onRushStatsChange={handlePuzzleRushStatsChange}
+            onRushFocusChange={setPuzzleRushFocused}
             onUpdatePuzzle={handleUpdatePuzzle}
             onDeletePuzzle={handleDeletePuzzle}
           />
@@ -3096,10 +3212,22 @@ export default function Home() {
         ) : (
           <div
             data-testid="analyze-board-shell"
-            className="fixed inset-x-0 top-[var(--top-bar-height)] bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom))] z-20 px-0.5 pt-0.5 pb-0.5 flex flex-col gap-0.5 overflow-hidden lg:static lg:inset-auto lg:z-auto lg:px-0 lg:pt-0 lg:pb-0 lg:overflow-visible lg:w-full lg:grid lg:grid-cols-[minmax(0,auto)_minmax(360px,1fr)] lg:gap-5 lg:items-start"
+            className="fixed inset-x-0 top-[var(--top-bar-height)] bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom))] z-20 px-0.5 pt-0.5 pb-0.5 flex flex-col gap-0.5 overflow-hidden lg:static lg:inset-auto lg:z-auto lg:p-0 lg:flex-1 lg:min-h-0 lg:h-dvh lg:overflow-hidden lg:flex lg:flex-row lg:items-stretch lg:gap-0"
           >
-            {/* Column 1: Board Stage */}
-            <main className="w-full flex-1 min-h-0 flex flex-col items-center justify-start lg:flex-none">
+            {/* Column 1: Centered Full-Height Chessboard Stage */}
+            <main className="relative w-full flex-1 min-h-0 flex flex-col items-center justify-start lg:min-w-0 lg:h-dvh lg:justify-center lg:px-4 lg:py-3">
+          {desktopFocusMode && (
+            <button
+              type="button"
+              onClick={() => setDesktopFocusMode(false)}
+              data-testid="exit-focus-mode-pill"
+              title={t("shortcuts.focusModeExit")}
+              className="hidden lg:inline-flex items-center gap-1.5 fixed top-3 start-3 z-40 px-2.5 py-1.5 rounded-lg bg-[#21201d]/90 hover:bg-[#2b2926] border border-white/10 text-xs font-semibold text-[#A7E16C] shadow-lg backdrop-blur-sm transition-colors"
+            >
+              <Minimize2 className="w-3.5 h-3.5" />
+              <span>{t("shortcuts.focusModeExit")}</span>
+            </button>
+          )}
           <div
             data-testid="board-stage"
             style={
@@ -3111,8 +3239,12 @@ export default function Home() {
             }
             className={`w-full h-full min-h-0 lg:h-auto mx-auto flex flex-col gap-0.5 lg:gap-2 ${
               prefs.boardSizePx
-                ? "lg:w-[var(--board-stage-w)] lg:max-w-[calc(100vw-410px)]"
-                : "lg:w-[min(856px,calc(100vh-250px))] lg:max-w-[calc(100vw-410px)]"
+                ? desktopFocusMode
+                  ? "lg:w-[var(--board-stage-w)] lg:max-w-[min(calc(100dvh-120px),calc(100vw-404px))] xl:max-w-[min(calc(100dvh-120px),calc(100vw-434px))]"
+                  : "lg:w-[var(--board-stage-w)] lg:max-w-[min(calc(100dvh-120px),calc(100vw-592px))] xl:max-w-[min(calc(100dvh-120px),calc(100vw-622px))]"
+                : desktopFocusMode
+                  ? "lg:w-[min(860px,calc(100dvh-120px),calc(100vw-404px))] xl:w-[min(860px,calc(100dvh-120px),calc(100vw-434px))]"
+                  : "lg:w-[min(860px,calc(100dvh-120px),calc(100vw-592px))] xl:w-[min(860px,calc(100dvh-120px),calc(100vw-622px))]"
             }`}
           >
             {/* Slim Mobile Top Strip (Sub-tab switch + Report + Tools) */}
@@ -3203,7 +3335,7 @@ export default function Home() {
             {/* Top Player Bar (Desktop) */}
             <div
               data-testid="top-player-bar"
-              className="hidden lg:flex w-full items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+              className="hidden lg:flex w-full items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <PlayerCrest
@@ -3412,7 +3544,7 @@ export default function Home() {
             {/* Bottom Player Bar (Desktop) */}
             <div
               data-testid="bottom-player-bar"
-              className="hidden lg:flex w-full items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
+              className="hidden lg:flex w-full items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)]"
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <PlayerCrest
@@ -3487,194 +3619,11 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Unified Tactile Chess.com Bottom Control Bar (Desktop) */}
-            <div className="hidden lg:block w-full rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-2 space-y-2">
-              <div className="grid grid-cols-5 gap-1.5 w-full" dir="ltr">
-                <button
-                  type="button"
-                  onClick={handleStepFirst}
-                  disabled={currentPly === 0 && !isBranchMode}
-                  title={`${t("board.start")} (Home)`}
-                  aria-label={t("board.start")}
-                  className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
-                >
-                  <ChevronFirst className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleStepPrev}
-                  disabled={currentPly === 0 && !isBranchMode}
-                  title={`${t("board.prev")} (ArrowLeft)`}
-                  aria-label={t("board.prev")}
-                  className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleToggleAutoPlay}
-                  title={isAutoPlaying ? t("board.pause") : t("board.play")}
-                  aria-label={isAutoPlaying ? t("board.pause") : t("board.play")}
-                  className={`h-10 flex items-center justify-center ${
-                    isAutoPlaying
-                      ? "btn-chess-primary"
-                      : "btn-chess-secondary text-[var(--accent-primary)]"
-                  }`}
-                >
-                  {isAutoPlaying ? (
-                    <Pause className="w-4 h-4" />
-                  ) : (
-                    <Play className="w-4 h-4" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleStepNext}
-                  disabled={!canStepNext}
-                  title={`${t("board.next")} (ArrowRight)`}
-                  aria-label={t("board.next")}
-                  className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleStepLast}
-                  disabled={
-                    currentPly >= parsedGame.moves.length && !isBranchMode
-                  }
-                  title={`${t("board.end")} (End)`}
-                  aria-label={t("board.end")}
-                  className="btn-chess-secondary h-10 flex items-center justify-center disabled:opacity-35"
-                >
-                  <ChevronLast className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handleToggleOrientation}
-                    title={t("board.flip")}
-                    className="btn-chess-secondary h-9 px-3 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <FlipVertical2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                    <span>{t("board.flipShort")}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updatePrefs({ showBestMoveArrow: !prefs.showBestMoveArrow })
-                    }
-                    title={t("board.bestArrowTitle")}
-                    aria-pressed={prefs.showBestMoveArrow}
-                    className={`btn-chess-secondary h-9 px-3 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                      prefs.showBestMoveArrow
-                        ? "text-[#A7E16C]"
-                        : "text-[var(--text-muted)]"
-                    }`}
-                  >
-                    <Navigation
-                      className={`w-3.5 h-3.5 ${
-                        prefs.showBestMoveArrow
-                          ? "text-[#81B64C]"
-                          : "text-[var(--text-muted)]"
-                      }`}
-                    />
-                    <span>{t("board.bestArrowBtn")}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPaletteOpen((prev) => {
-                        if (prev) setActiveStamp(null);
-                        return !prev;
-                      });
-                    }}
-                    aria-expanded={paletteOpen}
-                    title={t("anno.title")}
-                    className={`btn-chess-secondary h-9 px-2.5 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                      paletteOpen || activeStamp
-                        ? "text-[#A7E16C] ring-1 ring-[#81B64C]/60"
-                        : "text-[var(--text-secondary)]"
-                    }`}
-                  >
-                    <SmilePlus className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                    <span>{t("board.annotations")}</span>
-                  </button>
-
-                  <span className="px-1.5 font-mono tabular-nums text-xs text-[var(--text-muted)]">
-                    {currentPly}/{parsedGame.moves.length}
-                  </span>
-                </div>
-
-                {!review ? (
-                  <button
-                    type="button"
-                    disabled={isAnalyzing}
-                    onClick={() => handleLoadAndAnalyze(parsedGame.pgn, true)}
-                    className="btn-chess-primary w-full sm:w-auto h-9 px-3.5 disabled:opacity-50 text-xs flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>
-                      {isAnalyzing
-                        ? t("engine.analyzing")
-                        : t("analysis.startReview")}
-                    </span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={isAnalyzing}
-                    onClick={() =>
-                      handleLoadAndAnalyze(parsedGame.pgn, true, undefined, true)
-                    }
-                    className="btn-chess-secondary w-full sm:w-auto h-9 px-3 disabled:opacity-50 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                    <span>
-                      {isAnalyzing
-                        ? t("engine.analyzing")
-                        : t("analysis.reanalyze")}
-                    </span>
-                  </button>
-                )}
-              </div>
-
-              {paletteOpen && (
-                <div className="pt-1">
-                  <BoardAnnotationPalette
-                    activeStamp={activeStamp}
-                    stampCount={Object.keys(currentSquareStamps).length}
-                    onSelectStamp={setActiveStamp}
-                    onClearAll={handleClearAllStamps}
-                    onClose={() => {
-                      setPaletteOpen(false);
-                      setActiveStamp(null);
-                    }}
-                  />
-                </div>
-              )}
-
-              {engineReady && (
-                <div className="flex lg:hidden items-center justify-center pt-0.5">
-                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--surface-2)]/70 border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#81B64C]" />
-                    <span>{t("engine.ready")}</span>
-                  </span>
-                </div>
-              )}
-            </div>
           </div>
         </main>
 
-        {/* Column 2: Analytical Review Panel (Desktop Full Height Matching Board) */}
-        <div className="hidden lg:block w-full">
+        {/* Column 2: Sleek Full-Height Review Side Panel (Desktop) */}
+        <div className="hidden lg:flex shrink-0 h-dvh">
           <ReviewPanel
             moves={parsedGame.moves}
             review={review}
@@ -3686,6 +3635,11 @@ export default function Home() {
             isBranchMode={isBranchMode}
             canUndoBranch={isBranchMode}
             canStepNext={canStepNext}
+            isAutoPlaying={isAutoPlaying}
+            showBestMoveArrow={prefs.showBestMoveArrow}
+            paletteOpen={paletteOpen}
+            activeStamp={activeStamp}
+            squareStampsCount={Object.keys(currentSquareStamps).length}
             isPlayingFollowUp={isPlayingFollowUp}
             variations={variations}
             activeVariationId={activeVariationId}
@@ -3701,7 +3655,31 @@ export default function Home() {
             blackTitle={blackTitle}
             baseSeconds={parsedGame.baseSeconds}
             onSelectPly={handleSelectPlyFromPanel}
+            onStepFirst={handleStepFirst}
+            onStepPrev={handleStepPrev}
+            onToggleAutoPlay={handleToggleAutoPlay}
             onStepNext={handleStepNext}
+            onStepLast={handleStepLast}
+            onStartAnalysis={() => handleLoadAndAnalyze(parsedGame.pgn, true)}
+            onReanalyze={() =>
+              handleLoadAndAnalyze(parsedGame.pgn, true, undefined, true)
+            }
+            onFlipBoard={handleToggleOrientation}
+            onToggleBestMoveArrow={() =>
+              updatePrefs({ showBestMoveArrow: !prefs.showBestMoveArrow })
+            }
+            onTogglePalette={() => {
+              setPaletteOpen((prev) => {
+                if (prev) setActiveStamp(null);
+                return !prev;
+              });
+            }}
+            onSelectStamp={setActiveStamp}
+            onClearAllStamps={handleClearAllStamps}
+            onClosePalette={() => {
+              setPaletteOpen(false);
+              setActiveStamp(null);
+            }}
             onCancelAnalysis={handleCancelAnalysis}
             onApplyBestMove={handleApplyBestMove}
             onApplyAlternative={handleApplyAlternative}
@@ -3725,6 +3703,8 @@ export default function Home() {
             showCoachAvatar={prefs.showCoachAvatar}
             onUpdateCoachPrefs={updatePrefs}
             onPlayFromHere={handlePlayFromHere}
+            desktopFocusMode={desktopFocusMode}
+            onToggleFocusMode={handleToggleFocusMode}
           />
         </div>
 
@@ -3793,8 +3773,11 @@ export default function Home() {
         </AnimatePresence>
       </div>
 
-      {/* Mobile Bottom Navigation Bar (hidden in distraction-free Learn Focus Mode) */}
-      {!(activeSection === "learn" && learnDrillFocused) && (
+      {/* Mobile Bottom Navigation Bar (hidden in distraction-free Learn / Puzzle Rush Focus Mode) */}
+      {!(
+        (activeSection === "learn" && learnDrillFocused) ||
+        (activeSection === "puzzles" && puzzleRushFocused)
+      ) && (
         <MobileBottomNav
           activeSection={activeSection}
           onSelectSection={setActiveSection}
@@ -3813,7 +3796,11 @@ export default function Home() {
           <div
             onClick={(e) => e.stopPropagation()}
             className={`w-full ${
-              activeModal === "settings" ? "max-w-xl" : "max-w-lg"
+              activeModal === "shortcuts"
+                ? "max-w-3xl"
+                : activeModal === "settings"
+                  ? "max-w-xl"
+                  : "max-w-lg"
             } rounded-xl surface-elevated p-5 space-y-4 max-h-[85vh] overflow-y-auto`}
           >
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
@@ -3834,6 +3821,12 @@ export default function Home() {
                   <>
                     <Settings className="w-4 h-4 text-[var(--accent-primary)]" />
                     <span>{t("settings.title")}</span>
+                  </>
+                )}
+                {activeModal === "shortcuts" && (
+                  <>
+                    <Keyboard className="w-4 h-4 text-[var(--accent-primary)]" />
+                    <span>{t("shortcuts.title")}</span>
                   </>
                 )}
               </h2>
@@ -3937,6 +3930,8 @@ export default function Home() {
                 onClearGeminiKey={handleClearGeminiKey}
               />
             )}
+
+            {activeModal === "shortcuts" && <ShortcutsModal />}
           </div>
         </div>
       )}
@@ -3990,6 +3985,7 @@ export default function Home() {
         onOpenImport={() => setActiveModal("import")}
         onOpenHistory={() => setActiveModal("history")}
         onOpenSettings={() => setActiveModal("settings")}
+        onOpenShortcuts={() => setActiveModal("shortcuts")}
         onChangeLanguage={(code) => updatePrefs({ language: code })}
         onChangeBoardTheme={(theme) => updatePrefs({ boardTheme: theme })}
         onToggleSound={() => updatePrefs({ soundEnabled: !prefs.soundEnabled })}

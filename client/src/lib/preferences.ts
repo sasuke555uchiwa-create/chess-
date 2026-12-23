@@ -24,7 +24,9 @@ export type PieceStyleKey =
   | "neo"
   | "alpha"
   | "royal"
-  | "minimal";
+  | "minimal"
+  | "classic_outline"
+  | "royal_gold";
 
 export type SoundPackKey =
   | "classic_wood"
@@ -179,6 +181,8 @@ export const PIECE_STYLES: Record<PieceStyleKey, PieceStyleMeta> = {
   alpha: { key: "alpha", labelAr: "ألفا هندسي" },
   royal: { key: "royal", labelAr: "ملكي ثلاثي الأبعاد" },
   minimal: { key: "minimal", labelAr: "مينيمال بسيط" },
+  classic_outline: { key: "classic_outline", labelAr: "Classic Outline" },
+  royal_gold: { key: "royal_gold", labelAr: "Royal Gold" },
 };
 
 export interface SoundPackMeta {

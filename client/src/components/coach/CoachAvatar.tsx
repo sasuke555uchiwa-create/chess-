@@ -25,8 +25,7 @@ export const LOOPING_STATES = new Set([
 
 export const ONE_SHOT_DURATION_MS = 2950;
 
-const IDLE_CALM_WEBP = "/coach/animations/idle_calm.webp";
-const IDLE_CALM_POSTER = "/coach/animations/posters/idle_calm.png";
+const DEFAULT_COACH_ASSETS_BASE = "/coach";
 
 function getClipNameFromPath(src: string | null | undefined): string {
   if (!src) return "idle_calm";
@@ -79,6 +78,9 @@ export const CoachAvatar = memo(function CoachAvatar({
   triggerKey = null,
 }: CoachAvatarProps) {
   const persona = getCoachPersona(coachId);
+  const assetsBase = persona.assetsBasePath || DEFAULT_COACH_ASSETS_BASE;
+  const idleCalmWebp = `${assetsBase}/animations/idle_calm.webp`;
+  const idleCalmPoster = `${assetsBase}/animations/posters/idle_calm.png`;
   const reducedMotion = usePrefersReducedMotion();
 
   useEffect(() => {
@@ -86,11 +88,11 @@ export const CoachAvatar = memo(function CoachAvatar({
     if (preloadedCoaches.has(persona.id)) return;
     preloadedCoaches.add(persona.id);
     void preloadCoachAssets({
-      basePath: "/coach",
+      basePath: assetsBase,
       includeGifs: true,
       coachId: persona.id,
     });
-  }, [persona.id, persona.hasAvatarPack]);
+  }, [persona.id, persona.hasAvatarPack, assetsBase]);
 
   const presentation = useMemo(
     () =>
@@ -100,9 +102,9 @@ export const CoachAvatar = memo(function CoachAvatar({
         isThinking,
         speaking,
         coachId: persona.id,
-        basePath: "/coach",
+        basePath: assetsBase,
       }),
-    [classification, event, isThinking, speaking, persona.id]
+    [classification, event, isThinking, speaking, persona.id, assetsBase]
   );
 
   const allowMotion = useGif && !reducedMotion;
@@ -140,9 +142,9 @@ export const CoachAvatar = memo(function CoachAvatar({
       return presentation.image;
     }
     return targetClip
-      ? `/coach/animations/posters/${targetClip}.png`
-      : IDLE_CALM_POSTER;
-  }, [persona.hasAvatarPack, presentation.image, targetClip]);
+      ? `${assetsBase}/animations/posters/${targetClip}.png`
+      : idleCalmPoster;
+  }, [persona.hasAvatarPack, presentation.image, targetClip, assetsBase, idleCalmPoster]);
 
   const isLoopingClip = LOOPING_STATES.has(targetClip);
 
@@ -168,9 +170,9 @@ export const CoachAvatar = memo(function CoachAvatar({
       ? null
       : allowMotion
         ? isLoopingClip
-          ? `/coach/animations/${targetClip}.webp`
-          : IDLE_CALM_WEBP
-        : initialStaticPoster || IDLE_CALM_POSTER
+          ? `${assetsBase}/animations/${targetClip}.webp`
+          : idleCalmWebp
+        : initialStaticPoster || idleCalmPoster
   );
 
   const [displayedSrc, setDisplayedSrc] = useState<string | null>(
@@ -205,14 +207,14 @@ export const CoachAvatar = memo(function CoachAvatar({
       restingLoopClip: "idle_calm",
     };
 
-    if (failedUrl === IDLE_CALM_POSTER) {
+    if (failedUrl === idleCalmPoster) {
       setPosterFailed(true);
       return;
     }
-    displayedSrcRef.current = IDLE_CALM_POSTER;
+    displayedSrcRef.current = idleCalmPoster;
     setPreviousSrc(null);
     setIsTransitioning(false);
-    setDisplayedSrc(IDLE_CALM_POSTER);
+    setDisplayedSrc(idleCalmPoster);
     setActiveClip("idle_calm");
     setPlaybackMode("poster");
   };
@@ -243,7 +245,7 @@ export const CoachAvatar = memo(function CoachAvatar({
 
   const startOneShotClip = (clip: string) => {
     playCounterRef.current += 1;
-    const oneShotSrc = `/coach/animations/${clip}.webp?t=${playCounterRef.current}`;
+    const oneShotSrc = `${assetsBase}/animations/${clip}.webp?t=${playCounterRef.current}`;
     isAnimatingRef.current = true;
     setActiveClip(clip);
     setPlaybackMode("oneshot");
@@ -264,8 +266,8 @@ export const CoachAvatar = memo(function CoachAvatar({
       } else if (action.type === "play_loop") {
         const loopSrc =
           action.clip === "idle_calm"
-            ? IDLE_CALM_WEBP
-            : `/coach/animations/${action.clip}.webp`;
+            ? idleCalmWebp
+            : `${assetsBase}/animations/${action.clip}.webp`;
         setActiveClip(action.clip);
         setPlaybackMode(action.clip === "idle_calm" ? "idle_calm" : "loop");
         crossFadeTo(loopSrc);
@@ -279,6 +281,7 @@ export const CoachAvatar = memo(function CoachAvatar({
     const coachChanged = lastCoachIdRef.current !== persona.id;
     if (coachChanged) {
       lastCoachIdRef.current = persona.id;
+      setPosterFailed(false);
       clearReturnTimer();
       isAnimatingRef.current = false;
       pendingReactionRef.current = null;
@@ -316,8 +319,8 @@ export const CoachAvatar = memo(function CoachAvatar({
       };
       const posterSrc =
         targetClip === "idle_calm"
-          ? IDLE_CALM_POSTER
-          : `/coach/animations/posters/${targetClip}.png`;
+          ? idleCalmPoster
+          : `${assetsBase}/animations/posters/${targetClip}.png`;
       setActiveClip(targetClip);
       setPlaybackMode("poster");
       crossFadeTo(posterSrc);
@@ -343,8 +346,8 @@ export const CoachAvatar = memo(function CoachAvatar({
       clearReturnTimer();
       const loopSrc =
         action.clip === "idle_calm"
-          ? IDLE_CALM_WEBP
-          : `/coach/animations/${action.clip}.webp`;
+          ? idleCalmWebp
+          : `${assetsBase}/animations/${action.clip}.webp`;
       setActiveClip(action.clip);
       setPlaybackMode(action.clip === "idle_calm" ? "idle_calm" : "loop");
       crossFadeTo(loopSrc);
@@ -355,6 +358,9 @@ export const CoachAvatar = memo(function CoachAvatar({
   }, [
     persona.hasAvatarPack,
     persona.id,
+    assetsBase,
+    idleCalmPoster,
+    idleCalmWebp,
     allowMotion,
     targetClip,
     isThinking,

@@ -358,7 +358,7 @@ export const MoveListTab = memo(function MoveListTab({
       )}
 
       {/* Clean Alternating-Row Move Table */}
-      <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-2.5 flex flex-col flex-1 min-h-[210px]">
+      <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-2.5 flex flex-col flex-1 min-h-[210px] lg:max-h-[420px]">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-1.5 border-b border-[var(--border-subtle)]">
           <div className="flex items-center gap-1.5">
             <Filter className="w-3.5 h-3.5 text-[var(--accent-primary)]" />

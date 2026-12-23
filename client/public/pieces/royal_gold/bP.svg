@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Black Pawn">
+  <defs>
+    <linearGradient id="cp_bP_body" x1="18%" y1="12%" x2="86%" y2="92%">
+      <stop offset="0%" stop-color="#485c59"/>
+      <stop offset="38%" stop-color="#253332"/>
+      <stop offset="76%" stop-color="#141d1c"/>
+      <stop offset="100%" stop-color="#090f0e"/>
+    </linearGradient>
+    <linearGradient id="cp_bP_body_v" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#141d1c"/>
+      <stop offset="28%" stop-color="#485c59"/>
+      <stop offset="56%" stop-color="#253332"/>
+      <stop offset="86%" stop-color="#141d1c"/>
+      <stop offset="100%" stop-color="#090f0e"/>
+    </linearGradient>
+    <radialGradient id="cp_bP_ball" cx="36%" cy="30%" r="68%">
+      <stop offset="0%" stop-color="#9cb5b1" stop-opacity="0.95"/>
+      <stop offset="26%" stop-color="#485c59"/>
+      <stop offset="68%" stop-color="#253332"/>
+      <stop offset="100%" stop-color="#090f0e"/>
+    </radialGradient>
+    <linearGradient id="cp_bP_gold" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#443622"/>
+      <stop offset="28%" stop-color="#bfa374"/>
+      <stop offset="55%" stop-color="#856d49"/>
+      <stop offset="80%" stop-color="#bfa374"/>
+      <stop offset="100%" stop-color="#443622"/>
+    </linearGradient>
+    <linearGradient id="cp_bP_gold_v" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#bfa374"/>
+      <stop offset="55%" stop-color="#856d49"/>
+      <stop offset="100%" stop-color="#443622"/>
+    </linearGradient>
+    <linearGradient id="cp_bP_cavity" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#090f0e"/>
+      <stop offset="100%" stop-color="#090e0e"/>
+    </linearGradient>
+    <linearGradient id="cp_bP_gloss" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#9cb5b1" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#9cb5b1" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="cp_bP_softshadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="6" stdDeviation="4.5" flood-color="rgb(5, 8, 8)" flood-opacity="0.28"/>
+    </filter>
+    <filter id="cp_bP_blur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="1.6"/>
+    </filter>
+  </defs>
+  <g filter="url(#cp_bP_softshadow)">
+    <ellipse cx="100" cy="176" rx="54" ry="6.2" fill="rgb(5, 8, 8)" opacity="0.22"/>
+    <!-- Bell body + stepped base -->
+    <path d="M78 100
+             C74 120 62 135 50 148
+             C45 154 44 162 44 170
+             C44 174 49 176 56 176
+             L144 176
+             C151 176 156 174 156 170
+             C156 162 155 154 150 148
+             C138 135 126 120 122 100 Z"
+          fill="url(#cp_bP_body_v)" stroke="#0b1110" stroke-opacity="0.55" stroke-width="1"/>
+    <!-- Collar ring under head -->
+    <path d="M72 95 C72 91 84 88 100 88 C116 88 128 91 128 95 C128 100 116 103 100 103 C84 103 72 100 72 95 Z"
+          fill="url(#cp_bP_body_v)" stroke="#0b1110" stroke-opacity="0.55" stroke-width="0.9"/>
+    <path d="M74 100 Q100 105 126 100" fill="none" stroke="#090f0e" stroke-opacity="0.28" stroke-width="2" stroke-linecap="round"/>
+    <!-- Spherical head -->
+    <circle cx="100" cy="64" r="28" fill="url(#cp_bP_ball)" stroke="#0b1110" stroke-opacity="0.55" stroke-width="1"/>
+    <!-- Subtle gold band at base flare & bottom rim -->
+    <path d="M55 144 Q100 141 145 144" fill="none" stroke="url(#cp_bP_gold)" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M47 173.5 Q100 176.5 153 173.5" fill="none" stroke="url(#cp_bP_gold)" stroke-width="2.3" stroke-linecap="round"/>
+    <!-- Glossy ceramic highlights -->
+    <ellipse cx="89" cy="52" rx="10.5" ry="6.5" transform="rotate(-26 89 52)" fill="#9cb5b1" opacity="0.52"/>
+    <path d="M84 108 C80 121 73 132 64 141" fill="none" stroke="url(#cp_bP_gloss)" stroke-width="6.5" stroke-linecap="round" filter="url(#cp_bP_blur)"/>
+    <path d="M57 161 C72 155 86 154 102 155" fill="none" stroke="url(#cp_bP_gloss)" stroke-width="4.2" stroke-linecap="round" filter="url(#cp_bP_blur)"/>
+  </g>
+</svg>

@@ -178,9 +178,21 @@ export const COACH_REGISTRY = {
     id: 'ahmad_alkhatib',
     name: 'أحمد الخطيب',
     title: 'GM',
+    countryCode: 'JO',
     stylePrompt:
       'أنت مدرب شطرنج عربي ودود ومتحمس، تستخدم أسلوب السؤال والجواب لتحفيز اللاعب. ركّز على الفكرة في وسط الدور والنهايات في جملتين واضحتين.',
-    basePath: '.',
+    basePath: '/coach',
+    images: IMAGE,
+    animations: ANIMATION
+  },
+  magnus_carlsen: {
+    id: 'magnus_carlsen',
+    name: 'ماغنس كارلسن',
+    title: 'GM',
+    countryCode: 'NO',
+    stylePrompt:
+      'أنت الأستاذ الدولي الكبير وبطل العالم ماغنس كارلسن. تحدث بهدوء ووضوح وواقعية، وركّز على تنسيق القطع، النهايات، واستغلال أدق أخطاء الخصم في جملتين مركزتين.',
+    basePath: '/coach/magnus',
     images: IMAGE,
     animations: ANIMATION
   }
@@ -197,6 +209,13 @@ function joinPath(basePath, relPath) {
   if (!relPath) return null;
   const cleanBase = String(basePath || '').replace(/\/+$/, '');
   return cleanBase ? `${cleanBase}/${relPath}` : relPath;
+}
+
+function resolveCoachBasePath(coach, explicitBasePath) {
+  if (coach && coach.basePath && coach.basePath !== '.' && (!explicitBasePath || explicitBasePath === '/coach')) {
+    return coach.basePath;
+  }
+  return explicitBasePath || (coach && coach.basePath !== '.' ? coach.basePath : '');
 }
 
 /**
@@ -232,7 +251,7 @@ export function getCoachPresentation({
 
   const imagesMap = coach.images || IMAGE;
   const animsMap = coach.animations || ANIMATION;
-  const resolvedBase = basePath || (coach.basePath !== '.' ? coach.basePath : '');
+  const resolvedBase = resolveCoachBasePath(coach, basePath);
 
   const imageRel = imagesMap[state] || imagesMap.idle;
   const animRel = animsMap[state] || null;
@@ -256,12 +275,13 @@ export function getCoachPresentation({
 export function preloadCoachAssets({ basePath = '', includeGifs = true, coachId = 'ahmad_alkhatib' } = {}) {
   if (typeof window === 'undefined') return Promise.resolve([]);
   const coach = COACH_REGISTRY[coachId] || COACH_REGISTRY.ahmad_alkhatib;
+  const resolvedBase = resolveCoachBasePath(coach, basePath);
   const urls = new Set(Object.values(coach.images || IMAGE));
   if (includeGifs) {
     Object.values(coach.animations || ANIMATION).forEach((u) => urls.add(u));
   }
   const tasks = [...urls].map((rel) => {
-    const src = joinPath(basePath, rel);
+    const src = joinPath(resolvedBase, rel);
     return new Promise((resolve) => {
       const img = new window.Image();
       img.onload = () => resolve({ src, ok: true });

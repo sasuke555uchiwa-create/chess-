@@ -75,6 +75,7 @@ export const COACH_REGISTRY: Record<string, {
   id: string;
   name: string;
   title: string;
+  countryCode?: string;
   stylePrompt: string;
   basePath: string;
   images: Record<string, string>;

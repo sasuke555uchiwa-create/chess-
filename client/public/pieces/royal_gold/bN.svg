@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Black Knight">
+  <defs>
+    <linearGradient id="cp_bN_body" x1="18%" y1="12%" x2="86%" y2="92%">
+      <stop offset="0%" stop-color="#485c59"/>
+      <stop offset="38%" stop-color="#253332"/>
+      <stop offset="76%" stop-color="#141d1c"/>
+      <stop offset="100%" stop-color="#090f0e"/>
+    </linearGradient>
+    <linearGradient id="cp_bN_body_v" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#141d1c"/>
+      <stop offset="28%" stop-color="#485c59"/>
+      <stop offset="56%" stop-color="#253332"/>
+      <stop offset="86%" stop-color="#141d1c"/>
+      <stop offset="100%" stop-color="#090f0e"/>
+    </linearGradient>
+    <radialGradient id="cp_bN_ball" cx="36%" cy="30%" r="68%">
+      <stop offset="0%" stop-color="#9cb5b1" stop-opacity="0.95"/>
+      <stop offset="26%" stop-color="#485c59"/>
+      <stop offset="68%" stop-color="#253332"/>
+      <stop offset="100%" stop-color="#090f0e"/>
+    </radialGradient>
+    <linearGradient id="cp_bN_gold" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#443622"/>
+      <stop offset="28%" stop-color="#bfa374"/>
+      <stop offset="55%" stop-color="#856d49"/>
+      <stop offset="80%" stop-color="#bfa374"/>
+      <stop offset="100%" stop-color="#443622"/>
+    </linearGradient>
+    <linearGradient id="cp_bN_gold_v" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#bfa374"/>
+      <stop offset="55%" stop-color="#856d49"/>
+      <stop offset="100%" stop-color="#443622"/>
+    </linearGradient>
+    <linearGradient id="cp_bN_cavity" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#090f0e"/>
+      <stop offset="100%" stop-color="#090e0e"/>
+    </linearGradient>
+    <linearGradient id="cp_bN_gloss" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#9cb5b1" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#9cb5b1" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="cp_bN_softshadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="6" stdDeviation="4.5" flood-color="rgb(5, 8, 8)" flood-opacity="0.28"/>
+    </filter>
+    <filter id="cp_bN_blur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="1.6"/>
+    </filter>
+  </defs>
+  <g filter="url(#cp_bN_softshadow)">
+    <ellipse cx="100" cy="176" rx="56" ry="6.5" fill="rgb(5, 8, 8)" opacity="0.22"/>
+    <!-- Stepped rounded base -->
+    <path d="M48 170 C48 158 55 151 64 148 L138 148 C147 151 154 158 154 170 C154 174 149 176 142 176 L58 176 C52 176 48 174 48 170 Z"
+          fill="url(#cp_bN_body_v)" stroke="#0b1110" stroke-opacity="0.55" stroke-width="1"/>
+    <!-- Horse neck, arched mane, head, muzzle, jaw -->
+    <path d="M62 149
+             C66 135 76 123 87 110
+             C94 102 97 93 92 86
+             C86 90 79 97 70 104
+             C63 110 56 116 49 116
+             C42 116 37 111 36 105
+             C35 100 38 94 43 89
+             C50 82 56 71 62 60
+             C66 52 72 46 77 43
+             L75 29
+             C82 31 88 37 91 44
+             C98 44 108 46 118 52
+             C136 63 148 84 150 112
+             C151 126 148 139 142 149 Z"
+          fill="url(#cp_bN_body)" stroke="#0b1110" stroke-opacity="0.55" stroke-width="1" stroke-linejoin="round"/>
+    <!-- Subtle inner ear line -->
+    <path d="M77 32 L82 47" fill="none" stroke="#090f0e" stroke-opacity="0.45" stroke-width="2" stroke-linecap="round"/>
+    <!-- Stylized layered mane ridges -->
+    <path d="M98 48 C118 55 135 75 140 106 C142 120 139 134 134 146" fill="none" stroke="#090f0e" stroke-opacity="0.32" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M108 49 C128 59 144 82 146 112 C147 125 145 136 140 146" fill="none" stroke="url(#cp_bN_gold_v)" stroke-width="1.3" stroke-linecap="round" opacity="0.65"/>
+    <!-- Cheek & jaw sculptural curve -->
+    <path d="M94 84 C97 75 94 67 86 64" fill="none" stroke="#090f0e" stroke-opacity="0.28" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M41 109 C48 111 56 108 62 103" fill="none" stroke="#090f0e" stroke-opacity="0.38" stroke-width="1.8" stroke-linecap="round"/>
+    <!-- Soft sculpted eye and nostril -->
+    <ellipse cx="67" cy="69" rx="3.2" ry="2" transform="rotate(-18 67 69)" fill="#090f0e" opacity="0.55"/>
+    <ellipse cx="43" cy="102" rx="2.4" ry="1.6" transform="rotate(-30 43 102)" fill="#090f0e" opacity="0.55"/>
+    <!-- Base waist seam & gold trim -->
+    <path d="M58 148 Q101 145 144 148" fill="none" stroke="url(#cp_bN_gold)" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M50 173.5 Q101 176.5 152 173.5" fill="none" stroke="url(#cp_bN_gold)" stroke-width="2.4" stroke-linecap="round"/>
+    <!-- Glossy ceramic highlights along snout, forehead, shoulder -->
+    <path d="M45 94 C53 84 61 73 67 61" fill="none" stroke="url(#cp_bN_gloss)" stroke-width="4.5" stroke-linecap="round" filter="url(#cp_bN_blur)"/>
+    <path d="M77 141 C84 127 96 112 106 96" fill="none" stroke="url(#cp_bN_gloss)" stroke-width="6.5" stroke-linecap="round" filter="url(#cp_bN_blur)"/>
+    <path d="M59 161 C74 156 90 155 106 156" fill="none" stroke="url(#cp_bN_gloss)" stroke-width="4.2" stroke-linecap="round" filter="url(#cp_bN_blur)"/>
+  </g>
+</svg>

@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="White Bishop">
+  <defs>
+    <linearGradient id="cp_wB_body" x1="18%" y1="12%" x2="86%" y2="92%">
+      <stop offset="0%" stop-color="#fdfbf6"/>
+      <stop offset="38%" stop-color="#ede8dc"/>
+      <stop offset="76%" stop-color="#cfc7b6"/>
+      <stop offset="100%" stop-color="#a89f8d"/>
+    </linearGradient>
+    <linearGradient id="cp_wB_body_v" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#cfc7b6"/>
+      <stop offset="28%" stop-color="#fdfbf6"/>
+      <stop offset="56%" stop-color="#ede8dc"/>
+      <stop offset="86%" stop-color="#cfc7b6"/>
+      <stop offset="100%" stop-color="#a89f8d"/>
+    </linearGradient>
+    <radialGradient id="cp_wB_ball" cx="36%" cy="30%" r="68%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="26%" stop-color="#fdfbf6"/>
+      <stop offset="68%" stop-color="#ede8dc"/>
+      <stop offset="100%" stop-color="#a89f8d"/>
+    </radialGradient>
+    <linearGradient id="cp_wB_gold" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8e6d26"/>
+      <stop offset="28%" stop-color="#f3d88c"/>
+      <stop offset="55%" stop-color="#c9a34c"/>
+      <stop offset="80%" stop-color="#f3d88c"/>
+      <stop offset="100%" stop-color="#8e6d26"/>
+    </linearGradient>
+    <linearGradient id="cp_wB_gold_v" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f3d88c"/>
+      <stop offset="55%" stop-color="#c9a34c"/>
+      <stop offset="100%" stop-color="#8e6d26"/>
+    </linearGradient>
+    <linearGradient id="cp_wB_cavity" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#a89f8d"/>
+      <stop offset="100%" stop-color="#8a8272"/>
+    </linearGradient>
+    <linearGradient id="cp_wB_gloss" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="cp_wB_softshadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="6" stdDeviation="4.5" flood-color="rgb(35, 30, 22)" flood-opacity="0.28"/>
+    </filter>
+    <filter id="cp_wB_blur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="1.6"/>
+    </filter>
+  </defs>
+  <g filter="url(#cp_wB_softshadow)">
+    <ellipse cx="100" cy="176" rx="64" ry="6" fill="rgb(35, 30, 22)" opacity="0.22"/>
+    <!-- Main mitre + wide flared base with bottom center arch notch -->
+    <path d="M100 44
+             C118 48 134 72 134 97
+             C134 114 124 127 115 132
+             C122 142 140 150 156 155
+             C163 158 166 164 166 171
+             C166 174 162 176 156 176
+             L114 176
+             C109 176 106 166 100 166
+             C94 166 91 176 86 176
+             L44 176
+             C38 176 34 174 34 171
+             C34 164 37 158 44 155
+             C60 150 78 142 85 132
+             C76 127 66 114 66 97
+             C66 72 82 48 100 44 Z"
+          fill="url(#cp_wB_body)" stroke="#b8b09e" stroke-opacity="0.35" stroke-width="1"/>
+    <!-- Signature Bishop slotted cut -->
+    <path d="M107 52
+             C101 66 98 85 98 104
+             C98 108 103 108 104 103
+             C105 85 108 68 113 55 Z"
+          fill="url(#cp_wB_cavity)"/>
+    <!-- Gold trim lining inside the slot edge -->
+    <path d="M107 52 C101 66 98 85 98 104" fill="none" stroke="url(#cp_wB_gold_v)" stroke-width="1.6" stroke-linecap="round"/>
+    <!-- Gold rim outlining the curved bottom base & notch -->
+    <path d="M36 174 L86 174 C92 174 94 165 100 165 C106 165 108 174 114 174 L164 174"
+          fill="none" stroke="url(#cp_wB_gold)" stroke-width="2.4" stroke-linecap="round"/>
+    <!-- Soft neck crease under mitre -->
+    <path d="M84 132 Q100 137 116 132" fill="none" stroke="#a89f8d" stroke-opacity="0.35" stroke-width="2.2" stroke-linecap="round"/>
+    <!-- Top finial sphere -->
+    <circle cx="100" cy="36" r="11" fill="url(#cp_wB_ball)" stroke="#b8b09e" stroke-opacity="0.35" stroke-width="0.8"/>
+    <!-- Glossy ceramic highlights -->
+    <path d="M77 95 C75 78 82 62 93 55" fill="none" stroke="url(#cp_wB_gloss)" stroke-width="6.5" stroke-linecap="round" filter="url(#cp_wB_blur)"/>
+    <path d="M52 162 C68 156 80 152 90 144" fill="none" stroke="url(#cp_wB_gloss)" stroke-width="4.5" stroke-linecap="round" filter="url(#cp_wB_blur)"/>
+    <ellipse cx="95" cy="31" rx="4.2" ry="2.6" transform="rotate(-24 95 31)" fill="#ffffff" opacity="0.88"/>
+  </g>
+</svg>

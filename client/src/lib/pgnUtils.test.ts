@@ -319,7 +319,9 @@ describe("pgnUtils", () => {
     ).toBe("great");
   });
 
-  it("exposes all 10 board themes, 7 piece styles, and 4 sound packs with valid metadata", async () => {
+  it("exposes all 10 board themes, 9 piece styles, and 4 sound packs with valid metadata", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
     const {
       BOARD_THEMES,
       PIECE_STYLES,
@@ -345,7 +347,22 @@ describe("pgnUtils", () => {
       "alpha",
       "royal",
       "minimal",
+      "classic_outline",
+      "royal_gold",
     ]);
+
+    const pieces = ["wK", "wQ", "wR", "wB", "wN", "wP", "bK", "bQ", "bR", "bB", "bN", "bP"];
+    for (const style of ["classic_outline", "royal_gold"] as const) {
+      for (const piece of pieces) {
+        const filePath = path.resolve(
+          process.cwd(),
+          "client/public/pieces",
+          style,
+          `${piece}.svg`
+        );
+        expect(fs.existsSync(filePath)).toBe(true);
+      }
+    }
 
     expect(Object.keys(SOUND_PACKS)).toEqual([
       "classic_wood",

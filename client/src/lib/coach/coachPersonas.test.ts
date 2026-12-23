@@ -250,4 +250,80 @@ describe("GM Ahmad Al-Khatib coach persona system", () => {
     });
     expect(enMirqab).toContain("Coach Mirqab");
   });
+
+  it("registers GM Magnus Carlsen with Norway flag, red GM badge, and all 24 bundled animation/poster assets", () => {
+    expect(sanitizeCoachId("magnus_carlsen")).toBe("magnus_carlsen");
+    const magnus = COACH_PERSONAS.magnus_carlsen;
+    const ahmad = COACH_PERSONAS.ahmad_alkhatib;
+
+    expect(magnus.hasAvatarPack).toBe(true);
+    expect(magnus.assetsBasePath).toBe("/coach/magnus");
+    expect(magnus.countryCode).toBe("NO");
+    expect(ahmad.countryCode).toBe("JO");
+    expect(magnus.titleBadge).toBe("GM");
+    expect(magnus.titleBadgeBgColor).toBe("#7A2629");
+    expect(ahmad.titleBadgeBgColor).toBe("#7A2629");
+
+    const publicDir = path.resolve(process.cwd(), "client/public");
+    const expectedAnims = [
+      "idle_calm",
+      "idle_blink",
+      "thinking",
+      "talking",
+      "happy",
+      "celebrate",
+      "proud",
+      "skeptical",
+      "concerned",
+      "facepalm",
+      "shocked",
+      "sad",
+    ];
+    for (const name of expectedAnims) {
+      expect(fs.existsSync(path.join(publicDir, `coach/magnus/animations/${name}.webp`))).toBe(true);
+      expect(fs.existsSync(path.join(publicDir, `coach/magnus/animations/posters/${name}.png`))).toBe(true);
+    }
+
+    const classes: MoveClassification[] = [
+      "brilliant",
+      "great",
+      "tricky",
+      "best",
+      "excellent",
+      "good",
+      "book",
+      "inaccuracy",
+      "mistake",
+      "miss",
+      "blunder",
+    ];
+    for (const cls of classes) {
+      const pres = getCoachPresentation({
+        classification: cls,
+        coachId: "magnus_carlsen",
+        basePath: "/coach",
+      });
+      expect(pres.image.startsWith("/coach/magnus/animations/posters/")).toBe(true);
+      expect(fs.existsSync(path.join(publicDir, pres.image))).toBe(true);
+      expect(pres.animation?.startsWith("/coach/magnus/animations/")).toBe(true);
+      expect(pres.animation?.endsWith(".webp")).toBe(true);
+      expect(fs.existsSync(path.join(publicDir, pres.animation!))).toBe(true);
+      expect(
+        getCoachPersonalityQuip({
+          coachId: "magnus_carlsen",
+          language: "ar",
+          event: null,
+          classification: cls,
+        })
+      ).toBeTruthy();
+    }
+
+    const arPrompt = buildCoachChatSystemInstruction({
+      profile: null,
+      language: "ar",
+      coachId: "magnus_carlsen",
+    });
+    expect(arPrompt).toContain("ماغنس كارلسن");
+    expect(arPrompt).toContain(getCoachSystemStylePrompt("magnus_carlsen", "ar"));
+  });
 });

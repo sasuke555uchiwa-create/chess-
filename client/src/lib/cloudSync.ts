@@ -25,11 +25,16 @@ import type {
   LearningNodeStat,
   PlayerSummary,
   PuzzleActivityState,
+  PuzzleRushStats,
   RepertoireCourseOverrides,
   TacticalPuzzle,
 } from "@shared/chess";
 import { normalizePgnForCache } from "./analysisCache";
 import { auth, db, handleFirestoreError, OperationType } from "./firebase";
+import {
+  mergePuzzleRushStats,
+  sanitizePuzzleRushStats,
+} from "./puzzleRush";
 import { sanitizePuzzleActivity } from "./puzzleSources";
 import { sanitizeRepertoireCourseOverrides } from "./repertoireOverrides";
 import {
@@ -595,6 +600,60 @@ export async function saveCloudPuzzleActivity(
         updatedAt: payload.updatedAt,
       });
     }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchCloudPuzzleRushStats(
+  uid: string
+): Promise<PuzzleRushStats | null> {
+  const path = `users/${uid}/preferences/puzzleStats`;
+  try {
+    const snap = await getDoc(
+      doc(db, "users", uid, "preferences", "puzzleStats")
+    );
+    if (!snap.exists()) return null;
+    return sanitizePuzzleRushStats(
+      snap.data() as Partial<PuzzleRushStats>
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveCloudPuzzleRushStats(
+  uid: string,
+  stats: PuzzleRushStats
+): Promise<PuzzleRushStats> {
+  const path = `users/${uid}/preferences/puzzleStats`;
+  const ref = doc(db, "users", uid, "preferences", "puzzleStats");
+  const clean = sanitizePuzzleRushStats(stats);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      const payload = {
+        bestBlitz3: clean.bestBlitz3,
+        bestSurvival: clean.bestSurvival,
+        totalRuns: clean.totalRuns,
+        updatedAt: clean.updatedAt.slice(0, 64),
+      };
+      await setDoc(ref, payload);
+      return clean;
+    }
+
+    const existing = sanitizePuzzleRushStats(
+      snap.data() as Partial<PuzzleRushStats>
+    );
+    const merged = mergePuzzleRushStats(clean, existing);
+    const payload = {
+      bestBlitz3: merged.bestBlitz3,
+      bestSurvival: merged.bestSurvival,
+      totalRuns: merged.totalRuns,
+      updatedAt: merged.updatedAt.slice(0, 64),
+    };
+    await updateDoc(ref, payload);
+    return merged;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }

@@ -9,9 +9,11 @@ import {
   BookOpen,
   Calendar,
   CheckCircle2,
+  Clock,
   Crown,
   ExternalLink,
   Eye,
+  Infinity as InfinityIcon,
   Lightbulb,
   Loader2,
   Play,
@@ -21,12 +23,16 @@ import {
   SlidersHorizontal,
   Sparkles,
   Target,
+  Trophy,
   XCircle,
+  Zap,
 } from "lucide-react";
 import type {
   CoachPlayerProfile,
   MoveClassification,
   PuzzleActivityState,
+  PuzzleRushMode,
+  PuzzleRushStats,
   TacticalPuzzle,
   UnifiedPuzzle,
 } from "@shared/chess";
@@ -74,6 +80,13 @@ import {
   MiniChessBoard,
   type MiniBoardCropWindow,
 } from "@/components/MiniChessBoard";
+import {
+  cacheLivePuzzle,
+  loadCachedLivePuzzles,
+  loadLocalPuzzleRushStats,
+  saveLocalPuzzleRushStats,
+} from "@/lib/puzzleRush";
+import { PuzzleRushView } from "./PuzzleRushView";
 import { PuzzleTrainerModal } from "./PuzzleTrainerModal";
 
 type PuzzlesHubMode = "themes" | "openings" | "blunders";
@@ -90,7 +103,10 @@ interface PuzzlesViewProps {
   showCoordinates: boolean;
   isSignedIn: boolean;
   puzzleActivity?: PuzzleActivityState;
+  rushStats?: PuzzleRushStats;
   onPuzzleActivityChange?: (next: PuzzleActivityState) => void;
+  onRushStatsChange?: (next: PuzzleRushStats) => void;
+  onRushFocusChange?: (focused: boolean) => void;
   onUpdatePuzzle: (updated: TacticalPuzzle) => void;
   onDeletePuzzle: (puzzleId: string) => void;
 }
@@ -221,15 +237,22 @@ export function PuzzlesView({
   showCoordinates,
   isSignedIn,
   puzzleActivity,
+  rushStats,
   onPuzzleActivityChange,
+  onRushStatsChange,
+  onRushFocusChange,
   onUpdatePuzzle,
   onDeletePuzzle,
 }: PuzzlesViewProps) {
   const { language, isRtl, t } = useLanguage();
   const [mode, setMode] = useState<PuzzlesHubMode>("themes");
+  const [rushMode, setRushMode] = useState<PuzzleRushMode | null>(null);
 
   const [localActivity, setLocalActivity] = useState<PuzzleActivityState>(() =>
     puzzleActivity ?? loadLocalPuzzleActivity()
+  );
+  const [localRushStats, setLocalRushStats] = useState<PuzzleRushStats>(() =>
+    rushStats ?? loadLocalPuzzleRushStats()
   );
 
   // Sync controlled activity prop when parent loads/merges from Firestore
@@ -238,6 +261,33 @@ export function PuzzlesView({
       setLocalActivity(puzzleActivity);
     }
   }, [puzzleActivity]);
+
+  useEffect(() => {
+    if (rushStats) {
+      setLocalRushStats(rushStats);
+    }
+  }, [rushStats]);
+
+  useEffect(() => {
+    onRushFocusChange?.(rushMode !== null);
+  }, [rushMode, onRushFocusChange]);
+
+  useEffect(() => {
+    return () => {
+      onRushFocusChange?.(false);
+    };
+  }, [onRushFocusChange]);
+
+  const effectiveRushStats = rushStats ?? localRushStats;
+
+  const handleSaveRushStats = useCallback(
+    (next: PuzzleRushStats) => {
+      const clean = saveLocalPuzzleRushStats(next);
+      setLocalRushStats(clean);
+      onRushStatsChange?.(clean);
+    },
+    [onRushStatsChange]
+  );
 
   const activity = puzzleActivity ?? localActivity;
   const activityRef = useRef<PuzzleActivityState>(activity);
@@ -285,6 +335,9 @@ export function PuzzlesView({
         if (!controller.signal.aborted) {
           setDailyPuzzle(res.puzzle);
           setDailyLive(res.live);
+          if (res.live) {
+            cacheLivePuzzle(res.puzzle);
+          }
         }
       })
       .catch(() => {
@@ -297,6 +350,28 @@ export function PuzzlesView({
       });
     return () => controller.abort();
   }, [todayKey]);
+
+  // Silent background cache warm-up of higher-rated live puzzles for Puzzle Rush (zero-blocking)
+  useEffect(() => {
+    const highCachedCount = loadCachedLivePuzzles().filter(
+      (p) => p.rating >= 1750
+    ).length;
+    if (highCachedCount >= 4) return;
+    const controller = new AbortController();
+    fetchNextRatedPuzzle({
+      theme: null,
+      rating: 1900,
+      signal: controller.signal,
+      timeoutMs: PUZZLE_FETCH_TIMEOUT_MS,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted && res.live) {
+          cacheLivePuzzle(res.puzzle);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   const isDailySolvedToday =
     activity.dailyStatus?.date === todayKey && activity.dailyStatus.solved;
@@ -438,6 +513,10 @@ export function PuzzlesView({
           });
 
           if (!isMountedRef.current || controller.signal.aborted) break;
+
+          if (res.live) {
+            cacheLivePuzzle(res.puzzle);
+          }
 
           const added = enqueuePrefetchPuzzle(
             prefetchQueueRef.current,
@@ -1066,6 +1145,25 @@ export function PuzzlesView({
     [solvedSet]
   );
 
+  // =================== PUZZLE RUSH / SURVIVAL MODE ===================
+  if (rushMode !== null) {
+    return (
+      <PuzzleRushView
+        mode={rushMode}
+        stats={effectiveRushStats}
+        extraPuzzles={dailyLive ? [dailyPuzzle] : []}
+        themeKey={themeKey}
+        pieceStyle={pieceStyle}
+        soundPack={soundPack}
+        soundEnabled={soundEnabled}
+        animationsEnabled={animationsEnabled}
+        showCoordinates={showCoordinates}
+        onSaveStats={handleSaveRushStats}
+        onExit={() => setRushMode(null)}
+      />
+    );
+  }
+
   // =================== SOLVER VIEW ===================
   if (activePuzzle && activeSetup) {
     const primaryThemeMeta = activeThemeId
@@ -1459,6 +1557,73 @@ export function PuzzlesView({
       data-testid="puzzles-hub-view"
       className="w-full max-w-[1120px] mx-auto flex flex-col gap-3.5 pb-36 md:pb-10"
     >
+      {/* Puzzle Rush / Survival Highlight Card */}
+      <section
+        data-testid="puzzle-rush-hub-card"
+        className="w-full rounded-xl bg-gradient-to-r from-[#342B1E] via-[#2A2621] to-[#262522] border border-[#F7C631]/40 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+      >
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#F7C631]/18 border border-[#F7C631]/40 flex items-center justify-center shrink-0">
+            <Zap className="w-5 h-5 text-[#F7C631] fill-[#F7C631]/25" />
+          </div>
+          <div className="min-w-0 flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base sm:text-lg font-extrabold text-white leading-tight">
+                {t("puzzles.rush.title")}
+              </h2>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              {t("puzzles.rush.subtitle")}
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+                <Trophy className="w-3.5 h-3.5 text-[#F7C631] shrink-0" />
+                <span>{t("puzzles.rush.bestBlitz3")}:</span>
+                <strong
+                  data-testid="puzzle-rush-best-blitz3"
+                  dir="ltr"
+                  className="font-mono tabular-nums text-white font-bold"
+                >
+                  {effectiveRushStats.bestBlitz3}
+                </strong>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+                <InfinityIcon className="w-3.5 h-3.5 text-[#5EEAD4] shrink-0" />
+                <span>{t("puzzles.rush.bestSurvival")}:</span>
+                <strong
+                  data-testid="puzzle-rush-best-survival"
+                  dir="ltr"
+                  className="font-mono tabular-nums text-white font-bold"
+                >
+                  {effectiveRushStats.bestSurvival}
+                </strong>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="puzzle-rush-start-blitz3"
+            onClick={() => setRushMode("blitz3")}
+            className="flex-1 sm:flex-initial min-h-[42px] px-3.5 sm:px-4 py-2 rounded-lg btn-chess-primary text-xs sm:text-sm font-extrabold whitespace-nowrap flex items-center justify-center gap-1.5"
+          >
+            <Clock className="w-4 h-4 shrink-0" />
+            <span>{t("puzzles.rush.blitz3Btn")}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="puzzle-rush-start-survival"
+            onClick={() => setRushMode("survival")}
+            className="flex-1 sm:flex-initial min-h-[42px] px-3.5 sm:px-4 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[#5EEAD4]/40 text-[#5EEAD4] text-xs sm:text-sm font-extrabold whitespace-nowrap flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <InfinityIcon className="w-4 h-4 shrink-0" />
+            <span>{t("puzzles.rush.survivalBtn")}</span>
+          </button>
+        </div>
+      </section>
+
       {/* Rating Goal Bar */}
       <section
         data-testid="puzzle-rating-goal-bar"

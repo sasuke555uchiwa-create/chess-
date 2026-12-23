@@ -6,6 +6,7 @@ import {
   Globe,
   History,
   Import,
+  Keyboard,
   Palette,
   Search,
   Settings,
@@ -35,6 +36,7 @@ interface CommandPaletteProps {
   onOpenImport: () => void;
   onOpenHistory: () => void;
   onOpenSettings: () => void;
+  onOpenShortcuts: () => void;
   onChangeLanguage: (lang: AppLanguage) => void;
   onChangeBoardTheme: (theme: BoardThemeKey) => void;
   onToggleSound: () => void;
@@ -61,6 +63,7 @@ export function CommandPalette({
   onOpenImport,
   onOpenHistory,
   onOpenSettings,
+  onOpenShortcuts,
   onChangeLanguage,
   onChangeBoardTheme,
   onToggleSound,
@@ -289,6 +292,25 @@ export function CommandPalette({
                   >
                     <Settings className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
                     <span>{t("nav.settings")}</span>
+                  </Command.Item>
+                  <Command.Item
+                    value="keyboard shortcuts help hotkeys ?"
+                    onSelect={() => {
+                      onOpenChange(false);
+                      onOpenShortcuts();
+                    }}
+                    className="flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--text-secondary)] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Keyboard className="w-3.5 h-3.5 text-[#A7E16C] shrink-0" />
+                      <span>{t("shortcuts.title")}</span>
+                    </span>
+                    <kbd
+                      dir="ltr"
+                      className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/10 text-[var(--text-muted)] shrink-0"
+                    >
+                      ?
+                    </kbd>
                   </Command.Item>
                   <Command.Item
                     value="sound mute audio toggle"

@@ -568,6 +568,23 @@ export function ChessPieceSvg({
   styleKey,
   className = "w-full h-full",
 }: PieceProps) {
+  if (styleKey === "classic_outline" || styleKey === "royal_gold") {
+    const fileName = `${color}${type.toUpperCase()}.svg`;
+    return (
+      <img
+        src={`/pieces/${styleKey}/${fileName}`}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        decoding="async"
+        className={`${className} object-contain select-none pointer-events-none`}
+        style={{
+          filter: "drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35))",
+        }}
+      />
+    );
+  }
+
   return (
     <svg
       viewBox="0 0 45 45"

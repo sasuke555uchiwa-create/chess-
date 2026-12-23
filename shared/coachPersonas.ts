@@ -1,14 +1,25 @@
 import type { AppLanguage, MoveClassification } from "./chess";
 
-export type CoachPersonaId = "ahmad_alkhatib" | "mirqab_master";
+export type CoachPersonaId =
+  | "ahmad_alkhatib"
+  | "magnus_carlsen"
+  | "mirqab_master";
+
+export type CoachCountryCode = "JO" | "NO";
 
 export const DEFAULT_COACH_ID: CoachPersonaId = "ahmad_alkhatib";
+
+export const CHESSCOM_GM_BADGE_BG = "#7A2629";
+export const COACH_AI_BADGE_BG = "#527D2C";
 
 export interface CoachPersonaMeta {
   id: CoachPersonaId;
   hasAvatarPack: boolean;
+  assetsBasePath?: string;
+  countryCode?: CoachCountryCode;
   accentColor: string;
   titleBadge: string;
+  titleBadgeBgColor: string;
   name: Record<AppLanguage, string>;
   shortName: Record<AppLanguage, string>;
   subtitle: Record<AppLanguage, string>;
@@ -23,8 +34,11 @@ export const COACH_PERSONAS: Record<CoachPersonaId, CoachPersonaMeta> = {
   ahmad_alkhatib: {
     id: "ahmad_alkhatib",
     hasAvatarPack: true,
+    assetsBasePath: "/coach",
+    countryCode: "JO",
     accentColor: "#26C2A3",
     titleBadge: "GM",
+    titleBadgeBgColor: CHESSCOM_GM_BADGE_BG,
     name: {
       en: "GM Ahmad Al-Khatib",
       fr: "GM Ahmad Al-Khatib",
@@ -46,9 +60,9 @@ export const COACH_PERSONAS: Record<CoachPersonaId, CoachPersonaMeta> = {
       ar: "مدرب شطرنج عربي ودود ومتحمس يركّز على الخطط العملية في وسط الدور والنهايات بأسلوب سهل وتفاعلي.",
     },
     originLabel: {
-      en: "Jordan / Arab GM",
-      fr: "Jordanie / GM arabe",
-      ar: "الأردن / أستاذ كبير",
+      en: "Jordan",
+      fr: "Jordanie",
+      ar: "الأردن",
     },
     stylePrompt: {
       en: "Embody GM Ahmad Al-Khatib, a warm, energetic Arab Chess Grandmaster and coach. Speak directly and encouragingly, emphasize the key practical idea in the middlegame or endgame, and occasionally spark curiosity with a short guiding question. Keep explanations crisp, structured, and strictly grounded in the engine facts.",
@@ -190,11 +204,185 @@ export const COACH_PERSONAS: Record<CoachPersonaId, CoachPersonaMeta> = {
       },
     },
   },
+  magnus_carlsen: {
+    id: "magnus_carlsen",
+    hasAvatarPack: true,
+    assetsBasePath: "/coach/magnus",
+    countryCode: "NO",
+    accentColor: "#B91C1C",
+    titleBadge: "GM",
+    titleBadgeBgColor: CHESSCOM_GM_BADGE_BG,
+    name: {
+      en: "GM Magnus Carlsen",
+      fr: "GM Magnus Carlsen",
+      ar: "GM ماغنس كارلسن",
+    },
+    shortName: {
+      en: "Magnus",
+      fr: "Magnus",
+      ar: "ماغنس",
+    },
+    subtitle: {
+      en: "World Champion • Practical & Endgame Mastery",
+      fr: "Champion du monde • Pragmatisme et finales",
+      ar: "بطل العالم • دقة عملية وإتقان النهايات",
+    },
+    bio: {
+      en: "16th World Chess Champion. Calm, razor-sharp, practical coaching focused on piece harmony, clinical endgames, and punishing inaccuracies.",
+      fr: "16e Champion du monde. Un coaching calme, incisif et pragmatique axé sur l'harmonie des pièces et les finales cliniques.",
+      ar: "بطل العالم السادس عشر. مدرب هادئ وحادّ الذهن يركّز على العملية في الموقف، تنسيق القطع، واستغلال أدق الهفوات في النهايات.",
+    },
+    originLabel: {
+      en: "Norway",
+      fr: "Norvège",
+      ar: "النرويج",
+    },
+    stylePrompt: {
+      en: "Embody GM Magnus Carlsen, the 16th World Chess Champion. Speak calmly, directly, and practically with occasional dry understated wit. Focus on piece harmony, positional pressure, keeping tension, long-term endgame edges, and clinical conversion. Never sugarcoat sloppy moves—stay crisp, honest, and strictly grounded in the engine lines and board facts.",
+      fr: "Incarnez le GM Magnus Carlsen, 16e Champion du monde d'échecs. Parlez de façon calme, directe et pragmatique avec une touche d'ironie subtile. Mettez l'accent sur l'harmonie des pièces, la pression positionnelle et la précision en finale, en restant strictement fidèle aux faits de l'échiquier et aux lignes de Stockfish.",
+      ar: "تقمّص أسلوب الأستاذ الدولي الكبير وبطل العالم ماغنس كارلسن: هادئ، مباشر، عملي، وذو ثقة هادئة مع لمسة ذكاء ساخرة خفيفة أحياناً. ركّز على نشاط القطع وتنسيقها، الضغط الموضعي، وإتقان النهايات واستغلال أدق هفوات الخصم. لا تجامل على حساب الدقة والتزم بحقائق الرقعة وخطوط Stockfish فقط.",
+    },
+    moveQuips: {
+      brilliant: {
+        en: "Very nice. Clean calculation—when a sacrifice works, you just play it.",
+        fr: "Très joli. Calcul propre — quand un sacrifice fonctionne, on le joue sans hésiter.",
+        ar: "رائعة جداً. حساب نظيف — حين تنجح التضحية عليك تنفيذها فوراً.",
+      },
+      great: {
+        en: "Sharp find. That was the only practical way to keep real pressure.",
+        fr: "Bien vu. C'était la seule façon concrète de maintenir la pression.",
+        ar: "نقلة حاسمة. كانت هذه الطريقة العملية الوحيدة لإبقاء الضغط.",
+      },
+      tricky: {
+        en: "Interesting practical try. Make your opponent solve real problems.",
+        fr: "Essai pratique intéressant. Posez de vrais problèmes à votre adversaire.",
+        ar: "محاولة عملية ذكية — ضَع خصمك أمام مشاكل حقيقية على الرقعة.",
+      },
+      best: {
+        en: "Simply the strongest move. Good piece coordination.",
+        fr: "Tout simplement le meilleur coup. Bonne coordination des pièces.",
+        ar: "ببساطة أقوى نقلة ممكنة. تنسيق ممتاز للقطع.",
+      },
+      excellent: {
+        en: "Accurate and natural. Keeps the edge without taking needless risks.",
+        fr: "Précis et naturel. Vous gardez l'avantage sans risque inutile.",
+        ar: "دقيقة وطبيعية — تحافظ على الأفضلية دون مخاطرة غير لازمة.",
+      },
+      good: {
+        en: "Reasonable move. Nothing flashy, just solid chess.",
+        fr: "Coup raisonnable. Rien de spectaculaire, juste des échecs solides.",
+        ar: "نقلة منطقية ومقبولة — شطرنج رصين دون تعقيد.",
+      },
+      book: {
+        en: "Standard theory. Let's see what happens once we leave the book.",
+        fr: "Théorie connue. Voyons la suite dès que l'on sort de la préparation.",
+        ar: "افتتاح نظري معتاد — لنرَ كيف ستتصرف عندما نخرج من الكتاب.",
+      },
+      inaccuracy: {
+        en: "A bit imprecise—you let some pressure slip away here.",
+        fr: "Un peu imprécis — vous relâchez la pression ici.",
+        ar: "دقة ناقصة قليلاً — أضعت جزءاً من الضغط الموضعي هنا.",
+      },
+      mistake: {
+        en: "Too loose. In positions like this, small concessions decide endgames.",
+        fr: "Trop approximatif. Ces petites concessions coûtent cher en finale.",
+        ar: "نقلة متراخية. في مثل هذه المواقف تحسم التنازلات الصغيرة مصير النهاية.",
+      },
+      miss: {
+        en: "You had them right there. Always double-check forcing moves before relaxing.",
+        fr: "Vous teniez la position. Vérifiez toujours les coups forcés avant de relâcher.",
+        ar: "كانت الفرصة بيدك تماماً — راجع النقلات الإجبارية دائماً قبل الحسم.",
+      },
+      blunder: {
+        en: "That's a serious blunder. Slow down for five seconds and check opponent replies.",
+        fr: "Grosse gaffe. Prenez cinq secondes pour vérifier les réponses adverses.",
+        ar: "خطأ فادح مكلف. توقّف خمس ثوانٍ وتحقّق من ردود خصمك أولاً.",
+      },
+    },
+    eventQuips: {
+      retry_prompt: {
+        en: "Find the clinical move here—think about what your worst piece is doing.",
+        fr: "Trouvez le coup clinique — demandez-vous ce que fait votre moins bonne pièce.",
+        ar: "أوجد النقلة الحاسمة هنا — اسأل نفسك ما الذي تفعله أضعف قطعة لديك.",
+      },
+      retry_incorrect: {
+        en: "Not that one. Look deeper at piece activity and opponent weaknesses.",
+        fr: "Pas celui-là. Regardez l'activité des pièces et les faiblesses adverses.",
+        ar: "ليس هذا هو الحل — تأمّل نشاط القطع ونقاط ضعف الخصم بعمق أكبر.",
+      },
+      retry_correct: {
+        en: "Exactly right. Clean, effortless technique.",
+        fr: "Exactement. Une technique propre et naturelle.",
+        ar: "بالضبط! هذه هي النقلة الصحيحة بتقنية نظيفة.",
+      },
+      opening_intro: {
+        en: "Just get your pieces out, control space, and wait for a real target.",
+        fr: "Développez vos pièces, prenez de l'espace et attendez une vraie cible.",
+        ar: "انشر قطعك بسلاسة، سيطر على المساحة، وانتظر هدفاً حقيقياً للهجوم.",
+      },
+      show_checkmate: {
+        en: "The king is completely exposed—there is a direct mating net here.",
+        fr: "Le roi est totalement exposé — un réseau de mat direct existe ici.",
+        ar: "الملك مكشوف تماماً — هناك شبكة كش مات مباشرة في الموقف.",
+      },
+      show_fork: {
+        en: "Notice how two targets sit loose on the same geometry—exploit it.",
+        fr: "Deux cibles sont vulnérables sur la même géométrie — punissez cela.",
+        ar: "لاحظ الهدفين المكشوفين على التشكيل نفسه — استغل الضربة المزدوجة.",
+      },
+      show_lost_piece: {
+        en: "Never leave pieces undefended in tense positions—opponents will notice.",
+        fr: "Ne laissez jamais de pièces sans défense dans une position tendue.",
+        ar: "لا تترك أي قطعة بلا حماية في المواقف المتوترة — سيلاحظها الخصم فوراً.",
+      },
+      show_best_line: {
+        en: "Watch this sequence—each move improves a piece while taking away counterplay.",
+        fr: "Suivez cette variante : chaque coup améliore vos pièces sans laisser de contre-jeu.",
+        ar: "تأمّل هذا التسلسل — كل نقلة تحسّن قطعة وتخنق اللعب المضاد للخصم.",
+      },
+      checkmate_won: {
+        en: "Clean finish. Nothing left to chance.",
+        fr: "Finition impeccable. Rien laissé au hasard.",
+        ar: "إنهاء نظيف وحاسم دون ترك أي مجال للصدفة.",
+      },
+      checkmate_lost: {
+        en: "Caught in a mating net—let's trace back where the defense broke down.",
+        fr: "Pris dans un réseau de mat — voyons où la défense a cédé.",
+        ar: "وقعت في شبكة المات — لنعد خطوة للخلف ونرى أين انهار الدفاع.",
+      },
+      win: {
+        en: "Good game. Let's inspect the moments where you could win even cleaner.",
+        fr: "Bonne partie. Voyons où vous pouviez conclure encore plus proprement.",
+        ar: "فوز جيد. لنفحص اللحظات التي كان يمكنك فيها الحسم بدقة أعلى.",
+      },
+      loss: {
+        en: "Losses are the best feedback. Let's find the exact moment the eval shifted.",
+        fr: "Les défaites sont les meilleures leçons. Trouvons le tournant exact.",
+        ar: "الهزيمة أفضل معلم — لنجد اللحظة الدقيقة التي انقلب فيها التقييم.",
+      },
+      draw: {
+        en: "A tight draw—let's check whether either side missed a quiet squeeze.",
+        fr: "Nulle serrée — vérifions si un camp a manqué une chance de presser.",
+        ar: "تعادل متقارب — لنرَ إن كان أحد الطرفين قد فوّت فرصة للضغط الهادئ.",
+      },
+      waiting_analysis: {
+        en: "Evaluating the concrete variations...",
+        fr: "Évaluation des variantes concrètes...",
+        ar: "أُقيّم التفريعات الدقيقة في الموقف...",
+      },
+      idle_welcome: {
+        en: "Let's look at the board—every inaccuracy leaves a clue.",
+        fr: "Regardons l'échiquier — chaque imprécision laisse un indice.",
+        ar: "لننظر إلى الرقعة — كل هفوة صغيرة تترك أثراً يمكن استغلاله.",
+      },
+    },
+  },
   mirqab_master: {
     id: "mirqab_master",
     hasAvatarPack: false,
     accentColor: "#81B64C",
     titleBadge: "AI",
+    titleBadgeBgColor: COACH_AI_BADGE_BG,
     name: {
       en: "Coach Mirqab",
       fr: "Coach Mirqab",
@@ -238,11 +426,16 @@ export const COACH_PERSONAS: Record<CoachPersonaId, CoachPersonaMeta> = {
 
 export const COACH_PERSONA_LIST: readonly CoachPersonaMeta[] = [
   COACH_PERSONAS.ahmad_alkhatib,
+  COACH_PERSONAS.magnus_carlsen,
   COACH_PERSONAS.mirqab_master,
 ];
 
 export function sanitizeCoachId(value: unknown): CoachPersonaId {
-  if (value === "ahmad_alkhatib" || value === "mirqab_master") {
+  if (
+    value === "ahmad_alkhatib" ||
+    value === "magnus_carlsen" ||
+    value === "mirqab_master"
+  ) {
     return value;
   }
   return DEFAULT_COACH_ID;

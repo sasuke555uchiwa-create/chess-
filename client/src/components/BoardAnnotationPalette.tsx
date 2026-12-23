@@ -164,6 +164,7 @@ export const BOARD_STAMPS_MAP: Record<BoardStampId, BoardStampMeta> =
 interface BoardAnnotationPaletteProps {
   activeStamp: BoardStampId | null;
   stampCount: number;
+  compact?: boolean;
   onSelectStamp: (id: BoardStampId | null) => void;
   onClearAll: () => void;
   onClose: () => void;
@@ -172,6 +173,7 @@ interface BoardAnnotationPaletteProps {
 export const BoardAnnotationPalette = memo(function BoardAnnotationPalette({
   activeStamp,
   stampCount,
+  compact = false,
   onSelectStamp,
   onClearAll,
   onClose,
@@ -209,7 +211,11 @@ export const BoardAnnotationPalette = memo(function BoardAnnotationPalette({
         </button>
       </div>
 
-      <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5 justify-items-center">
+      <div
+        className={`grid gap-1.5 justify-items-center ${
+          compact ? "grid-cols-6" : "grid-cols-6 sm:grid-cols-12"
+        }`}
+      >
         {BOARD_STAMPS.map((stamp) => {
           const isSelected = activeStamp === stamp.id;
           const label = getStampLabel(stamp, language);

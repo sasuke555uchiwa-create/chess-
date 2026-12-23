@@ -103,8 +103,8 @@ export function AppHeader({
     .toUpperCase();
 
   return (
-    <header className="h-12 sm:h-14 border-b border-[var(--border-subtle)] surface-glass sticky top-0 z-30 shrink-0 shadow-[var(--rim-highlight)]">
-      <div className="max-w-[1360px] mx-auto w-full h-full px-2.5 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-2">
+    <header className="lg:hidden h-12 sm:h-14 border-b border-[var(--border-subtle)] surface-glass sticky top-0 z-30 shrink-0 shadow-[var(--rim-highlight)]">
+      <div className="max-w-[1600px] mx-auto w-full h-full px-2.5 sm:px-4 lg:px-6 flex items-center justify-between gap-1.5 sm:gap-2">
         {/* Logo Start + Desktop Unified Sliding Nav */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
           <button

@@ -697,5 +697,14 @@ export interface PuzzleActivityState {
   updatedAt: string;
 }
 
+export type PuzzleRushMode = "blitz3" | "survival";
+
+export interface PuzzleRushStats {
+  bestBlitz3: number;
+  bestSurvival: number;
+  totalRuns: number;
+  updatedAt: string;
+}
+
 
 

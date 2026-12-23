@@ -28,7 +28,7 @@
         },
         "pieceStyle": {
           "type": "string",
-          "enum": ["classic", "staunton", "modern", "neo", "alpha", "royal", "minimal"],
+          "enum": ["classic", "staunton", "modern", "neo", "alpha", "royal", "minimal", "classic_outline", "royal_gold"],
           "maxLength": 40
         },
         "soundPack": {
@@ -74,7 +74,7 @@
         },
         "selectedCoachId": {
           "type": "string",
-          "enum": ["ahmad_alkhatib", "mirqab_master"],
+          "enum": ["ahmad_alkhatib", "magnus_carlsen", "mirqab_master"],
           "maxLength": 40
         },
         "coachUseGif": {
@@ -484,12 +484,34 @@
         }
       },
       "required": ["id", "pgn", "createdAt", "review"]
+    },
+    "PuzzleRushStats": {
+      "title": "PuzzleRushStats",
+      "description": "Synced personal best scores and run counts for Puzzle Rush (3-Min Blitz) and Survival modes.",
+      "type": "object",
+      "properties": {
+        "bestBlitz3": {
+          "type": "number"
+        },
+        "bestSurvival": {
+          "type": "number"
+        },
+        "totalRuns": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        }
+      },
+      "required": ["bestBlitz3", "bestSurvival", "totalRuns", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}/preferences/{prefId}": {
       "schema": { "$ref": "#/entities/UserPreferences" },
-      "description": "Per-user synced studio preferences document (prefId = 'settings')."
+      "description": "Per-user synced studio preferences (prefId = 'settings') and Puzzle Rush personal bests (prefId = 'puzzleStats', schema PuzzleRushStats)."
     },
     "/users/{userId}/secrets/{secretId}": {
       "schema": { "$ref": "#/entities/UserApiSecret" },

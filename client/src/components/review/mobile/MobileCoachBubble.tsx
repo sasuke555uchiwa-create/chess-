@@ -37,6 +37,7 @@ import {
 } from "@/lib/coach/coachEventResolver";
 import { getLocalizedOpeningName } from "@/lib/openingBook";
 import { CoachAvatar } from "../../coach/CoachAvatar";
+import { CoachCountryFlag } from "../../coach/CoachCountryFlag";
 import { CoachPersonaSwitcher } from "../../coach/CoachPersonaSwitcher";
 import { MoveBadgeIcon } from "../../MoveBadgeIcon";
 import { renderBiDiChessText } from "@/lib/bidiText";
@@ -393,9 +394,23 @@ export const MobileCoachBubble = memo(function MobileCoachBubble({
 
             <div className="flex items-center justify-between gap-2 px-4 pb-2.5 border-b border-[var(--border-subtle)] shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <Drawer.Title className="text-sm font-bold text-white truncate">
-                  {persona.name[language]}
-                </Drawer.Title>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    dir="ltr"
+                    className="px-1 py-[1.5px] rounded-[3px] text-[9px] font-mono font-extrabold text-white leading-none tracking-tight shrink-0"
+                    style={{ backgroundColor: persona.titleBadgeBgColor }}
+                  >
+                    {persona.titleBadge}
+                  </span>
+                  <Drawer.Title className="text-sm font-bold text-white truncate">
+                    {persona.name[language].replace(/^GM\s+/i, "")}
+                  </Drawer.Title>
+                  <CoachCountryFlag
+                    countryCode={persona.countryCode}
+                    label={persona.originLabel[language]}
+                    size="xs"
+                  />
+                </div>
                 {analyzedMove && meta && (
                   <span
                     dir="ltr"

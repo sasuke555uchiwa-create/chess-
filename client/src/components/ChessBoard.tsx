@@ -120,10 +120,15 @@ function squareToGridPos(
   };
 }
 
-function pickAnnotationColor(e: React.PointerEvent): string {
-  if (e.altKey) return "#EF4444";
-  if (e.ctrlKey || e.metaKey) return "#38BDF8";
-  return "#22C55E";
+export function pickAnnotationColor(e: {
+  altKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+}): string {
+  if (e.altKey) return "#38BDF8";
+  if (e.shiftKey || e.ctrlKey || e.metaKey) return "#22C55E";
+  return "#EF4444";
 }
 
 function extractPiecesFromBoard(chess: Chess): Array<{

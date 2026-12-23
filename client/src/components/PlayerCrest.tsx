@@ -25,7 +25,10 @@ export const PlayerTitleBadge = memo(function PlayerTitleBadge({
   const clean = title?.trim().toUpperCase();
   if (!clean) return null;
   return (
-    <span className="inline-flex items-center justify-center px-1.5 py-[1px] rounded bg-[#B91C1C] text-white text-[10px] leading-tight font-extrabold uppercase tracking-wide shrink-0">
+    <span
+      dir="ltr"
+      className="inline-flex items-center justify-center px-1.5 py-[1.5px] rounded-[3px] bg-[#7A2629] text-white text-[10px] leading-tight font-extrabold uppercase tracking-wide shrink-0"
+    >
       {clean}
     </span>
   );

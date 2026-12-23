@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import type { AnalysisMode, AppLanguage } from "@shared/chess";
 import { COACH_PERSONA_LIST } from "@shared/coachPersonas";
 import { CoachAvatar } from "@/components/coach/CoachAvatar";
+import { CoachCountryFlag } from "@/components/coach/CoachCountryFlag";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
   buildCoachRequestHeaders,
@@ -237,8 +238,11 @@ export function SettingsModal({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {COACH_PERSONA_LIST.map((persona) => {
+          {COACH_PERSONA_LIST.map((persona, index) => {
             const active = prefs.selectedCoachId === persona.id;
+            const spanFullRow =
+              COACH_PERSONA_LIST.length % 2 === 1 &&
+              index === COACH_PERSONA_LIST.length - 1;
             return (
               <button
                 key={persona.id}
@@ -247,6 +251,8 @@ export function SettingsModal({
                 data-testid={`settings-coach-${persona.id}`}
                 onClick={() => onUpdatePrefs({ selectedCoachId: persona.id })}
                 className={`rounded-xl p-2.5 border text-start flex items-center gap-2.5 transition-colors ${
+                  spanFullRow ? "sm:col-span-2" : ""
+                } ${
                   active
                     ? "bg-[#26C2A3]/15 border-[#26C2A3]/60 text-white shadow-sm"
                     : "bg-[var(--background)]/70 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
@@ -263,14 +269,20 @@ export function SettingsModal({
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span
-                      className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold text-white leading-none shrink-0"
-                      style={{ backgroundColor: persona.accentColor }}
+                      dir="ltr"
+                      className="px-1.5 py-[2px] rounded-[3px] text-[9px] font-mono font-extrabold text-white leading-none tracking-tight shrink-0"
+                      style={{ backgroundColor: persona.titleBadgeBgColor }}
                     >
                       {persona.titleBadge}
                     </span>
                     <span className="text-xs font-bold truncate">
                       {persona.name[language].replace(/^GM\s+/i, "")}
                     </span>
+                    <CoachCountryFlag
+                      countryCode={persona.countryCode}
+                      label={persona.originLabel[language]}
+                      size="xs"
+                    />
                   </div>
                   <p className="text-[10px] text-[var(--text-muted)] line-clamp-2 leading-snug">
                     {persona.subtitle[language]}
@@ -517,7 +529,7 @@ export function SettingsModal({
         <label className="text-xs font-semibold text-[var(--text-secondary)] block">
           {t("settings.pieceStyle")}
         </label>
-        <div className="flex flex-wrap justify-center gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
           {(Object.keys(PIECE_STYLES) as PieceStyleKey[]).map((key) => {
             const isSelected = prefs.pieceStyle === key;
             return (
@@ -526,7 +538,8 @@ export function SettingsModal({
                 type="button"
                 onClick={() => onUpdatePrefs({ pieceStyle: key })}
                 aria-pressed={isSelected}
-                className={`w-[calc(50%-3px)] sm:w-[calc(25%-5px)] py-1.5 px-2 rounded-lg text-[11px] border flex flex-col items-center justify-center gap-1 transition-colors ${
+                data-testid={`settings-piece-style-${key}`}
+                className={`py-1.5 px-2 rounded-lg text-[11px] border flex flex-col items-center justify-center gap-1 transition-colors ${
                   isSelected
                     ? "bg-[#81B64C]/20 border-[var(--accent-primary)] text-white font-bold"
                     : "bg-[var(--surface-2)]/60 hover:bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)]"

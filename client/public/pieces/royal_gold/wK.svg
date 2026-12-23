@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="White King">
+  <defs>
+    <linearGradient id="cp_wK_body" x1="18%" y1="12%" x2="86%" y2="92%">
+      <stop offset="0%" stop-color="#fdfbf6"/>
+      <stop offset="38%" stop-color="#ede8dc"/>
+      <stop offset="76%" stop-color="#cfc7b6"/>
+      <stop offset="100%" stop-color="#a89f8d"/>
+    </linearGradient>
+    <linearGradient id="cp_wK_body_v" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#cfc7b6"/>
+      <stop offset="28%" stop-color="#fdfbf6"/>
+      <stop offset="56%" stop-color="#ede8dc"/>
+      <stop offset="86%" stop-color="#cfc7b6"/>
+      <stop offset="100%" stop-color="#a89f8d"/>
+    </linearGradient>
+    <radialGradient id="cp_wK_ball" cx="36%" cy="30%" r="68%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="26%" stop-color="#fdfbf6"/>
+      <stop offset="68%" stop-color="#ede8dc"/>
+      <stop offset="100%" stop-color="#a89f8d"/>
+    </radialGradient>
+    <linearGradient id="cp_wK_gold" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8e6d26"/>
+      <stop offset="28%" stop-color="#f3d88c"/>
+      <stop offset="55%" stop-color="#c9a34c"/>
+      <stop offset="80%" stop-color="#f3d88c"/>
+      <stop offset="100%" stop-color="#8e6d26"/>
+    </linearGradient>
+    <linearGradient id="cp_wK_gold_v" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f3d88c"/>
+      <stop offset="55%" stop-color="#c9a34c"/>
+      <stop offset="100%" stop-color="#8e6d26"/>
+    </linearGradient>
+    <linearGradient id="cp_wK_cavity" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#a89f8d"/>
+      <stop offset="100%" stop-color="#8a8272"/>
+    </linearGradient>
+    <linearGradient id="cp_wK_gloss" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="cp_wK_softshadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="6" stdDeviation="4.5" flood-color="rgb(35, 30, 22)" flood-opacity="0.28"/>
+    </filter>
+    <filter id="cp_wK_blur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="1.6"/>
+    </filter>
+  </defs>
+  <g filter="url(#cp_wK_softshadow)">
+    <!-- Ground contact shadow -->
+    <ellipse cx="100" cy="176" rx="58" ry="6.5" fill="rgb(35, 30, 22)" opacity="0.22"/>
+    <!-- Base pedestal -->
+    <path d="M44 170 C44 156 54 148 64 144 L136 144 C146 148 156 156 156 170 C156 174 151 176 144 176 L56 176 C49 176 44 174 44 170 Z"
+          fill="url(#cp_wK_body_v)" stroke="#b8b09e" stroke-opacity="0.35" stroke-width="1"/>
+    <!-- Main crown body with two hollow teardrop cutouts (evenodd) -->
+    <path fill-rule="evenodd"
+          d="M64 145 C54 128 38 110 34 90 C30 70 43 56 62 56 C78 56 90 66 96 76 C98 80 102 80 104 76 C110 66 122 56 138 56 C157 56 170 70 166 90 C162 110 146 128 136 145 Z
+             M61 76 C53 76 48 82 50 91 C53 104 65 117 77 122 C83 124 85 119 83 111 C80 96 73 76 61 76 Z
+             M139 76 C127 76 120 96 117 111 C115 119 117 124 123 122 C135 117 147 104 150 91 C152 82 147 76 139 76 Z"
+          fill="url(#cp_wK_body)" stroke="#b8b09e" stroke-opacity="0.35" stroke-width="1"/>
+    <!-- Subtle inner cavity shading around arches -->
+    <path d="M51 90 C54 103 65 116 77 121" fill="none" stroke="#a89f8d" stroke-opacity="0.45" stroke-width="3" stroke-linecap="round"/>
+    <path d="M149 90 C146 103 135 116 123 121" fill="none" stroke="#a89f8d" stroke-opacity="0.45" stroke-width="3" stroke-linecap="round"/>
+    <!-- Gold V collar under finial -->
+    <path d="M84 62 C91 71 109 71 116 62 L113 57 C106 64 94 64 87 57 Z"
+          fill="url(#cp_wK_gold)"/>
+    <path d="M87 58 C93 65 107 65 113 58" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.2" stroke-linecap="round"/>
+    <!-- Top finial sphere -->
+    <circle cx="100" cy="41" r="17.5" fill="url(#cp_wK_ball)" stroke="#b8b09e" stroke-opacity="0.35" stroke-width="0.9"/>
+    <!-- Waist gold band & step -->
+    <path d="M58 144 Q100 140 142 144" fill="none" stroke="url(#cp_wK_gold)" stroke-width="3.6" stroke-linecap="round"/>
+    <path d="M62 149 Q100 145.5 138 149" fill="none" stroke="#a89f8d" stroke-opacity="0.25" stroke-width="2" stroke-linecap="round"/>
+    <!-- Bottom gold rim -->
+    <path d="M47 173.5 Q100 176.5 153 173.5" fill="none" stroke="url(#cp_wK_gold)" stroke-width="2.4" stroke-linecap="round"/>
+    <!-- Glossy ceramic specular highlights -->
+    <path d="M42 87 C40 72 48 62 62 61" fill="none" stroke="url(#cp_wK_gloss)" stroke-width="5.5" stroke-linecap="round" filter="url(#cp_wK_blur)"/>
+    <path d="M126 65 C135 60 147 61 153 68" fill="none" stroke="url(#cp_wK_gloss)" stroke-width="4" stroke-linecap="round" filter="url(#cp_wK_blur)"/>
+    <path d="M58 160 C72 154 88 153 102 154" fill="none" stroke="url(#cp_wK_gloss)" stroke-width="4.5" stroke-linecap="round" filter="url(#cp_wK_blur)"/>
+    <ellipse cx="93" cy="34" rx="6.5" ry="4" transform="rotate(-24 93 34)" fill="#ffffff" opacity="0.88"/>
+  </g>
+</svg>
