@@ -164,7 +164,7 @@ service cloud.firestore {
           || (
             data.selectedCoachId is string
             && data.selectedCoachId.size() <= 40
-            && data.selectedCoachId in ['ahmad_alkhatib', 'magnus_carlsen', 'mirqab_master']
+            && data.selectedCoachId in ['ahmad_alkhatib', 'magnus_carlsen', 'hikaru_nakamura', 'mirqab_master']
           )
         )
         && (

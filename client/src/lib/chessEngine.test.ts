@@ -5,6 +5,7 @@ import {
   classifyMove,
   classifySingleMoveFromEvals,
   computeCaps2Accuracy,
+  detectPieceSacrifice,
   estimateGamePerformanceElo,
   evalToWinProbability,
   evaluateBranchMoveWithEngine,
@@ -1041,5 +1042,135 @@ describe("CAPS2 accuracy model (Harmonic + Volatility-Weighted Blend)", () => {
     const highOppPerf = estimateGamePerformanceElo(62, 110, 2000);
     expect(lowOppPerf).toBeLessThan(1200);
     expect(highOppPerf).toBeGreaterThan(lowOppPerf);
+  });
+
+  it("never classifies a move exploiting an absolute pin (18. Nf5+) as a sacrifice or brilliant", () => {
+    // Reproduces screenshot: Black Ke7, e6 pawn pinned by White Re1, Qd6, White Nf5+ forks Ke7 & Qd6.
+    // 18...exf5 is ILLEGAL due to the e-file pin (and Black is in check).
+    const beforeFen =
+      "r6r/3nkpp1/3qp2p/1p1b4/3N1P2/8/PPPQ2PP/4RRK1 w - - 0 18";
+    const chess = new Chess(beforeFen);
+    const move = chess.move("Nf5+");
+    expect(move).toBeTruthy();
+    const afterFen = chess.fen();
+
+    // Verify chess.js itself confirms exf5 is illegal while attackers() would pseudo-legally see e6
+    expect(
+      chess.moves({ verbose: true }).some((m) => m.from === "e6" && m.to === "f5")
+    ).toBe(false);
+
+    expect(
+      detectPieceSacrifice({
+        fenBefore: beforeFen,
+        fenAfter: afterFen,
+        from: move!.from,
+        to: move!.to,
+        color: "w",
+      })
+    ).toBe(false);
+
+    const outcome = classifySingleMoveFromEvals({
+      ply: 35,
+      moveNumber: 18,
+      color: "w",
+      san: move!.san,
+      uci: move!.lan,
+      from: move!.from,
+      to: move!.to,
+      fenBefore: beforeFen,
+      fenAfter: afterFen,
+      beforeRes: {
+        evalScore: { cp: 580, mate: null },
+        bestMoveUci: move!.lan,
+        bestMoveSan: move!.san,
+        lines: [
+          {
+            multipv: 1,
+            evalScore: { cp: 580, mate: null },
+            pvUci: [move!.lan],
+            pvSan: [move!.san],
+            depth: 14,
+          },
+          {
+            multipv: 2,
+            evalScore: { cp: 80, mate: null },
+            pvUci: ["a2a3"],
+            pvSan: ["a3"],
+            depth: 14,
+          },
+        ],
+      },
+      afterRes: {
+        evalScore: { cp: 580, mate: null },
+        bestMoveUci: "e7f6",
+        bestMoveSan: "Kf6",
+        lines: [],
+      },
+    });
+    expect(outcome.analyzedMove.classification).not.toBe("brilliant");
+    expect(outcome.analyzedMove.classification).toBe("great");
+  });
+
+  it("ignores pinned attackers even without check and deduplicates promotion-captures", () => {
+    // Non-check pin: Re1 pins e6 pawn to Ke8; knight moves d4->f5
+    const nonCheckPinBefore = "4k3/8/4p3/8/3N4/8/8/4R1K1 w - - 0 1";
+    const c1 = new Chess(nonCheckPinBefore);
+    const m1 = c1.move("Nf5");
+    expect(m1).toBeTruthy();
+    expect(
+      detectPieceSacrifice({
+        fenBefore: nonCheckPinBefore,
+        fenAfter: c1.fen(),
+        from: m1!.from,
+        to: m1!.to,
+        color: "w",
+      })
+    ).toBe(false);
+
+    // Legal undefended piece capture (unpinned pawn c6 can take b5): still a true sacrifice
+    const realSacBefore =
+      "r1b1kbnr/pp1pqppp/2p5/1p2p3/2B1P3/2N2Q2/PPPP1PPP/R1B1K2R w KQkq - 0 10";
+    const c2 = new Chess(realSacBefore);
+    const m2 = c2.move("Nxb5");
+    expect(m2).toBeTruthy();
+    expect(
+      detectPieceSacrifice({
+        fenBefore: realSacBefore,
+        fenAfter: c2.fen(),
+        from: m2!.from,
+        to: m2!.to,
+        color: "w",
+      })
+    ).toBe(true);
+
+    // Legal promotion-capture of a defended rook (gxf1=Q/R/B/N) is still a real sacrifice
+    const promoCaptureBefore = "7k/8/8/8/8/5R2/6pK/R7 w - - 0 1";
+    const c3 = new Chess(promoCaptureBefore);
+    const m3 = c3.move("Rff1");
+    expect(m3).toBeTruthy();
+    expect(
+      detectPieceSacrifice({
+        fenBefore: promoCaptureBefore,
+        fenAfter: c3.fen(),
+        from: m3!.from,
+        to: m3!.to,
+        color: "w",
+      })
+    ).toBe(true);
+
+    // Defended piece attacked only by the enemy king is NOT a sacrifice
+    const kingOnlyBefore = "8/8/4k3/8/8/5R2/8/5R1K w - - 0 1";
+    const c4 = new Chess(kingOnlyBefore);
+    const m4 = c4.move("Rf5");
+    expect(m4).toBeTruthy();
+    expect(
+      detectPieceSacrifice({
+        fenBefore: kingOnlyBefore,
+        fenAfter: c4.fen(),
+        from: m4!.from,
+        to: m4!.to,
+        color: "w",
+      })
+    ).toBe(false);
   });
 });

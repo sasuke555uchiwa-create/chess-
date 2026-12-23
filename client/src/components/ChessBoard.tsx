@@ -709,7 +709,7 @@ export const ChessBoard = memo(function ChessBoard({
   return (
     <div
       dir="ltr"
-      className={`relative flex-1 min-w-0 aspect-square select-none chess-board-surface ${
+      className={`relative flex-1 min-w-0 max-h-full aspect-square self-center select-none chess-board-surface ${
         activeStamp ? "cursor-crosshair" : ""
       }`}
     >

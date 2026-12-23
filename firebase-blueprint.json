@@ -74,7 +74,7 @@
         },
         "selectedCoachId": {
           "type": "string",
-          "enum": ["ahmad_alkhatib", "magnus_carlsen", "mirqab_master"],
+          "enum": ["ahmad_alkhatib", "magnus_carlsen", "hikaru_nakamura", "mirqab_master"],
           "maxLength": 40
         },
         "coachUseGif": {

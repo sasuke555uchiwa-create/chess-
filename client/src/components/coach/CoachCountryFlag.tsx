@@ -66,5 +66,48 @@ export const CoachCountryFlag = memo(function CoachCountryFlag({
     );
   }
 
+  if (countryCode === "US") {
+    return (
+      <svg
+        viewBox="0 0 22 16"
+        className={baseClass}
+        role="img"
+        aria-label={label || "United States"}
+        data-testid="coach-flag-US"
+      >
+        <title>{label || "United States"}</title>
+        <rect width="22" height="16" fill="#FFFFFF" />
+        <rect y="0" width="22" height="1.23" fill="#B22234" />
+        <rect y="2.46" width="22" height="1.23" fill="#B22234" />
+        <rect y="4.92" width="22" height="1.23" fill="#B22234" />
+        <rect y="7.38" width="22" height="1.23" fill="#B22234" />
+        <rect y="9.84" width="22" height="1.23" fill="#B22234" />
+        <rect y="12.3" width="22" height="1.23" fill="#B22234" />
+        <rect y="14.77" width="22" height="1.23" fill="#B22234" />
+        <rect width="9.5" height="8.61" fill="#3C3B6E" />
+        <g fill="#FFFFFF">
+          <circle cx="1.6" cy="1.5" r="0.45" />
+          <circle cx="3.7" cy="1.5" r="0.45" />
+          <circle cx="5.8" cy="1.5" r="0.45" />
+          <circle cx="7.9" cy="1.5" r="0.45" />
+          <circle cx="2.65" cy="3.1" r="0.45" />
+          <circle cx="4.75" cy="3.1" r="0.45" />
+          <circle cx="6.85" cy="3.1" r="0.45" />
+          <circle cx="1.6" cy="4.7" r="0.45" />
+          <circle cx="3.7" cy="4.7" r="0.45" />
+          <circle cx="5.8" cy="4.7" r="0.45" />
+          <circle cx="7.9" cy="4.7" r="0.45" />
+          <circle cx="2.65" cy="6.3" r="0.45" />
+          <circle cx="4.75" cy="6.3" r="0.45" />
+          <circle cx="6.85" cy="6.3" r="0.45" />
+          <circle cx="1.6" cy="7.6" r="0.45" />
+          <circle cx="3.7" cy="7.6" r="0.45" />
+          <circle cx="5.8" cy="7.6" r="0.45" />
+          <circle cx="7.9" cy="7.6" r="0.45" />
+        </g>
+      </svg>
+    );
+  }
+
   return null;
 });

@@ -326,4 +326,77 @@ describe("GM Ahmad Al-Khatib coach persona system", () => {
     expect(arPrompt).toContain("ماغنس كارلسن");
     expect(arPrompt).toContain(getCoachSystemStylePrompt("magnus_carlsen", "ar"));
   });
+
+  it("registers GM Hikaru Nakamura with US flag, red GM badge, and all 24 bundled animation/poster assets", () => {
+    expect(sanitizeCoachId("hikaru_nakamura")).toBe("hikaru_nakamura");
+    const hikaru = COACH_PERSONAS.hikaru_nakamura;
+
+    expect(hikaru.hasAvatarPack).toBe(true);
+    expect(hikaru.assetsBasePath).toBe("/coach/hikaru");
+    expect(hikaru.countryCode).toBe("US");
+    expect(hikaru.titleBadge).toBe("GM");
+    expect(hikaru.titleBadgeBgColor).toBe("#7A2629");
+
+    const publicDir = path.resolve(process.cwd(), "client/public");
+    const expectedAnims = [
+      "idle_calm",
+      "idle_blink",
+      "thinking",
+      "talking",
+      "happy",
+      "celebrate",
+      "proud",
+      "skeptical",
+      "concerned",
+      "facepalm",
+      "shocked",
+      "sad",
+    ];
+    for (const name of expectedAnims) {
+      expect(fs.existsSync(path.join(publicDir, `coach/hikaru/animations/${name}.webp`))).toBe(true);
+      expect(fs.existsSync(path.join(publicDir, `coach/hikaru/animations/posters/${name}.png`))).toBe(true);
+    }
+
+    const classes: MoveClassification[] = [
+      "brilliant",
+      "great",
+      "tricky",
+      "best",
+      "excellent",
+      "good",
+      "book",
+      "inaccuracy",
+      "mistake",
+      "miss",
+      "blunder",
+    ];
+    for (const cls of classes) {
+      const pres = getCoachPresentation({
+        classification: cls,
+        coachId: "hikaru_nakamura",
+        basePath: "/coach",
+      });
+      expect(pres.image.startsWith("/coach/hikaru/animations/posters/")).toBe(true);
+      expect(fs.existsSync(path.join(publicDir, pres.image))).toBe(true);
+      expect(pres.animation?.startsWith("/coach/hikaru/animations/")).toBe(true);
+      expect(pres.animation?.endsWith(".webp")).toBe(true);
+      expect(fs.existsSync(path.join(publicDir, pres.animation!))).toBe(true);
+      expect(
+        getCoachPersonalityQuip({
+          coachId: "hikaru_nakamura",
+          language: "ar",
+          event: null,
+          classification: cls,
+        })
+      ).toBeTruthy();
+    }
+
+    const arPrompt = buildCoachChatSystemInstruction({
+      profile: null,
+      language: "ar",
+      coachId: "hikaru_nakamura",
+    });
+    expect(arPrompt).toContain("هيكارو ناكامورا");
+    expect(arPrompt).toContain(getCoachSystemStylePrompt("hikaru_nakamura", "ar"));
+  });
 });

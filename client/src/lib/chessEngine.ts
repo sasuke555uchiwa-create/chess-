@@ -271,26 +271,36 @@ export function detectPieceSacrifice(params: {
     return false;
   }
 
-  const enemyColor: "w" | "b" = color === "w" ? "b" : "w";
-  const enemyAttackerSquares = boardAfter.attackers(to as Square, enemyColor);
-  if (enemyAttackerSquares.length === 0) return false;
+  // Check strictly LEGAL enemy captures of `to` so pinned pieces or
+  // captures that fail to resolve a check are never treated as sacrifices.
+  const legalEnemyCapturesTo = boardAfter
+    .moves({ verbose: true })
+    .filter((m) => m.to === to && m.captured !== undefined);
+  if (legalEnemyCapturesTo.length === 0) return false;
+
+  // Deduplicate by origin square so promotion-captures (q/r/b/n) count once
+  const enemyAttackerBySquare = new Map<string, PieceSymbol>();
+  for (const m of legalEnemyCapturesTo) {
+    if (!enemyAttackerBySquare.has(m.from)) {
+      enemyAttackerBySquare.set(m.from, m.piece);
+    }
+  }
 
   const friendlyDefendersAfter = boardAfter.attackers(
     to as Square,
     color
   ).length;
 
-  // Completely undefended piece can be taken by any enemy attacker (including King)
+  // Completely undefended piece can be taken by any legal enemy capturer (including King)
   if (friendlyDefendersAfter === 0) {
     return true;
   }
 
-  // Defended piece cannot be captured by the enemy King; inspect non-king attackers
+  // Defended piece cannot be captured by the enemy King; inspect non-king legal capturers
   const nonKingAttackerVals: number[] = [];
-  for (const sq of enemyAttackerSquares) {
-    const p = boardAfter.get(sq);
-    if (p && p.type !== "k") {
-      nonKingAttackerVals.push(PIECE_VALUES[p.type]);
+  for (const pieceType of Array.from(enemyAttackerBySquare.values())) {
+    if (pieceType !== "k") {
+      nonKingAttackerVals.push(PIECE_VALUES[pieceType]);
     }
   }
   if (nonKingAttackerVals.length === 0) return false;

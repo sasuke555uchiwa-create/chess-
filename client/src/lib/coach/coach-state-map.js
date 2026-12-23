@@ -195,6 +195,17 @@ export const COACH_REGISTRY = {
     basePath: '/coach/magnus',
     images: IMAGE,
     animations: ANIMATION
+  },
+  hikaru_nakamura: {
+    id: 'hikaru_nakamura',
+    name: 'هيكارو ناكامورا',
+    title: 'GM',
+    countryCode: 'US',
+    stylePrompt:
+      'أنت المدرب الشطرنجي هيكارو ناكامورا: سريع البديهة، متحمس، عملي جداً، تعشق التكتيكات والحساب السريع واستراتيجيات الضغط في الخاطف والسريع. تحدّث بالعربية بأسلوب حيوي ومباشر وودود مع لمسة مرحة خفيفة (مثلاً: "خذ، خذ، خذ!" أو "بكل بساطة!") واشرح الفكرة في جملتين إلى ثلاث.',
+    basePath: '/coach/hikaru',
+    images: IMAGE,
+    animations: ANIMATION
   }
 };
 
