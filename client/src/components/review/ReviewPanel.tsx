@@ -121,6 +121,7 @@ interface ReviewPanelProps {
   selectedCoachId?: CoachPersonaId;
   coachUseGif?: boolean;
   showCoachAvatar?: boolean;
+  bottomColor?: "w" | "b";
   onUpdateCoachPrefs?: (patch: {
     selectedCoachId?: CoachPersonaId;
     coachUseGif?: boolean;
@@ -194,6 +195,7 @@ export const ReviewPanel = memo(function ReviewPanel({
   selectedCoachId,
   coachUseGif,
   showCoachAvatar,
+  bottomColor = "w",
   onUpdateCoachPrefs,
   onPlayFromHere,
   desktopFocusMode = false,
@@ -684,6 +686,7 @@ export const ReviewPanel = memo(function ReviewPanel({
             selectedCoachId={selectedCoachId}
             coachUseGif={coachUseGif}
             showCoachAvatar={showCoachAvatar}
+            bottomColor={bottomColor}
             onUpdateCoachPrefs={onUpdateCoachPrefs}
             onMoveFilterChange={setMoveFilter}
             onClearBadgeFilter={handleClearBadgeFilter}

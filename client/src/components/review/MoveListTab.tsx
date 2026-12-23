@@ -43,6 +43,7 @@ interface MoveListTabProps {
   selectedCoachId?: CoachPersonaId;
   coachUseGif?: boolean;
   showCoachAvatar?: boolean;
+  bottomColor?: "w" | "b";
   onUpdateCoachPrefs?: (patch: {
     selectedCoachId?: CoachPersonaId;
     coachUseGif?: boolean;
@@ -185,6 +186,7 @@ export const MoveListTab = memo(function MoveListTab({
   selectedCoachId,
   coachUseGif,
   showCoachAvatar,
+  bottomColor = "w",
   onUpdateCoachPrefs,
   onMoveFilterChange,
   onClearBadgeFilter,
@@ -308,6 +310,7 @@ export const MoveListTab = memo(function MoveListTab({
         selectedCoachId={selectedCoachId}
         coachUseGif={coachUseGif}
         showCoachAvatar={showCoachAvatar}
+        bottomColor={bottomColor}
         onUpdateCoachPrefs={onUpdateCoachPrefs}
         onSelectPly={onSelectPly}
         onStepNext={onStepNext}

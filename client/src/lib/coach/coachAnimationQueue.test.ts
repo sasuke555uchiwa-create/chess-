@@ -142,6 +142,8 @@ describe("coachAnimationQueue", () => {
       isAnimating: false,
       playingClip: null,
       playingTriggerKey: null,
+      lastCompletedClip: null,
+      lastCompletedTriggerKey: null,
       pendingReaction: null,
       restingLoopClip: "idle_calm",
     });
@@ -153,5 +155,39 @@ describe("coachAnimationQueue", () => {
       triggerKey: "ply-10",
     });
     expect(next.nextState.isAnimating).toBe(true);
+  });
+
+  it("returns noop when the same triggerKey and clip already completed or when already in the same resting loop", () => {
+    const idle: CoachQueueState = {
+      isAnimating: false,
+      playingClip: "idle_calm",
+      playingTriggerKey: null,
+      lastCompletedClip: null,
+      lastCompletedTriggerKey: null,
+      pendingReaction: null,
+      restingLoopClip: "idle_calm",
+    };
+
+    // Already resting on idle_calm -> noop
+    const sameLoop = requestCoachClip(idle, "idle_calm", "opp-move-2", true);
+    expect(sameLoop.action).toEqual({ type: "noop" });
+
+    // Play a bottom-player blunder and let it complete
+    const play = requestCoachClip(idle, "shocked", "ply-5-w", false);
+    expect(play.action.type).toBe("play_oneshot");
+    const done = finishCoachClip(play.nextState, isLooping);
+    expect(done.action).toEqual({ type: "play_loop", clip: "idle_calm" });
+
+    // Unrelated re-render with the exact same triggerKey + clip -> noop
+    const dup = requestCoachClip(done.nextState, "shocked", "ply-5-w", false);
+    expect(dup.action).toEqual({ type: "noop" });
+
+    // Flipping board or advancing move changes triggerKey -> replays cleanly
+    const flipped = requestCoachClip(done.nextState, "shocked", "ply-5-b", false);
+    expect(flipped.action).toEqual({
+      type: "play_oneshot",
+      clip: "shocked",
+      triggerKey: "ply-5-b",
+    });
   });
 });

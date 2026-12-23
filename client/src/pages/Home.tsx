@@ -3334,6 +3334,7 @@ export default function Home() {
               selectedCoachId={prefs.selectedCoachId}
               coachUseGif={prefs.coachUseGif}
               showCoachAvatar={prefs.showCoachAvatar}
+              bottomColor={orientation}
               onUpdateCoachPrefs={updatePrefs}
               onApplyBestMove={handleApplyBestMove}
               onApplyAlternative={handleApplyAlternative}
@@ -3726,6 +3727,7 @@ export default function Home() {
             selectedCoachId={prefs.selectedCoachId}
             coachUseGif={prefs.coachUseGif}
             showCoachAvatar={prefs.showCoachAvatar}
+            bottomColor={orientation}
             onUpdateCoachPrefs={updatePrefs}
             onPlayFromHere={handlePlayFromHere}
             desktopFocusMode={desktopFocusMode}

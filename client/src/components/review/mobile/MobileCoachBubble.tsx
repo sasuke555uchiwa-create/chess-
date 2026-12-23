@@ -55,6 +55,7 @@ interface MobileCoachBubbleProps {
   selectedCoachId?: CoachPersonaId;
   coachUseGif?: boolean;
   showCoachAvatar?: boolean;
+  bottomColor?: "w" | "b";
   onUpdateCoachPrefs?: (patch: {
     selectedCoachId?: CoachPersonaId;
     coachUseGif?: boolean;
@@ -79,6 +80,7 @@ export const MobileCoachBubble = memo(function MobileCoachBubble({
   selectedCoachId = DEFAULT_COACH_ID,
   coachUseGif = true,
   showCoachAvatar = true,
+  bottomColor = "w",
   onUpdateCoachPrefs,
   onApplyBestMove,
   onApplyAlternative,
@@ -243,9 +245,12 @@ export const MobileCoachBubble = memo(function MobileCoachBubble({
 
   const evalDisplay = analyzedMove ? formatEvalDisplay(analyzedMove.evalAfter) : null;
 
+  const activeMovedColor: "w" | "b" | null =
+    analyzedMove?.color ?? activeBranchStep?.color ?? null;
+
   const triggerKey = isBranchMode
-    ? `m-branch-${activeBranchStep?.moveNumber ?? ""}-${activeBranchStep?.color ?? ""}-${activeBranchStep?.san ?? ""}`
-    : `m-ply-${currentPly}-${analyzedMove?.uci ?? ""}-${resolvedEvent ?? ""}`;
+    ? `m-branch-${activeBranchStep?.moveNumber ?? ""}-${activeBranchStep?.color ?? ""}-${activeBranchStep?.san ?? ""}-${bottomColor}`
+    : `m-ply-${currentPly}-${analyzedMove?.uci ?? ""}-${resolvedEvent ?? ""}-${bottomColor}`;
 
   const bubbleTailClass = isRtl
     ? "w-2.5 h-2.5 rotate-45 absolute top-1/2 -translate-y-1/2 -right-[5px] border-t border-r"
@@ -270,6 +275,8 @@ export const MobileCoachBubble = memo(function MobileCoachBubble({
               useGif={coachUseGif}
               variant="bust"
               sizeClass="w-[52px] h-[50px]"
+              bottomColor={bottomColor}
+              movedPieceColor={activeMovedColor}
               triggerKey={triggerKey}
               alt={persona.name[language]}
             />

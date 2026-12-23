@@ -7,6 +7,8 @@ export interface CoachQueueState {
   isAnimating: boolean;
   playingClip: string | null;
   playingTriggerKey?: string | number | null;
+  lastCompletedClip?: string | null;
+  lastCompletedTriggerKey?: string | number | null;
   pendingReaction: QueuedCoachClip | null;
   restingLoopClip: string;
 }
@@ -14,7 +16,8 @@ export interface CoachQueueState {
 export type CoachQueueAction =
   | { type: "play_oneshot"; clip: string; triggerKey: string | number | null }
   | { type: "play_loop"; clip: string }
-  | { type: "enqueue_only" };
+  | { type: "enqueue_only" }
+  | { type: "noop" };
 
 /**
  * Resets queue state cleanly so StrictMode remounts, unmounts, or media errors
@@ -25,6 +28,8 @@ export function resetCoachQueue(restingLoopClip = "idle_calm"): CoachQueueState 
     isAnimating: false,
     playingClip: null,
     playingTriggerKey: null,
+    lastCompletedClip: null,
+    lastCompletedTriggerKey: null,
     pendingReaction: null,
     restingLoopClip,
   };
@@ -52,12 +57,24 @@ export function requestCoachClip(
       };
     }
 
+    if (state.playingClip === targetClip && state.restingLoopClip === targetClip) {
+      return {
+        nextState: {
+          ...state,
+          playingTriggerKey: triggerKey,
+        },
+        action: { type: "noop" },
+      };
+    }
+
     return {
       nextState: {
         ...state,
         isAnimating: false,
         playingClip: targetClip,
         playingTriggerKey: triggerKey,
+        lastCompletedClip: null,
+        lastCompletedTriggerKey: null,
         restingLoopClip: targetClip,
         pendingReaction: null,
       },
@@ -74,6 +91,19 @@ export function requestCoachClip(
         pendingReaction: { clip: targetClip, triggerKey },
       },
       action: { type: "enqueue_only" },
+    };
+  }
+
+  // Avoid re-triggering the exact same clip + triggerKey on unrelated re-renders
+  if (
+    triggerKey !== null &&
+    triggerKey !== undefined &&
+    state.lastCompletedClip === targetClip &&
+    state.lastCompletedTriggerKey === triggerKey
+  ) {
+    return {
+      nextState: state,
+      action: { type: "noop" },
     };
   }
 
@@ -118,6 +148,8 @@ export function finishCoachClip(
         isAnimating: true,
         playingClip: pending.clip,
         playingTriggerKey: pending.triggerKey,
+        lastCompletedClip: state.playingClip,
+        lastCompletedTriggerKey: state.playingTriggerKey ?? null,
         pendingReaction: null,
       },
       action: {
@@ -139,6 +171,8 @@ export function finishCoachClip(
       isAnimating: false,
       playingClip: nextLoop,
       playingTriggerKey: null,
+      lastCompletedClip: state.playingClip,
+      lastCompletedTriggerKey: state.playingTriggerKey ?? null,
       restingLoopClip: nextLoop,
       pendingReaction: null,
     },

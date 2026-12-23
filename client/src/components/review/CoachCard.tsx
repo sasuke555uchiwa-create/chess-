@@ -61,6 +61,7 @@ interface CoachCardProps {
   selectedCoachId?: CoachPersonaId;
   coachUseGif?: boolean;
   showCoachAvatar?: boolean;
+  bottomColor?: "w" | "b";
   onUpdateCoachPrefs?: (patch: {
     selectedCoachId?: CoachPersonaId;
     coachUseGif?: boolean;
@@ -90,6 +91,7 @@ export const CoachCard = memo(function CoachCard({
   selectedCoachId = DEFAULT_COACH_ID,
   coachUseGif = true,
   showCoachAvatar = true,
+  bottomColor = "w",
   onUpdateCoachPrefs,
   onSelectPly,
   onStepNext,
@@ -171,6 +173,9 @@ export const CoachCard = memo(function CoachCard({
     : "w-2.5 h-2.5 rotate-45 bg-[#262522] border-b border-l border-white/15 absolute bottom-[40px] -left-[6px]";
   const ForwardChevron = isRtl ? ChevronLeft : ChevronRight;
 
+  const activeMovedColor: "w" | "b" | null =
+    analyzedMove?.color ?? branchStep?.color ?? null;
+
   const renderCoachColumn = (
     classificationOverride?: AnalyzedMove["classification"] | null,
     thinkingOverride = false,
@@ -187,10 +192,12 @@ export const CoachCard = memo(function CoachCard({
           useGif={coachUseGif}
           variant="bust"
           sizeClass="w-[88px] h-[54px]"
+          bottomColor={bottomColor}
+          movedPieceColor={activeMovedColor}
           triggerKey={
             isBranchMode
-              ? `branch-${branchStep?.moveNumber ?? ""}-${branchStep?.color ?? ""}-${branchStep?.san ?? ""}`
-              : `ply-${currentPly}-${analyzedMove?.uci ?? ""}-${resolvedEvent ?? ""}`
+              ? `branch-${branchStep?.moveNumber ?? ""}-${branchStep?.color ?? ""}-${branchStep?.san ?? ""}-${bottomColor}`
+              : `ply-${currentPly}-${analyzedMove?.uci ?? ""}-${resolvedEvent ?? ""}-${bottomColor}`
           }
           alt={persona.name[language]}
         />

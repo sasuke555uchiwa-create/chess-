@@ -280,8 +280,11 @@ export function getCoachPresentation({
   };
 }
 
+const preloadedImageCache = new Map();
+
 /**
- * Preloads frames and GIFs so switching expressions during fast review is instant.
+ * Preloads frames and animated WebPs into memory with decode() so switching
+ * expressions during fast review is instantaneous (0ms network/decode stall).
  */
 export function preloadCoachAssets({ basePath = '', includeGifs = true, coachId = 'ahmad_alkhatib' } = {}) {
   if (typeof window === 'undefined') return Promise.resolve([]);
@@ -293,10 +296,27 @@ export function preloadCoachAssets({ basePath = '', includeGifs = true, coachId 
   }
   const tasks = [...urls].map((rel) => {
     const src = joinPath(resolvedBase, rel);
+    if (!src) return Promise.resolve({ src: '', ok: false });
+    if (preloadedImageCache.has(src)) {
+      return Promise.resolve({ src, ok: true });
+    }
     return new Promise((resolve) => {
       const img = new window.Image();
-      img.onload = () => resolve({ src, ok: true });
-      img.onerror = () => resolve({ src, ok: false });
+      img.decoding = 'async';
+      const finalize = (ok) => {
+        if (ok) {
+          preloadedImageCache.set(src, img);
+        }
+        resolve({ src, ok });
+      };
+      img.onload = () => {
+        if (typeof img.decode === 'function') {
+          img.decode().then(() => finalize(true), () => finalize(true));
+        } else {
+          finalize(true);
+        }
+      };
+      img.onerror = () => finalize(false);
       img.src = src;
     });
   });
