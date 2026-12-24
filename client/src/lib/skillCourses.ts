@@ -11,6 +11,7 @@ import type {
   OpeningDrillStep,
   SkillGroupId,
 } from "./openingCourses";
+import { SKILL_COURSE_DEEP_NODES } from "./skillCourseDeepNodes";
 
 export interface SkillGroupMeta {
   id: SkillGroupId;
@@ -116,7 +117,9 @@ interface SkillNodeInput {
   title: LocalizedCopy;
   subtitle: LocalizedCopy;
   setupFen: string;
+  setupMovesSan?: string[];
   steps: OpeningDrillStep[];
+  horusMetrics?: OpeningCourseNode["horusMetrics"];
 }
 
 function makeSkillCourse(cfg: {
@@ -134,16 +137,21 @@ function makeSkillCourse(cfg: {
   loreQuote?: LocalizedCopy;
   nodes: SkillNodeInput[];
 }): OpeningCourseDefinition {
-  const nodes: OpeningCourseNode[] = cfg.nodes.map((n, idx) => ({
-    id: n.id,
-    tier: n.tier ?? (idx === 0 ? "beginner" : idx === 1 ? "amateur" : "club"),
-    eco: n.eco,
-    title: n.title,
-    subtitle: n.subtitle,
-    setupFen: n.setupFen,
-    setupMovesSan: [],
-    steps: n.steps,
-  }));
+  const deepNodes = SKILL_COURSE_DEEP_NODES[cfg.id];
+  const nodes: OpeningCourseNode[] =
+    deepNodes && deepNodes.length > 0
+      ? deepNodes
+      : cfg.nodes.map((n, idx) => ({
+          id: n.id,
+          tier: n.tier ?? (idx === 0 ? "beginner" : idx === 1 ? "amateur" : "club"),
+          eco: n.eco,
+          title: n.title,
+          subtitle: n.subtitle,
+          setupFen: n.setupFen,
+          setupMovesSan: n.setupMovesSan ?? [],
+          steps: n.steps,
+          horusMetrics: n.horusMetrics,
+        }));
 
   const firstNode = nodes[0];
   const firstStep = firstNode?.steps[0];
@@ -1269,7 +1277,8 @@ export const SKILL_COURSES: OpeningCourseDefinition[] = [
   }),
 
   // =========================================================================
-  // GROUP 5: FUN BONUS — غامبيت حورس (Horus Gambit — قناة حورس للشطرنج!)
+  // GROUP 5: FUN BONUS — غامبيت حورس (Horus Gambit — @Horuschess)
+  // Original illustrative positions celebrating the long-range / check-reflex queen meme
   // =========================================================================
   makeSkillCourse({
     id: "skill_horus_gambit",
@@ -1277,38 +1286,76 @@ export const SKILL_COURSES: OpeningCourseDefinition[] = [
     skillGroup: "fun_bonus",
     isFunBonus: true,
     playerColor: "w",
-    previewFen: "r1b1kb1r/pppp1ppp/2n2n2/4p1q1/2B1P3/2NQ1N2/PPPP1PPP/R1B1K2R w KQkq - 0 5",
-    previewArrow: { from: "d3", to: "d5" },
+    previewFen: "r3r1k1/pppn1ppp/3pp3/Q6q/1b1PP3/2N2N2/PP3PPP/R3R1K1 w - - 2 13",
+    previewArrow: { from: "a5", to: "h5" },
     loreQuote: loc(
-      "\"The probability of your opponent missing the hanging queen rises with the square of the distance between queens, drops with focus, Elo & remaining time — and spikes when distracted by a check!\" — Horus Chess",
-      "« La probabilité de rater la dame augmente avec la distance entre les dames, baisse avec le temps et l'Elo, et explose pendant un échec ! » — Horus Chess",
-      "«تتناسب احتمالية عدم رؤية الوزير في جامبيت حورس تناسبًا طرديًا مع مربع المسافة بين الوزيرين، وعكسيًا مع تركيز الخصم وتصنيفه إيلو والوقت المتبقي، وتزداد بقوة عندما ينشغل الخصم بكش!» — قناة حورس للشطرنج"
+      "\"The probability of missing the queen rises directly with the square of the distance between queens (d²), falls inversely with Focus × Elo × Time, and spikes psychologically with Check (repeated checks program the king-escape reflex).\" — Horus Chess (@Horuschess)",
+      "« La probabilité de rater la dame augmente avec le carré de la distance entre les dames (d²), diminue selon Concentration × Elo × Temps, et explose avec un Échec qui déclenche le réflexe automatique de fuite du roi. » — Horus Chess (@Horuschess)",
+      "«تتناسب احتمالية عدم رؤية الوزير طردياً مع مربع المسافة بين الوزيرين (d²)، وعكسياً مع تركيز الخصم × تصنيفه (Elo) × الوقت المتبقي، مع مضاعِف نفسي إضافي لحالة الكش (الكشّات المتتالية تُبرمج الخصم على الهروب بالملك تلقائياً).» — حورس للشطرنج (@Horuschess)"
     ),
     title: loc("Horus Gambit", "Gambit d'Horus", "غامبيت حورس"),
     subtitle: loc(
-      "Playful bonus track inspired by Horus Chess — queen traps, distraction checks & eagle-eyed vision!",
-      "Parcours bonus inspiré par Horus Chess : pièges de dame et vision tactique !",
-      "تحدٍّ ممتع مستوحى من قناة حورس للشطرنج — خدع الوزير، كش التشتيت، وانتباه النسر!"
+      "Playful track to sharpen long-range sightlines — full ranks, corner diagonals & check-reflex defense!",
+      "Parcours ludique pour aiguiser la vision longue portée — rangées, diagonales et défense sous échec !",
+      "مسار ترفيهي لتقوية الانتباه على الخطوط الطويلة — الصفوف الكاملة، الأقطار البعيدة، وكسر برمجة الكش!"
     ),
     nodes: [
       {
         id: "horus_n1",
         tier: "beginner",
         eco: "HOR",
-        title: loc("Rule #1: Spot the Free Queen!", "Règle #1 : Repérez la dame !", "القانون 1: لا تسقط في غامبيت حورس!"),
-        subtitle: loc("Don't blink when a queen stares from across the board!", "Restez concentré face aux dames éloignées !", "لا تترك «الوزير مالوش أهل يسألوا عليه»!"),
-        setupFen: "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4",
+        title: loc(
+          "Law #1: Distance Squared (d²)",
+          "Loi #1 : Le carré de la distance (d²)",
+          "القانون 1: مربع المسافة (d²)"
+        ),
+        subtitle: loc(
+          "An entire open rank (a5 ↔ h5) hides a sniper queen in plain sight",
+          "Une rangée entière (a5 ↔ h5) cache une dame sniper à l'autre bout",
+          "صفّ كامل مكشوف (a5 ↔ h5) يُخفي الوزير القنّاص أمام عينيك!"
+        ),
+        setupFen: "r3r1k1/pppn1ppp/3pp3/Q6q/1b1PP3/2N2N2/PP3PPP/R3R1K1 w - - 2 13",
+        horusMetrics: {
+          distanceSquares: 7,
+          activeCheck: false,
+          missRiskPct: 71,
+          channelLabel: loc("Rank 5 (a5 ↔ h5)", "Rangée 5 (a5 ↔ h5)", "الصفّ 5 (a5 ↔ h5)"),
+        },
         steps: [
           {
-            challengeType: "play_move",
-            expectedSan: "O-O",
+            challengeType: "spot_square",
+            targetSquare: "h5",
+            expectedSan: "Qxh5",
             conceptLine: loc(
-              "First rule against Horus Gambit: keep your king safe and eyes WIDE open!",
-              "Première règle : sécurité du roi et vigilance maximale !",
-              "أول قاعدة ضد غامبيت حورس: أمّن ملكك وافتح عينيك على كل الرقعة!"
+              "The pin on c3 begs for attention — scan ALL 8 squares across the 5th rank first!",
+              "Le clouage en c3 attire l'œil — balayez d'abord toute la 5e rangée !",
+              "الربط على c3 يخطف التركيز — امسح الصف الخامس كاملًا (a5 ↔ h5) أولًا!"
             ),
-            conceptArrow: { from: "e1", to: "g1" },
-            explanation: loc("Castling secures your king so no distraction check ruins your queen!", "Le roque élimine les échecs distrayants !", "التبييت يمنع كش التشتيت الذي يعتمد عليه غامبيت حورس!"),
+            spotPrompt: loc(
+              "Tap the sniper queen hiding on the far edge of rank 5!",
+              "Touchez la dame sniper cachée à l'autre bout de la 5e rangée !",
+              "اضغط على مربع الوزير القنّاص المختبئ على الطرف المقابل من الصف الخامس!"
+            ),
+            explanation: loc(
+              "Bullseye! Seven squares separate a5 and h5 (d² = 49) — textbook Horus Law territory!",
+              "En plein dans le mille ! Sept cases séparent a5 et h5 (d² = 49) !",
+              "أصبت الهدف! سبعة مربعات تفصل بين a5 و h5 (d² = 49) — منطقة القانون الأول تمامًا!"
+            ),
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Qxh5",
+            prepareArrow: { from: "a5", to: "h5", color: "#F59E0B" },
+            conceptLine: loc(
+              "Punish the long-range oversight across the entire 5th rank!",
+              "Punissez cet oubli sur toute la largeur de la 5e rangée !",
+              "اقنص الوزير المعلّق عبر كامل عرض الصف الخامس!"
+            ),
+            explanation: loc(
+              "Qxh5 snipes straight across all 7 squares (a5 → h5) to win a completely hanging queen!",
+              "Dxh5 traverse les 7 cases (a5 → h5) pour capturer une dame totalement sans défense !",
+              "Qxh5 تعبر كامل الصف الخامس (a5 → h5) وتأكل وزيرًا غير محمي إطلاقًا!"
+            ),
           },
         ],
       },
@@ -1316,28 +1363,88 @@ export const SKILL_COURSES: OpeningCourseDefinition[] = [
         id: "horus_n2",
         tier: "amateur",
         eco: "HOR",
-        title: loc("Rule #2: The Distraction Check!", "Règle #2 : L'échec de diversion !", "القانون 2: كش التشتيت!"),
-        subtitle: loc("When a check steals attention, scan the whole board first", "Un échec fait souvent oublier la dame !", "حين يشغلك الكش، افحص كامل الرقعة أولًا قبل الرد!"),
-        setupFen: "r1b1kb1r/pppp1ppp/2n5/4p3/2B1P1n1/3Q1N2/PPPP1PPP/RNB1K2R w KQkq - 2 5",
+        title: loc(
+          "The Long-Range Diagonal Sniper",
+          "Le sniper de la grande diagonale",
+          "القناص القطري الطويل"
+        ),
+        subtitle: loc(
+          "Corner-to-corner tension across a1 ↔ h8 while the center distracts",
+          "Tension de coin à coin (a1 ↔ h8) pendant que le centre distrait",
+          "وزيران على أقصى القطر (a1 ↔ h8) بينما ينشغل الذهن بصراع الوسط"
+        ),
+        setupFen: "r1k4q/pppr1p1p/2pnp1p1/3p4/2B2P2/P7/3N1PPP/Q3RRK1 w - - 2 18",
+        horusMetrics: {
+          distanceSquares: 7,
+          activeCheck: false,
+          missRiskPct: 76,
+          channelLabel: loc("Diagonal a1 ↔ h8", "Diagonale a1 ↔ h8", "القطر a1 ↔ h8"),
+        },
         steps: [
           {
-            challengeType: "spot_square",
-            targetSquare: "f7",
-            expectedSan: "Bxf7+",
+            challengeType: "plan_quiz",
+            expectedSan: "Qxh8+",
             conceptLine: loc(
-              "Check f7! Classic distraction tactic that pulls the Black king off guard.",
-              "Échec en f7 ! Tactique classique de diversion.",
-              "كش f7! التشتيت الكلاسيكي الذي يربك الخصم تمامًا!"
+              "Before touching a piece in the center, sweep the board's longest diagonal!",
+              "Avant de jouer au centre, balayez la plus longue diagonale !",
+              "قبل أن تلمس قطعة في الوسط، افحص أطول قطر في الرقعة!"
             ),
-            conceptArrow: { from: "c4", to: "f7" },
-            spotPrompt: loc("Tap the devastating distraction check square!", "Touchez la case d'échec de diversion !", "اضغط على مربع كش التشتيت القاتل!"),
-            explanation: loc("Bxf7+ drags the king out and activates the Horus distraction factor!", "Fxf7+ active le facteur de diversion d'Horus !", "Bxf7+ يجذب الملك ويفعّل «عامل الكش» في قانون حورس!"),
+            planQuiz: {
+              prompt: loc(
+                "Why is the risk of missing the hanging queen so high here?",
+                "Pourquoi le risque de rater la dame est-il si élevé ici ?",
+                "لماذا يرتفع خطر عدم رؤية الوزير هنا؟"
+              ),
+              options: [
+                {
+                  id: "a",
+                  label: loc(
+                    "Maximum distance (a1 ↔ h8) + focus pulled into the center",
+                    "Distance maximale (a1 ↔ h8) + attention focalisée au centre",
+                    "المسافة الطويلة (a1 ↔ h8) + التركيز على وسط الرقعة"
+                  ),
+                  isCorrect: true,
+                },
+                {
+                  id: "b",
+                  label: loc(
+                    "Because Black's queen is protected by the rook",
+                    "Parce que la dame noire est défendue par la tour",
+                    "لأن وزير الخصم محمي بالرخ"
+                  ),
+                  isCorrect: false,
+                },
+                {
+                  id: "c",
+                  label: loc(
+                    "Because short-range captures are always harder to spot",
+                    "Parce que les prises courtes sont toujours plus dures à voir",
+                    "لأن النقلات القصيرة أصعب في الرؤية دائمًا"
+                  ),
+                  isCorrect: false,
+                },
+              ],
+            },
+            explanation: loc(
+              "Full corner-to-corner distance (d² = 49) creates a classic tunnel-vision blind spot!",
+              "La distance maximale de coin à coin (d² = 49) crée un angle mort classique !",
+              "أقصى مسافة قطرية (d² = 49) مع اشتعال الوسط تصنع نقطة عمياء كلاسيكية!"
+            ),
           },
           {
             challengeType: "play_move",
-            expectedSan: "Bxf7+",
-            conceptLine: loc("Fire the check on f7!", "Lancez l'échec en f7 !", "نفّذ كش التشتيت الآن على f7!"),
-            explanation: loc("Classic check + tactical chaos — straight out of a Horus Chess video!", "Un classique chaotique façon Horus Chess !", "فوضى تكتيكية أصيلة من روح حلقات حورس للشطرنج!"),
+            expectedSan: "Qxh8+",
+            prepareArrow: { from: "a1", to: "h8", color: "#06B6D4" },
+            conceptLine: loc(
+              "Fire the diagonal sniper shot from a1 all the way to h8!",
+              "Tirez le coup sniper en diagonale de a1 jusqu'à h8 !",
+              "أطلق سهم القناص القطري من a1 إلى h8!"
+            ),
+            explanation: loc(
+              "Qxh8+ sweeps 7 full diagonal squares (a1 → h8), winning the queen with check!",
+              "Dxh8+ traverse toute la diagonale (a1 → h8) et gagne la dame sur échec !",
+              "Qxh8+ تكتسح 7 مربعات قطرية كاملة (a1 → h8) وتفوز بالوزير مع كش!"
+            ),
           },
         ],
       },
@@ -1345,16 +1452,89 @@ export const SKILL_COURSES: OpeningCourseDefinition[] = [
         id: "horus_n3",
         tier: "club",
         eco: "HOR",
-        title: loc("Rule #3: Never Miss the Long-Range Queen!", "Règle #3 : Vision longue portée !", "القانون 3: المسافة تخدع العيون!"),
-        subtitle: loc("Train your radar for undefended queens far across the board", "Scannez les longues diagonales pour repérer la dame", "درّب عينك على التقاط الوزير غير المحمي على الطرف البعيد"),
-        setupFen: "r1b1kb1r/ppp2ppp/2np4/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5",
+        title: loc(
+          "Law #2: Check-Spam Reflex",
+          "Loi #2 : Le réflexe sous échec",
+          "القانون 2: برمجة الكشّات"
+        ),
+        subtitle: loc(
+          "Repeated checks program bullet players to flee with the king on autopilot",
+          "Les échecs répétés programment le joueur à fuir mécaniquement avec le roi",
+          "الكشّات المتتالية تبرمج اللاعب في السريع على الهروب بالملك تلقائيًا!"
+        ),
+        setupFen: "1n1q1rk1/4bp1p/7Q/pp1pP1p1/2p5/2PP1N2/PP4PP/R4RK1 b - - 1 20",
+        setupMovesSan: ["Qb6+"],
+        horusMetrics: {
+          distanceSquares: 6,
+          activeCheck: true,
+          missRiskPct: 89,
+          channelLabel: loc("Rank 6 (h6 ↔ b6)", "Rangée 6 (h6 ↔ b6)", "الصفّ 6 (h6 ↔ b6)"),
+        },
         steps: [
           {
+            challengeType: "plan_quiz",
+            expectedSan: "Qxb6",
+            conceptLine: loc(
+              "Shock check! Black just slammed Qb6+ — fight the autopilot urge to play Kh1!",
+              "Échec surprise ! Résistez au réflexe automatique de jouer Rh1 !",
+              "كشّ مفاجئ بـ Qb6+ — قاوم رغبة الهروب التلقائي بالملك إلى h1!"
+            ),
+            planQuiz: {
+              prompt: loc(
+                "When hit by a sudden queen check in blitz, what is the FIRST question you ask?",
+                "Face à un échec soudain de la dame en blitz, quelle est la PREMIÈRE question ?",
+                "عند التعرّض لكشّ مفاجئ من الوزير في مباراة سريعة، ما أول سؤال تسأله لنفسك؟"
+              ),
+              options: [
+                {
+                  id: "a",
+                  label: loc(
+                    "Can I capture the checking piece?",
+                    "Puis-je capturer la pièce qui fait échec ?",
+                    "هل يمكن أكل القطعة الكاشّة؟"
+                  ),
+                  isCorrect: true,
+                },
+                {
+                  id: "b",
+                  label: loc(
+                    "Which square can my king run to immediately?",
+                    "Sur quelle case mon roi peut-il fuir aussitôt ?",
+                    "إلى أي مربع أهرب بالملك فورًا؟"
+                  ),
+                  isCorrect: false,
+                },
+                {
+                  id: "c",
+                  label: loc(
+                    "Can I throw any pawn forward to block?",
+                    "Puis-je interposer n'importe quel pion ?",
+                    "هل أسدّ الكش بأي قطعة دون فحص الأكل؟"
+                  ),
+                  isCorrect: false,
+                },
+              ],
+            },
+            explanation: loc(
+              "Always check captures first — the Horus check multiplier hides the sniper queen on h6!",
+              "Vérifiez toujours les prises d'abord — le facteur d'échec cache votre dame en h6 !",
+              "افحص الأكل أولًا دائمًا — مضاعِف الكش في قانون حورس يخفي وزيرك القنّاص في h6!"
+            ),
+          },
+          {
             challengeType: "play_move",
-            expectedSan: "d4",
-            conceptLine: loc("Open diagonals aggressively so nothing hides in the shadows!", "Ouvrez les diagonales pour ne rien rater !", "افتح الأوتار فورًا حتى لا يختبئ أي وزير في الظل!"),
-            conceptArrow: { from: "d2", to: "d4" },
-            explanation: loc("d4 blasts open lines while keeping your own queen completely guarded!", "d4 ouvre le centre tout en gardant votre dame en sécurité.", "النقلة d4 تفتح الخطوط وتحافظ على عينك صاحية على كامل الرقعة!"),
+            expectedSan: "Qxb6",
+            prepareArrow: { from: "h6", to: "b6", color: "#F59E0B" },
+            conceptLine: loc(
+              "Break the check-spam reflex and grab the checking queen!",
+              "Brisez le réflexe de fuite et capturez la dame !",
+              "اكسر برمجة الكشّات والتقط الوزير الكاشّ فورًا!"
+            ),
+            explanation: loc(
+              "Qxb6 crosses 6 squares on rank 6 (h6 → b6) and punishes the blind checking queen!",
+              "Dxb6 traverse 6 cases sur la 6e rangée (h6 → b6) et punit la dame imprudente !",
+              "Qxb6 تعبر 6 مربعات على الصف السادس (h6 → b6) وتقضي على كش التشتيت فورًا!"
+            ),
           },
         ],
       },
@@ -1362,29 +1542,113 @@ export const SKILL_COURSES: OpeningCourseDefinition[] = [
         id: "horus_n4",
         tier: "master",
         eco: "HOR",
-        title: loc("Grandmaster of the Horus Gambit!", "Maître du Gambit d'Horus !", "أسطورة غامبيت حورس!"),
-        subtitle: loc("Spot the final cheeky checkmate and claim your golden badge", "Trouvez le mat final pour décrocher le badge !", "احسم الجولة واربح وسام غامبيت حورس الذهبي!"),
-        setupFen: "r1bqkb1r/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 2 3",
+        title: loc(
+          "Anti-Horus Sniper Defense",
+          "Forteresse Anti-Horus",
+          "حصن ضد غامبيت حورس"
+        ),
+        subtitle: loc(
+          "Master the 3-step survival rule and scan edge files (a/h) & long diagonals",
+          "Maîtrisez la règle en 3 étapes : Capturer → Bloquer → Fuir",
+          "أتقن قاعدة النجاة الثلاثية وامسح العمودين (a/h) والأقطار الطويلة!"
+        ),
+        setupFen: "1k4q1/pppr1p2/2n1p1p1/2p5/2B2P2/1P3N2/P4PP1/Q4R1K b - - 1 25",
+        setupMovesSan: ["Qh8+"],
+        horusMetrics: {
+          distanceSquares: 7,
+          activeCheck: true,
+          missRiskPct: 94,
+          channelLabel: loc(
+            "h-file check + Diagonal a1 ↔ h8",
+            "Colonne h + Diagonale a1 ↔ h8",
+            "عمود h + القطر a1 ↔ h8"
+          ),
+        },
         steps: [
           {
+            challengeType: "spot_square",
+            targetSquare: "h8",
+            expectedSan: "Qxh8+",
+            conceptLine: loc(
+              "Maximum Horus danger: active check down the h-file (7 squares) + sniper line a1 ↔ h8!",
+              "Danger Horus maximal : échec sur la colonne h (7 cases) + ligne a1 ↔ h8 !",
+              "الخطر الأقصى: كشّ نشط عبر عمود h (7 مربعات) + خط القناص a1 ↔ h8!"
+            ),
+            spotPrompt: loc(
+              "Tap the checking sniper queen hiding on the h-file corner!",
+              "Touchez la dame sniper qui fait échec dans le coin de la colonne h !",
+              "اضغط على مربع الوزير الكاشّ المختبئ في زاوية عمود h!"
+            ),
+            explanation: loc(
+              "Always scan edge files (a/h) and far corners before touching your king!",
+              "Balayez toujours les colonnes a/h et les coins éloignés avant de bouger le roi !",
+              "امسح دائمًا العمودين a و h والزوايا البعيدة قبل لمس الملك!"
+            ),
+          },
+          {
             challengeType: "plan_quiz",
-            expectedSan: "Qxf7#",
-            conceptLine: loc("One crisp move ends the match immediately!", "Un coup net conclut la partie !", "نقلة واحدة خاطفة تحسم المباراة فورًا!"),
-            conceptArrow: { from: "f3", to: "f7" },
+            expectedSan: "Qxh8+",
+            conceptLine: loc(
+              "Lock in the 3-step Anti-Horus Checklist under blitz pressure!",
+              "Mémorisez la check-list Anti-Horus en 3 étapes !",
+              "ثبّت قاعدة النجاة الثلاثية ضد غامبيت حورس!"
+            ),
             planQuiz: {
-              prompt: loc("Which rule saves you from falling into the Horus Gambit?", "Quelle règle vous sauve du Gambit d'Horus ?", "ما القاعدة الذهبية للنجاة من غامبيت حورس؟"),
+              prompt: loc(
+                "What is the exact order of the 3-step Anti-Horus rule when in check?",
+                "Quel est l'ordre exact de la règle Anti-Horus en 3 étapes ?",
+                "ما الترتيب الصحيح لقاعدة النجاة الثلاثية ضد غامبيت حورس؟"
+              ),
               options: [
-                { id: "a", label: loc("Scan the whole board—especially distant queens—even when in check", "Scanner tout l'échiquier même pendant un échec", "امسح كامل الرقعة وخصوصًا الوزير البعيد حتى تحت الكش"), isCorrect: true },
-                { id: "b", label: loc("Move as fast as possible without checking captures", "Jouer très vite sans vérifier les prises", "العب بأقصى سرعة دون فحص الأكل"), isCorrect: false },
+                {
+                  id: "a",
+                  label: loc(
+                    "(1) Capture the checker → (2) Block the check → (3) Move the king last",
+                    "(1) Capturer l'attaquant → (2) Bloquer → (3) Fuir avec le roi",
+                    "(1) أكل الكاشّ ← (2) سدّ الكشّ ← (3) الهروب بالملك أخيراً"
+                  ),
+                  isCorrect: true,
+                },
+                {
+                  id: "b",
+                  label: loc(
+                    "(1) Move the king → (2) Capture → (3) Block",
+                    "(1) Fuir avec le roi → (2) Capturer → (3) Bloquer",
+                    "(1) الهروب بالملك ← (2) أكل الكاشّ ← (3) سدّ الكشّ"
+                  ),
+                  isCorrect: false,
+                },
+                {
+                  id: "c",
+                  label: loc(
+                    "(1) Block with any piece → (2) Run fast → (3) Resign",
+                    "(1) Bloquer → (2) Fuir vite → (3) Abandonner",
+                    "(1) سدّ الكشّ فورًا ← (2) الهروب بسرعة ← (3) الاستسلام"
+                  ),
+                  isCorrect: false,
+                },
               ],
             },
-            explanation: loc("Always scan far diagonals & checks before releasing a piece!", "Vérifiez toujours les diagonales éloignées !", "تفحّص دائمًا الأوتار البعيدة قبل أن تترك قطعتك!"),
+            explanation: loc(
+              "Capture → Block → Escape! That simple order makes you immune to Horus Gambit traps.",
+              "Capturer → Bloquer → Fuir ! Cet ordre vous immunise contre le Gambit d'Horus.",
+              "أكل ← سدّ ← هروب! هذا الترتيب البسيط يحصّنك تمامًا ضد غامبيت حورس."
+            ),
           },
           {
             challengeType: "play_move",
-            expectedSan: "Qxf7#",
-            conceptLine: loc("Deliver checkmate and claim your Horus Gambit Badge!", "Faites mat et gagnez le badge d'Horus !", "وجّه ضربة الكش مات واحصل على وسام غامبيت حورس!"),
-            explanation: loc("Checkmate! You have officially mastered (and survived) the Horus Gambit!", "Échec et mat ! Badge du Gambit d'Horus débloqué !", "كش مات! لقد أتقنت (ونجوت من) غامبيت حورس بنجاح!"),
+            expectedSan: "Qxh8+",
+            prepareArrow: { from: "a1", to: "h8", color: "#06B6D4" },
+            conceptLine: loc(
+              "Execute step #1 and claim the Eye of Horus badge!",
+              "Exécutez l'étape #1 et décrochez l'Œil d'Horus !",
+              "نفّذ الخطوة الأولى واربح وسام «عين حورس (صائد القنّاصين)»!"
+            ),
+            explanation: loc(
+              "Qxh8+ fires across all 7 diagonal squares (a1 → h8) with counter-check! You earned «Eye of Horus (Sniper Hunter)»!",
+              "Dxh8+ traverse les 7 cases (a1 → h8) avec contre-échec ! Badge Œil d'Horus débloqué !",
+              "Qxh8+ تعبر أقصى القطر (a1 → h8) بكشّ مضاد! مبارك عليك وسام «عين حورس (صائد القنّاصين)»!"
+            ),
           },
         ],
       },

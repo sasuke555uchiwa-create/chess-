@@ -1027,6 +1027,112 @@ describe("CAPS2 accuracy model (Harmonic + Volatility-Weighted Blend)", () => {
     expect(formatEvalDisplay(whiteMated!)).toBe("-M0");
   });
 
+  it("classifies mate-in-1 as best and slower forced mate-in-2 (e.g. Qf7+ vs Re8#) as excellent (👍)", () => {
+    // 42. Re8# delivers immediate checkmate -> best
+    expect(
+      classifyMove({
+        ply: 83,
+        inOpeningBook: false,
+        playedUci: "e6e8",
+        bestMoveUci: "e6e8",
+        winBefore: 100,
+        winAfter: 100,
+        cpLoss: 0,
+        evalBefore: { cp: 10000, mate: 1 },
+        evalAfter: { cp: 10000, mate: 0 },
+        bestMoveIsCheckmate: true,
+        color: "w",
+        missedForcedMate: false,
+        opponentJustBlundered: false,
+        isCheckmate: true,
+        isSacrifice: false,
+      })
+    ).toBe("best");
+
+    // 42. Qf7+ leaves +M1 (mate in 2 total) when 42. Re8# (mate in 1) was available -> excellent (👍)
+    expect(
+      classifyMove({
+        ply: 83,
+        inOpeningBook: false,
+        playedUci: "f6f7",
+        bestMoveUci: "e6e8",
+        winBefore: 100,
+        winAfter: 100,
+        cpLoss: 0,
+        evalBefore: { cp: 10000, mate: 1 },
+        evalAfter: { cp: 10000, mate: 1 },
+        bestMoveIsCheckmate: true,
+        color: "w",
+        missedForcedMate: false,
+        opponentJustBlundered: false,
+        isCheckmate: false,
+        isSacrifice: false,
+      })
+    ).toBe("excellent");
+
+    // Even if engine missed depth-1 mate score, bestMoveIsCheckmate catches delayed M2
+    expect(
+      classifyMove({
+        ply: 83,
+        inOpeningBook: false,
+        playedUci: "f6f7",
+        bestMoveUci: "e6e8",
+        winBefore: 100,
+        winAfter: 100,
+        cpLoss: 0,
+        evalBefore: { cp: 10000, mate: 2 },
+        evalAfter: { cp: 10000, mate: 1 },
+        bestMoveIsCheckmate: true,
+        color: "w",
+        missedForcedMate: false,
+        opponentJustBlundered: false,
+        isCheckmate: false,
+        isSacrifice: false,
+      })
+    ).toBe("excellent");
+
+    // Tied fastest forced mate (evalBefore +M3, alternative leaves +M2 -> also M3) stays best
+    expect(
+      classifyMove({
+        ply: 83,
+        inOpeningBook: false,
+        playedUci: "f6f7",
+        bestMoveUci: "e6e8",
+        winBefore: 100,
+        winAfter: 100,
+        cpLoss: 0,
+        evalBefore: { cp: 10000, mate: 3 },
+        evalAfter: { cp: 10000, mate: 2 },
+        color: "w",
+        missedForcedMate: false,
+        opponentJustBlundered: false,
+        isCheckmate: false,
+        isSacrifice: false,
+      })
+    ).toBe("best");
+
+    // Much slower mate (M5 when M1 existed, delay = 4) -> good
+    expect(
+      classifyMove({
+        ply: 83,
+        inOpeningBook: false,
+        playedUci: "d5d6",
+        bestMoveUci: "e6e8",
+        winBefore: 100,
+        winAfter: 100,
+        cpLoss: 0,
+        evalBefore: { cp: 10000, mate: 1 },
+        evalAfter: { cp: 10000, mate: 4 },
+        bestMoveIsCheckmate: true,
+        color: "w",
+        missedForcedMate: false,
+        opponentJustBlundered: false,
+        isCheckmate: false,
+        isSacrifice: false,
+      })
+    ).toBe("good");
+  });
+
   it("calibrates low-accuracy Elo below 800 and anchors expected accuracy by opponent rating", () => {
     const weakElo = estimateGamePerformanceElo(35, 230);
     expect(weakElo).toBeGreaterThanOrEqual(200);

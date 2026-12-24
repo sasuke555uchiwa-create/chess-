@@ -50,7 +50,7 @@ export interface OpeningDrillStep {
   opponentReplySan?: string;
   explanation: LocalizedCopy;
   hint?: LocalizedCopy;
-  prepareArrow?: { from: string; to: string };
+  prepareArrow?: { from: string; to: string; color?: string };
   /** 1-line quick concept card displayed before the move in micro-lessons */
   conceptLine?: LocalizedCopy;
   /** Visual board arrow showing target square/file/pawn structure before the move */
@@ -65,6 +65,13 @@ export interface OpeningDrillStep {
   planQuiz?: MicroPlanQuiz;
 }
 
+export interface HorusNodeMetrics {
+  distanceSquares: number;
+  activeCheck: boolean;
+  missRiskPct: number;
+  channelLabel: LocalizedCopy;
+}
+
 export interface OpeningCourseNode {
   id: string;
   tier: CourseTierId;
@@ -74,6 +81,7 @@ export interface OpeningCourseNode {
   setupFen?: string;
   setupMovesSan: string[];
   steps: OpeningDrillStep[];
+  horusMetrics?: HorusNodeMetrics;
 }
 
 export interface OpeningCriticalTrap {

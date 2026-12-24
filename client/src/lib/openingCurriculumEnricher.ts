@@ -1,5 +1,6 @@
 import { Chess } from "chess.js";
 import { getLocalBookNextMoves } from "./openingBook";
+import { getCachedExplorerMoves } from "./explorerApi";
 import {
   computeMovePreparationArrow,
   getQuickMoveWhy,
@@ -72,54 +73,27 @@ function findLineExtensionPlies(
   return best;
 }
 
-function pickSensibleFallbackMove(fen: string): string | null {
+const enrichedCourseCache = new Map<string, OpeningCourseDefinition>();
+
+function getVerifiedExplorerContinuation(fen: string): string | null {
   try {
-    const chess = new Chess(fen);
-    const legal = chess.moves({ verbose: true });
-    if (legal.length === 0) return null;
-
-    const scored = legal.map((m) => {
-      let score = 0;
-      if (m.san === "O-O") score += 4;
-      if (m.san === "O-O-O") score += 2.2;
-      if (["e4", "d4", "e5", "d5"].includes(m.to)) score += 2.4;
-      if (["c3", "c4", "c5", "c6", "f3", "f6"].includes(m.to)) score += 1.4;
-      if (m.piece === "n" || m.piece === "b") {
-        const backRank = m.color === "w" ? "1" : "8";
-        if (m.from[1] === backRank) score += 2.2;
-      }
-      if (m.piece === "r" && ["e1", "d1", "e8", "d8"].includes(m.to)) {
-        score += 1.6;
-      }
-      if (m.captured) score += 1.8;
-      if (m.san.includes("+")) score += 0.9;
-      if (m.piece === "k" && m.san !== "O-O" && m.san !== "O-O-O") score -= 3;
-      if (m.piece === "q") score -= 0.4;
-      // Avoid hanging pieces carelessly via 1-ply counter check
-      const after = new Chess(fen);
-      const played = after.move(m.san);
-      if (played) {
-        const oppReplies = after.moves({ verbose: true });
-        if (oppReplies.some((r) => r.captured === played.piece && !["p"].includes(played.piece))) {
-          score -= 2.0;
-        }
-      }
-      return { san: m.san, score };
-    });
-
-    scored.sort((a, b) => b.score - a.score);
-    return scored[0]?.san ?? null;
+    const cached = getCachedExplorerMoves(fen, "masters");
+    const san = cached?.moves?.[0]?.san;
+    if (!san) return null;
+    const probe = new Chess(fen);
+    const played = probe.move(san);
+    return played ? played.san : null;
   } catch {
     return null;
   }
 }
 
-const enrichedCourseCache = new Map<string, OpeningCourseDefinition>();
-
 /**
  * Enriches an opening course so every tier's nodes hit progressive real-theory depth:
  * Beginner (3-4 moves), Amateur (5-7 moves), Club (8-10 moves), Master (10-14 moves),
- * using the course's own curated lines first, then the local CC0 ECO book.
+ * using the course's own curated lines first, then the local CC0 ECO book, then
+ * cached Lichess Masters Explorer moves. If no verified theory exists, the lesson
+ * stops cleanly at the last verified theoretical move (no heuristic padding).
  * Every step also receives a strategic clue (`hint`) and tactical arrow (`prepareArrow`).
  */
 export function enrichOpeningCourse(
@@ -188,7 +162,7 @@ export function enrichOpeningCourse(
         }
         const local = getLocalBookNextMoves(curFen);
         if (local.moves[0]?.san) return local.moves[0].san;
-        return pickSensibleFallbackMove(curFen);
+        return getVerifiedExplorerContinuation(curFen);
       };
 
       // If the last authored step stopped right on the player's move, add its opponent reply first

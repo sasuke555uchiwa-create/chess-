@@ -1344,6 +1344,28 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
         setupMovesSan: ["e4", "a6"],
         steps: [
           {
+            challengeType: "spot_square",
+            targetSquare: "d4",
+            expectedSan: "d4",
+            conceptLine: {
+              en: "Claim the second central square right next to e4.",
+              fr: "Occupez la deuxième case centrale à côté de e4.",
+              ar: "احتل المربع المركزي الثاني بجوار e4.",
+            },
+            conceptArrow: { from: "d2", to: "d4" },
+            spotPrompt: {
+              en: "Tap the central square that builds the dream two-pawn center",
+              fr: "Touchez la case centrale du duo de pions idéal",
+              ar: "اضغط على المربع المركزي لبناء ثنائي البيادق المثالي",
+            },
+            explanation: {
+              en: "d4 seizes the full center and unleashes both bishops at once.",
+              fr: "d4 occupe tout le centre et ouvre les deux fous.",
+              ar: "مربع d4 يمنحك سيطرة كاملة على الوسط ويفتح مسار الفيلين.",
+            },
+          },
+          {
+            challengeType: "play_move",
             expectedSan: "d4",
             opponentReplySan: "h6",
             explanation: {
@@ -1353,6 +1375,7 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
             },
           },
           {
+            challengeType: "play_move",
             expectedSan: "Nf3",
             explanation: {
               en: "3. Nf3 develops a knight toward the center while supporting d4 and e5.",
@@ -1379,6 +1402,7 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
         setupMovesSan: ["e4", "e5", "Nf3", "d6"],
         steps: [
           {
+            challengeType: "play_move",
             expectedSan: "d4",
             opponentReplySan: "exd4",
             explanation: {
@@ -1388,11 +1412,193 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
             },
           },
           {
+            challengeType: "play_move",
             expectedSan: "Nxd4",
+            opponentReplySan: "Nf6",
             explanation: {
               en: "4. Nxd4 places a powerful knight right in the heart of the board.",
               fr: "4. Cxd4 installe un cavalier très actif au cœur de l'échiquier.",
               ar: "الأخذ 4. Nxd4 يضع حصانك في قلب الرقعة.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Nc3",
+            explanation: {
+              en: "5. Nc3 defends e4 smoothly while finishing minor-piece development toward the center.",
+              fr: "5. Cc3 protège e4 en complétant le développement.",
+              ar: "النقلة 5. Nc3 تحمي بيدق e4 وتكمل انتشار قطعك نحو الوسط.",
+            },
+          },
+        ],
+      },
+      {
+        id: "fc_c1",
+        tier: "club",
+        eco: "F02",
+        title: {
+          en: "Strike the Italian Center",
+          fr: "Frapper le centre italien",
+          ar: "ضرب الوسط في الإيطالي",
+        },
+        subtitle: {
+          en: "Use c3 + d4 to seize tempo and open lines smoothly",
+          fr: "Utiliser c3 + d4 pour prendre l'initiative",
+          ar: "استخدم c3 وd4 لاقتناص المبادرة وفتح خطوط الرقعة",
+        },
+        setupMovesSan: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "c3", "Nf6"],
+        steps: [
+          {
+            challengeType: "plan_quiz",
+            expectedSan: "d4",
+            conceptLine: {
+              en: "You prepared c3—now choose the most energetic central move.",
+              fr: "Vous avez préparé c3 : choisissez le coup central le plus actif.",
+              ar: "لقد مهّدت بـ c3 — اختر الآن النقلة المركزية الأقوى.",
+            },
+            planQuiz: {
+              prompt: {
+                en: "Why play 5. d4 now instead of a slow pawn move?",
+                fr: "Pourquoi jouer 5. d4 plutôt qu'un coup lent ?",
+                ar: "لماذا نلعب 5. d4 الآن بدلًا من نقلة هادئة؟",
+              },
+              options: [
+                {
+                  id: "a",
+                  label: {
+                    en: "It attacks e5 & Bc5 with tempo and builds a mobile center",
+                    fr: "Il attaque e5 et Fc5 avec tempo",
+                    ar: "تهاجم e5 والفيل c5 مع كسب الوقت وبناء وسط قوي",
+                  },
+                  isCorrect: true,
+                },
+                {
+                  id: "b",
+                  label: {
+                    en: "It locks the center permanently for a quiet draw",
+                    fr: "Il ferme le centre pour une nulle",
+                    ar: "تغلق الوسط تمامًا للوصول إلى تعادل هادئ",
+                  },
+                  isCorrect: false,
+                },
+              ],
+            },
+            explanation: {
+              en: "d4 immediately challenges Black's bishop and central pawn simultaneously.",
+              fr: "d4 défie simultanément le fou et le pion e5.",
+              ar: "النقلة d4 تضرب الفيل وبيدق e5 معًا وتفرض المبادرة.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "d4",
+            opponentReplySan: "exd4",
+            explanation: {
+              en: "5. d4 opens the center with tempo against Black's bishop on c5.",
+              fr: "5. d4 ouvre le centre avec tempo sur Fc5.",
+              ar: "النقلة 5. d4 تفتح الوسط وتهدد الفيل على c5.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "cxd4",
+            opponentReplySan: "Bb4+",
+            explanation: {
+              en: "6. cxd4 recaptures into the dream e4+d4 duo while kicking the bishop!",
+              fr: "6. cxd4 rétablit le centre idéal e4+d4 !",
+              ar: "الأخذ 6. cxd4 يمنحك ثنائي e4+d4 القوي ويطرد الفيل!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Bd2",
+            explanation: {
+              en: "7. Bd2 develops calmly, breaks the check, and keeps your central duo intact.",
+              fr: "7. Fd2 pare l'échec et consolide le centre.",
+              ar: "النقلة 7. Bd2 ترد على الكش بانتشار سليم وتبقي الوسط متماسكًا.",
+            },
+          },
+        ],
+      },
+      {
+        id: "fc_m1",
+        tier: "master",
+        eco: "F02",
+        title: {
+          en: "Manage Central Tension",
+          fr: "Gérer la tension centrale",
+          ar: "إدارة التوتر المركزي",
+        },
+        subtitle: {
+          en: "Open the e-file cleanly and keep pressure with active pieces",
+          fr: "Ouvrir la colonne e et activer vos pièces",
+          ar: "افتح عمود e بدقة وواصل الضغط بالقطع النشطة",
+        },
+        setupMovesSan: [
+          "e4",
+          "e5",
+          "Nf3",
+          "Nc6",
+          "d4",
+          "exd4",
+          "Nxd4",
+          "Nf6",
+          "Nc3",
+          "Bb4",
+          "Nxc6",
+          "bxc6",
+          "Bd3",
+          "d5",
+        ],
+        steps: [
+          {
+            challengeType: "spot_square",
+            targetSquare: "d5",
+            expectedSan: "exd5",
+            conceptLine: {
+              en: "Black challenged your e4 pawn with ...d5 — capture to clarify the e-file.",
+              fr: "Les Noirs défient e4 par ...d5 : ouvrez la colonne e.",
+              ar: "الأسود تحدّى بيدق e4 عبر ...d5 — اكسر الآن لفتح عمود e.",
+            },
+            conceptArrow: { from: "e4", to: "d5" },
+            spotPrompt: {
+              en: "Tap the central square where White captures to open the e-file",
+              fr: "Touchez la case de prise pour ouvrir la colonne e",
+              ar: "اضغط على المربع المركزي الذي نأخذ عليه لفتح عمود e",
+            },
+            explanation: {
+              en: "exd5 opens the e-file and leaves Black with structural pawn islands.",
+              fr: "exd5 ouvre la colonne e et isole les pions noirs.",
+              ar: "الأخذ exd5 يفتح عمود e ويُضعف هيكل بيادق الأسود.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "exd5",
+            opponentReplySan: "cxd5",
+            explanation: {
+              en: "8. exd5 forces Black to accept an isolated d5/a7/c7 structure.",
+              fr: "8. exd5 crée une structure noire fragile.",
+              ar: "النقلة 8. exd5 تترك للأسود بيادق معزولة يسهل الضغط عليها.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "O-O",
+            opponentReplySan: "O-O",
+            explanation: {
+              en: "9. O-O secures your king and prepares Re1 down the open e-file.",
+              fr: "9. O-O met le roi à l'abri et prépare Te1.",
+              ar: "التبييت يحمي ملكك ويمهّد لدخول الرخ إلى عمود e المفتوح.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Bg5",
+            explanation: {
+              en: "10. Bg5 pins the f6 knight and indirectly piles pressure on the d5 pawn.",
+              fr: "10. Fg5 cloue Cf6 et augmente la pression sur d5.",
+              ar: "النقلة 10. Bg5 تربط الحصان وتضاعف الضغط على بيدق d5.",
             },
           },
         ],
@@ -1488,6 +1694,28 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
         setupMovesSan: ["e4", "e5", "Qh5", "Nc6", "Bc4"],
         steps: [
           {
+            challengeType: "spot_square",
+            targetSquare: "g6",
+            expectedSan: "g6",
+            conceptLine: {
+              en: "White threatens Qxf7#. Kick the queen with a pawn while keeping e5 defended.",
+              fr: "Les Blancs menacent Dxf7#. Repoussez la dame sans perdre e5.",
+              ar: "الأبيض يهدد Qxf7# — اطرد الوزير ببيدق مع بقاء e5 محميًا.",
+            },
+            conceptArrow: { from: "g7", to: "g6" },
+            spotPrompt: {
+              en: "Tap the pawn square that stops mate and attacks White's queen",
+              fr: "Touchez la case qui pare le mat et chasse la dame",
+              ar: "اضغط على المربع الذي يوقف المات ويطرد الوزير",
+            },
+            explanation: {
+              en: "g6 shields f7 and gains a free tempo against the over-early queen.",
+              fr: "g6 couvre f7 et gagne un temps sur la dame.",
+              ar: "النقلة g6 تغلق طريق المات وتكسب وقتًا ضد الوزير المبكر.",
+            },
+          },
+          {
+            challengeType: "play_move",
             expectedSan: "g6",
             opponentReplySan: "Qf3",
             explanation: {
@@ -1497,6 +1725,7 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
             },
           },
           {
+            challengeType: "play_move",
             expectedSan: "Nf6",
             explanation: {
               en: "4...Nf6 blocks the mate on f7 with natural development!",
@@ -1523,6 +1752,7 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
         setupMovesSan: ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7", "Re1"],
         steps: [
           {
+            challengeType: "play_move",
             expectedSan: "b5",
             opponentReplySan: "Bb3",
             explanation: {
@@ -1532,11 +1762,185 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
             },
           },
           {
+            challengeType: "play_move",
             expectedSan: "O-O",
+            opponentReplySan: "d3",
             explanation: {
               en: "Castling immediately takes the king out of the rook's x-ray on the e-file.",
               fr: "Le petit roque soustrait le roi à la colonne e.",
               ar: "التبييت يخرج الملك فورًا من مرمى رخ عمود e.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "d6",
+            explanation: {
+              en: "Solid ...d6 defends e5 cleanly so White's rook hits a concrete wall.",
+              fr: "...d6 blinde e5 proprement.",
+              ar: "النقلة ...d6 تحمي e5 بإحكام وتُبطل ضغط عمود e.",
+            },
+          },
+        ],
+      },
+      {
+        id: "fk_c1",
+        tier: "club",
+        eco: "F04",
+        title: {
+          en: "Keep the Pawn Shield Intact",
+          fr: "Préserver le bouclier de pions",
+          ar: "حماية درع البيادق حول الملك",
+        },
+        subtitle: {
+          en: "Break pins cleanly without shredding your kingside pawns",
+          fr: "Briser le clouage sans affaiblir le roque",
+          ar: "فُكّ الربط بهدوء دون تمزيق بيادق ملكك",
+        },
+        setupMovesSan: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "O-O", "Nf6", "d3", "O-O", "Bg5"],
+        steps: [
+          {
+            challengeType: "plan_quiz",
+            expectedSan: "h6",
+            conceptLine: {
+              en: "Ask the bishop its intentions calmly — avoid needless kingside weakening.",
+              fr: "Interrogez calmement le fou g5 sans vous affaiblir.",
+              ar: "اسأل الفيل عن نيته بهدوء دون إضعاف بيادق ملكك بلا داعٍ.",
+            },
+            planQuiz: {
+              prompt: {
+                en: "Which response calmly tests White's pin on f6?",
+                fr: "Quelle réponse teste calmement le clouage en f6 ?",
+                ar: "أي رد يختبر ربط الأبيض على الحصان f6 بأمان؟",
+              },
+              options: [
+                {
+                  id: "a",
+                  label: {
+                    en: "Ask the question with ...h6 and develop ...d6 / ...Be6",
+                    fr: "Poser la question avec ...h6 puis ...d6",
+                    ar: "دفع ...h6 ثم إكمال الانتشار بـ ...d6 و...Be6",
+                  },
+                  isCorrect: true,
+                },
+                {
+                  id: "b",
+                  label: {
+                    en: "Throw ...h6 and ...g5 immediately opening the king",
+                    fr: "Ouvrir tout avec ...h6 et ...g5",
+                    ar: "الاندفاع فورًا بـ ...h6 ثم ...g5 وكشف الملك",
+                  },
+                  isCorrect: false,
+                },
+              ],
+            },
+            explanation: {
+              en: "A single ...h6 creates luft and asks the bishop without blowing open g7.",
+              fr: "...h6 donne une case de fuite au roi sans affaiblir g7.",
+              ar: "نقلة ...h6 وحدها تمنح الملك متنفسًا دون كشف جناحه.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "h6",
+            opponentReplySan: "Bh4",
+            explanation: {
+              en: "6...h6 keeps the shield sturdy and forces the bishop to decide.",
+              fr: "6...h6 garde le bouclier solide.",
+              ar: "النقلة 6...h6 تحافظ على تماسك الدرع أمام الملك.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "d6",
+            opponentReplySan: "Nc3",
+            explanation: {
+              en: "7...d6 finishes development so your light-squared bishop joins the defense.",
+              fr: "7...d6 libère le fou c8 pour consolider la défense.",
+              ar: "النقلة 7...d6 تفتح طريق الفيل لدعم الدفاع عن الملك.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Be6",
+            explanation: {
+              en: "8...Be6 neutralizes White's strongest attacking bishop on c4!",
+              fr: "8...Fe6 neutralise le dangereux fou blanc c4 !",
+              ar: "النقلة 8...Be6 تحيّد أخطر فيل هجومي لدى الأبيض على c4!",
+            },
+          },
+        ],
+      },
+      {
+        id: "fk_m1",
+        tier: "master",
+        eco: "F04",
+        title: {
+          en: "Neutralize Opposite-Castling Storms",
+          fr: "Neutraliser l'assaut aux roques opposés",
+          ar: "صد عاصفة البيادق في التبييت العكسي",
+        },
+        subtitle: {
+          en: "Meet pawn storms with fast counterplay instead of panic",
+          fr: "Répondre par un contre-jeu actif sans paniquer",
+          ar: "واجه عاصفة البيادق بانتشار وتدخل مضاد محسوب",
+        },
+        setupMovesSan: [
+          "e4",
+          "c5",
+          "Nf3",
+          "d6",
+          "d4",
+          "cxd4",
+          "Nxd4",
+          "Nf6",
+          "Nc3",
+          "a6",
+          "Be3",
+          "e6",
+          "f3",
+          "b5",
+          "Qd2",
+          "Nbd7",
+          "O-O-O",
+        ],
+        steps: [
+          {
+            challengeType: "play_move",
+            expectedSan: "Bb7",
+            opponentReplySan: "g4",
+            explanation: {
+              en: "Complete queenside development immediately while keeping your king flexible.",
+              fr: "Terminez le développement en gardant le roi flexible.",
+              ar: "أكمل انتشار جناح الوزير مع إبقاء وضع ملكك مرنًا.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Nb6",
+            opponentReplySan: "g5",
+            explanation: {
+              en: "10...Nb6 prepares counterplay on c4 against White's castled king!",
+              fr: "10...Cb6 prépare le contre-jeu sur c4 !",
+              ar: "النقلة 10...Nb6 تفتح جبهة مضادة على c4 نحو ملك الأبيض!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Nfd7",
+            opponentReplySan: "h4",
+            explanation: {
+              en: "Calmly reroute the attacked knight so it defends e5 and supports ...Ne5-c4.",
+              fr: "Repliez le cavalier vers d7 pour viser e5 et c4.",
+              ar: "أعد تموضع الحصان إلى d7 لحماية الوسط والهجوم عبر c4.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Rc8",
+            explanation: {
+              en: "12...Rc8 puts the rook right opposite White's king on the c-file!",
+              fr: "12...Tc8 aligne la tour en face du roi blanc !",
+              ar: "النقلة 12...Rc8 تضع الرخ مباشرة في مواجهة ملك الأبيض!",
             },
           },
         ],
@@ -1632,11 +2036,43 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
         setupMovesSan: [],
         steps: [
           {
+            challengeType: "spot_square",
+            targetSquare: "d5",
             expectedSan: "Nd5",
+            conceptLine: {
+              en: "Neither c- nor e-pawns can ever chase a knight off d5.",
+              fr: "Aucun pion noir ne peut chasser un cavalier de d5.",
+              ar: "لا يوجد بيدق أسود قادر على طرد حصانك من d5.",
+            },
+            conceptArrow: { from: "c3", to: "d5" },
+            spotPrompt: {
+              en: "Tap the eternal knight outpost in the heart of the board",
+              fr: "Touchez l'avant-poste éternel du cavalier",
+              ar: "اضغط على نقطة الارتكاز الدائمة للحصان",
+            },
             explanation: {
-              en: "Nd5! cannot be kicked by any Black pawn (since c- and e-pawns moved/traded) and dominates the board.",
-              fr: "Cd5 ! s'ancre durablement sans qu'aucun pion noir ne puisse le chasser.",
-              ar: "النقلة Nd5! تضع الحصان في مربع مثالي لا يمكن لأي بيدق أسود طرده منه.",
+              en: "d5 cannot be challenged by Black pawns and radiates pressure everywhere.",
+              fr: "d5 est inattaquable par les pions noirs.",
+              ar: "مربع d5 حصين ضد البيادق ويضغط على كامل معسكر الأسود.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Nd5",
+            opponentReplySan: "Be6",
+            explanation: {
+              en: "Nd5! anchors a monster knight directly inside Black's camp.",
+              fr: "Cd5 ! installe un cavalier dominant durablement.",
+              ar: "النقلة Nd5! تزرع حصانًا هائلًا لا يزول بسهولة.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Be2",
+            explanation: {
+              en: "Be2 prepares castling while keeping the d5 knight firmly supported.",
+              fr: "Fe2 prépare le roque en conservant l'avantage positionnel.",
+              ar: "النقلة Be2 تمهّد للتبييت وتبقي التفوق الموضعي ثابتًا.",
             },
           },
         ],
@@ -1651,7 +2087,7 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
           ar: "السيطرة عبر e5",
         },
         subtitle: {
-          en: "Support the outpost with f4/d4 structure",
+          en: "Support the outpost with the d4/f4 structure",
           fr: "Soutenir l'avant-poste e5",
           ar: "تثبيت الحصان على المربع المحوري e5",
         },
@@ -1659,11 +2095,169 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
         setupMovesSan: [],
         steps: [
           {
+            challengeType: "play_move",
             expectedSan: "Ne5",
+            opponentReplySan: "Nxe5",
             explanation: {
-              en: "Ne5 dominates f7, c6, and g6 while preparing a kingside attack or rook lift.",
-              fr: "Ce5 contrôle les cases vitales et lance la pression sur l'aile roi.",
-              ar: "الحصان في e5 يسيطر على أهم مربعات معسكر الأسود ويمهّد للهجوم.",
+              en: "Ne5 dominates f7, c6, and g6 while preparing a kingside attack.",
+              fr: "Ce5 contrôle les cases vitales et lance la pression.",
+              ar: "الحصان في e5 يسيطر على أهم مربعات معسكر الأسود.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Bxe5",
+            opponentReplySan: "Nd7",
+            explanation: {
+              en: "Recapturing with the bishop keeps the e5 square locked under White's thumb!",
+              fr: "Reprendre du fou conserve la maîtrise de e5 !",
+              ar: "إعادة الأخذ بالفيل تحفظ السيطرة المطلقة على e5!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Bg3",
+            explanation: {
+              en: "Drop the prized bishop back safely while maintaining kingside control.",
+              fr: "Repliez le fou en sécurité vers g3.",
+              ar: "أرجِع الفيل الثمين بأمان مع بقاء الضغط قائمًا.",
+            },
+          },
+        ],
+      },
+      {
+        id: "fo_c1",
+        tier: "club",
+        eco: "F06",
+        title: {
+          en: "Remove the Outpost Defender",
+          fr: "Éliminer le défenseur de l'avant-poste",
+          ar: "أزل المدافع عن مربع الارتكاز",
+        },
+        subtitle: {
+          en: "Eliminate the f6 knight first so d5 becomes yours forever",
+          fr: "Échanger Cf6 pour dominer d5",
+          ar: "تخلص من الحصان f6 لتستحوذ على مربع d5 للأبد",
+        },
+        setupFen: "r2q1rk1/pp3pbp/2np1np1/4p3/4P3/2N2N2/PP2BPPP/R1BQ1RK1 w - - 0 11",
+        setupMovesSan: [],
+        steps: [
+          {
+            challengeType: "plan_quiz",
+            expectedSan: "Bg5",
+            conceptLine: {
+              en: "Black's knight on f6 still contests d5 — how do you claim d5 permanently?",
+              fr: "Cf6 contrôle encore d5 : comment conquérir d5 ?",
+              ar: "حصان الأسود في f6 ما زال يراقب d5 — كيف تمتلكه نهائيًا؟",
+            },
+            planQuiz: {
+              prompt: {
+                en: "Best strategic plan to conquer the d5 square?",
+                fr: "Meilleur plan pour conquérir d5 ?",
+                ar: "ما أفضل خطة استراتيجية للسيطرة الدائمة على d5؟",
+              },
+              options: [
+                {
+                  id: "a",
+                  label: {
+                    en: "Pin and trade the f6 knight with Bg5–Bxf6, then plant Nd5",
+                    fr: "Éliminer Cf6 par Fg5-Fxf6 puis jouer Cd5",
+                    ar: "ربط الحصان بـ Bg5 ومبادلته ثم احتلال d5",
+                  },
+                  isCorrect: true,
+                },
+                {
+                  id: "b",
+                  label: {
+                    en: "Push a3 and h3 passively on the flanks",
+                    fr: "Jouer a3 et h3 passivement sur les ailes",
+                    ar: "دفع a3 وh3 ببطء على الأطراف",
+                  },
+                  isCorrect: false,
+                },
+              ],
+            },
+            explanation: {
+              en: "Trading the knight guarding d5 guarantees a permanent positional grip.",
+              fr: "Éliminer le défenseur offre une domination durable sur d5.",
+              ar: "إزالة المدافع تضمن سيطرة موضعية طويلة الأمد على d5.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Bg5",
+            opponentReplySan: "h6",
+            explanation: {
+              en: "Bg5 targets the key defender of the d5 outpost.",
+              fr: "Fg5 vise le défenseur clé de d5.",
+              ar: "النقلة Bg5 تستهدف الحارس الرئيسي لمربع d5.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Bxf6",
+            opponentReplySan: "Bxf6",
+            explanation: {
+              en: "Bxf6 removes the last knight able to contest d5.",
+              fr: "Fxf6 retire le dernier contrôleur de d5.",
+              ar: "التبادل Bxf6 يزيل آخر حصان يراقب d5.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Nd5",
+            explanation: {
+              en: "Nd5 lands on a dream permanent outpost dominating the board!",
+              fr: "Cd5 occupe l'avant-poste de rêve !",
+              ar: "النقلة Nd5 تستقر في مربع ارتكاز مثالي لا يُقهر!",
+            },
+          },
+        ],
+      },
+      {
+        id: "fo_m1",
+        tier: "master",
+        eco: "F06",
+        title: {
+          en: "Classic Boleslavsky Squeeze",
+          fr: "Étau classique de Boleslavski",
+          ar: "حصار بوليسلافسكي الموقفي",
+        },
+        subtitle: {
+          en: "Trade the right defender and paralyze the backward d6 pawn",
+          fr: "Éliminer le bon défenseur et fixer d6",
+          ar: "بادل المدافع وشل بيدق d6 المتأخر بالكامل",
+        },
+        setupFen: "r1bq1rk1/pp2bppp/3p1n2/4p3/4P3/2N2N2/PP2BPPP/R1BQ1RK1 w - - 0 10",
+        setupMovesSan: [],
+        steps: [
+          {
+            challengeType: "play_move",
+            expectedSan: "Bg5",
+            opponentReplySan: "h6",
+            explanation: {
+              en: "Apply positional pressure onto the knight controlling d5.",
+              fr: "Pressez le cavalier qui contrôle d5.",
+              ar: "اضغط مباشرة على الحصان الذي يراقب d5.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Bxf6",
+            opponentReplySan: "Bxf6",
+            explanation: {
+              en: "Give up the bishop gladly when it buys an eternal knight outpost!",
+              fr: "Cédez volontiers le fou pour un avant-poste éternel !",
+              ar: "مبادلة الفيل رابحة تمامًا مقابل مربع ارتكاز أبدي للحصان!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Nd5",
+            explanation: {
+              en: "From d5, your knight locks down the entire center and watches d6 forever.",
+              fr: "De d5, votre cavalier paralyse tout le centre.",
+              ar: "من d5 يقيّد حصانك الوسط كاملًا ويحاصر بيدق d6.",
             },
           },
         ],
@@ -1728,13 +2322,13 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
         ar: "مبتدئ، القسم 1 — السيطرة على الأعمدة المفتوحة",
       },
       amateur: {
-        en: "Amateur, Section 1 — Minority & c5 Breaks",
-        fr: "Amateur, Section 1 — Ruptures ...c5",
-        ar: "هاوٍ، القسم 1 — اختراق السلاسل بنقلة ...c5",
+        en: "Amateur, Section 1 — Contest & Double Rooks",
+        fr: "Amateur, Section 1 — Doubler les tours",
+        ar: "هاوٍ، القسم 1 — مضاعفة الرخاخ على العمود",
       },
       club: {
         en: "Club, Section 1 — Seventh Rank Infiltration",
-        fr: "Club, Section 1 — Infiltration sur la 7e",
+        fr: "Club, Section 1 — Infiltration sur la 2e/7e",
         ar: "متقدم، القسم 1 — التوغل إلى الصف السابع",
       },
       master: {
@@ -1762,11 +2356,43 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
         setupMovesSan: [],
         steps: [
           {
+            challengeType: "spot_square",
+            targetSquare: "c8",
             expectedSan: "Rc8",
+            conceptLine: {
+              en: "Rooks belong on open files — spot the square on the c-file.",
+              fr: "Les tours dominent les colonnes ouvertes.",
+              ar: "الرخاخ مكانها الأعمدة المفتوحة — حدّد المربع على عمود c.",
+            },
+            conceptArrow: { from: "a8", to: "c8" },
+            spotPrompt: {
+              en: "Tap the open c-file square for Black's queenside rook",
+              fr: "Touchez la case de la colonne ouverte c",
+              ar: "اضغط على مربع عمود c المفتوح لتفعيل الرخ",
+            },
+            explanation: {
+              en: "c8 puts your rook straight onto the sole open highway on the board.",
+              fr: "c8 active immédiatement la tour sur la colonne ouverte.",
+              ar: "مربع c8 يضع رخك على الطريق المفتوح الوحيد في الرقعة.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Rc8",
+            opponentReplySan: "Rc1",
             explanation: {
               en: "11...Rc8 places the rook on the open c-file eyeing c3 and c2 immediately.",
               fr: "11...Tc8 place la tour sur la colonne ouverte vers c3 et c2.",
               ar: "النقلة 11...Rc8 تضع الرخ على العمود المفتوح ضاغطًا على c3 وc2.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "a6",
+            explanation: {
+              en: "12...a6 stops Nb5/Bb5 tricks and consolidates your queenside solidly.",
+              fr: "12...a6 empêche Cb5/Fb5 et consolide l'aile dame.",
+              ar: "النقلة 12...a6 تمنع قفزات الحصان وتثبت جناح الوزير.",
             },
           },
         ],
@@ -1776,24 +2402,183 @@ export const FUNDAMENTALS_COURSES: OpeningCourseDefinition[] = [
         tier: "amateur",
         eco: "F08",
         title: {
-          en: "Double Rooks on the Open File",
-          fr: "Doubler les tours",
-          ar: "مضاعفة الرخاخ على العمود",
+          en: "Contest the Open File",
+          fr: "Disputer la colonne ouverte",
+          ar: "منافسة الخصم على العمود",
         },
         subtitle: {
-          en: "Create decisive pressure by stacking rooks",
-          fr: "Créer une pression décisive en doublant",
-          ar: "ضاعف قوة الرخين على نفس العمود",
+          en: "Neutralize enemy rooks before they infiltrate the 7th rank",
+          fr: "Empêcher l'infiltration adverse sur la 7e",
+          ar: "امنع الخصم من السيطرة والتوغل في الصف السابع",
         },
         setupFen: "3r1rk1/pp3ppp/4p3/3p4/3P4/4P3/PP3PPP/2RR2K1 b - - 0 18",
         setupMovesSan: [],
         steps: [
           {
+            challengeType: "play_move",
             expectedSan: "Rc8",
+            opponentReplySan: "Rxc8",
             explanation: {
               en: "Contesting the open c-file right away stops White from seizing c7!",
               fr: "Contester la colonne c empêche l'infiltration blanche en c7 !",
               ar: "منافسة الأبيض على عمود c تمنع توغله الخطير إلى الصف السابع.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Rxc8",
+            opponentReplySan: "Rd2",
+            explanation: {
+              en: "Recapturing keeps the sole active rook firmly on the open file!",
+              fr: "La reprise maintient votre tour active sur la colonne !",
+              ar: "استعادة الرخ تبقيك مسيطرًا على العمود المفتوح!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Kf8",
+            explanation: {
+              en: "Centralize your king safely now that the back-rank threats are gone.",
+              fr: "Centralisez votre roi sereinement pour la finale.",
+              ar: "ابدأ بتفعيل ملكك نحو الوسط في النهاية.",
+            },
+          },
+        ],
+      },
+      {
+        id: "ff_c1",
+        tier: "club",
+        eco: "F08",
+        title: {
+          en: "Infiltrate the 2nd Rank",
+          fr: "Infiltrer la 2e rangée",
+          ar: "التوغل إلى الصف الثاني",
+        },
+        subtitle: {
+          en: "Turn open-file control into a devastating horizontal invasion",
+          fr: "Transformer la colonne ouverte en invasion sur la 2e",
+          ar: "حوّل سيطرة العمود إلى هجوم كاسح في الصف الثاني",
+        },
+        setupFen: "2r3k1/pp3ppp/4p3/3p4/3P4/4P3/PP3PPP/5RK1 b - - 0 22",
+        setupMovesSan: [],
+        steps: [
+          {
+            challengeType: "spot_square",
+            targetSquare: "c2",
+            expectedSan: "Rc2",
+            conceptLine: {
+              en: "The c-file is yours — invade White's pawn base immediately.",
+              fr: "La colonne c est à vous : envahissez la base des pions.",
+              ar: "العمود لك — توغل فورًا لضرب قاعدة بيادق الأبيض.",
+            },
+            conceptArrow: { from: "c8", to: "c2" },
+            spotPrompt: {
+              en: "Tap the devastating 2nd-rank invasion square",
+              fr: "Touchez la case d'invasion sur la 2e rangée",
+              ar: "اضغط على مربع التوغل المدمر في الصف الثاني",
+            },
+            explanation: {
+              en: "c2 hits b2 and ties White's rook down to miserable passive defense.",
+              fr: "c2 cible b2 et force une défense passive.",
+              ar: "مربع c2 يضرب b2 ويشل رخ الأبيض تمامًا.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Rc2",
+            opponentReplySan: "Rb1",
+            explanation: {
+              en: "22...Rc2 forces White's rook into passive misery on b1.",
+              fr: "22...Tc2 condamne la tour blanche à la passivité.",
+              ar: "النقلة 22...Rc2 تجبر رخ الأبيض على دفاع سلبي في b1.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Kf8",
+            explanation: {
+              en: "Bring your king toward the center while White stays paralyzed!",
+              fr: "Approchez le roi pendant que l'adversaire est figé.",
+              ar: "تقدّم بملكك نحو الوسط بينما يعجز الخصم عن التحرك!",
+            },
+          },
+        ],
+      },
+      {
+        id: "ff_m1",
+        tier: "master",
+        eco: "F08",
+        title: {
+          en: "Double Rooks with Tempo",
+          fr: "Doubler les tours avec maîtrise",
+          ar: "مضاعفة الرخاخ بانتظام",
+        },
+        subtitle: {
+          en: "Lift the front rook to create Alekhine's gun on the open file",
+          fr: "Préparer le doublement sur la colonne c",
+          ar: "ارفع الرخ الأول ليمهّد لمضاعفة ساحقة على العمود",
+        },
+        setupFen: "2rr2k1/pp3ppp/4p3/3p4/3P4/4P3/PP3PPP/2RR2K1 b - - 0 20",
+        setupMovesSan: [],
+        steps: [
+          {
+            challengeType: "plan_quiz",
+            expectedSan: "Rc6",
+            conceptLine: {
+              en: "Both sides contest the c-file — how do you prepare decisive doubling?",
+              fr: "Comment doubler vos tours proprement ?",
+              ar: "كيف تحضّر لمضاعفة الرخين على عمود c بفعالية؟",
+            },
+            planQuiz: {
+              prompt: {
+                en: "Which move smoothly prepares doubling rooks on the c-file?",
+                fr: "Quel coup prépare le doublement sur la colonne c ?",
+                ar: "أي نقلة تمهّد لمضاعفة الرخين على عمود c؟",
+              },
+              options: [
+                {
+                  id: "a",
+                  label: {
+                    en: "Lift Rc6 (or Rc7) so the d8 rook slides to c8",
+                    fr: "Jouer Tc6 pour glisser ensuite Tdc8",
+                    ar: "رفع الرخ إلى c6 ليدخل الرخ الآخر إلى c8",
+                  },
+                  isCorrect: true,
+                },
+                {
+                  id: "b",
+                  label: {
+                    en: "Retreat the rook to a8 abandoning the c-file",
+                    fr: "Reculer la tour en a8 en abandonnant la colonne",
+                    ar: "التراجع إلى a8 والتخلي عن العمود المفتوح",
+                  },
+                  isCorrect: false,
+                },
+              ],
+            },
+            explanation: {
+              en: "A rook lift keeps control while creating space for the twin rook behind it.",
+              fr: "Libérer c8 permet de doubler les tours avec force.",
+              ar: "رفع الرخ يمنح المساحة للرخ الثاني لتشكيل بطارية قاتلة.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Rc6",
+            opponentReplySan: "Kf1",
+            explanation: {
+              en: "20...Rc6 prepares Rdc8 AND eyes the 6th rank flexibly.",
+              fr: "20...Tc6 prépare Tdc8 tout en restant flexible.",
+              ar: "النقلة 20...Rc6 تمهّد لدخول الرخ الثاني وتضغط بمرونة.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Rdc8",
+            explanation: {
+              en: "Doubled rooks on the open c-file threaten total takeover!",
+              fr: "Les tours doublées dominent la colonne ouverte !",
+              ar: "مضاعفة الرخاخ تفرض السيطرة المطلقة على عمود c!",
             },
           },
         ],
@@ -1862,18 +2647,18 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
         ar: "مبتدئ، القسم 1 — التقابل المباشر",
       },
       amateur: {
-        en: "Amateur, Section 1 — Key Squares Rule",
-        fr: "Amateur, Section 1 — Règle des cases clés",
-        ar: "هاوٍ، القسم 1 — قاعدة المربعات المفتاحية",
+        en: "Amateur, Section 1 — Seize the Opposition",
+        fr: "Amateur, Section 1 — Prendre l'opposition",
+        ar: "هاوٍ، القسم 1 — كسب التقابل",
       },
       club: {
-        en: "Club, Section 1 — Outflanking",
-        fr: "Club, Section 1 — Débordement",
-        ar: "متقدم، القسم 1 — الالتفاف بالملك",
+        en: "Club, Section 1 — Key Squares & Outflanking",
+        fr: "Club, Section 1 — Cases clés et débordement",
+        ar: "متقدم، القسم 1 — المربعات المفتاحية والالتفاف",
       },
       master: {
-        en: "Master, Section 1 — Distant Opposition",
-        fr: "Maître, Section 1 — Opposition à distance",
+        en: "Master, Section 1 — Key Squares Race",
+        fr: "Maître, Section 1 — Course aux cases clés",
         ar: "أستاذ، القسم 1 — التقابل عن بُعد",
       },
     },
@@ -1883,33 +2668,66 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
         tier: "beginner",
         eco: "E01",
         title: {
-          en: "Step Ahead of Your Pawn",
-          fr: "Placer le roi devant le pion",
-          ar: "تقدّم بالملك أمام البيدق",
+          en: "6th-Rank King Wins",
+          fr: "Le roi sur la 6e gagne",
+          ar: "الملك في الصف السادس يحسم الفوز",
         },
         subtitle: {
-          en: "Take the critical square d6/e6/f6",
-          fr: "Gagner les cases clés devant le pion",
-          ar: "احتل المربعات المفتاحية قبل دفع البيدق",
+          en: "A king on the 6th rank ahead of its pawn guarantees promotion",
+          fr: "Placer le roi sur la 6e rangée assure la promotion",
+          ar: "وجود ملكك في الصف السادس أمام البيدق يضمن الترقية دائمًا",
         },
-        setupFen: "8/4k3/8/4P3/4K3/8/8/8 w - - 0 1",
+        setupFen: "4k3/8/4K3/4P3/8/8/8/8 w - - 0 1",
         setupMovesSan: [],
         steps: [
           {
-            expectedSan: "Kd5",
-            opponentReplySan: "Kd7",
+            challengeType: "spot_square",
+            targetSquare: "d6",
+            expectedSan: "Kd6",
+            conceptLine: {
+              en: "Step aside to the 6th rank so your pawn advances with unstoppable support.",
+              fr: "Glissez sur la 6e rangée pour escorter le pion.",
+              ar: "تحرّك جانبًا على الصف السادس لفتح الطريق أمام بيدقك.",
+            },
+            conceptArrow: { from: "e6", to: "d6" },
+            spotPrompt: {
+              en: "Tap the 6th-rank square that steps aside and wins the e5 pawn ending",
+              fr: "Touchez la case de la 6e qui gagne la finale",
+              ar: "اضغط على مربع الصف السادس الذي يحسم النهاية لصالحك",
+            },
             explanation: {
-              en: "Wait—Kd5 keeps opposition alive! Advancing the pawn too early throws the win away.",
-              fr: "Rd5 conserve le gain en gardant le roi actif devant le pion.",
-              ar: "التقدم بالملك يحفظ الفوز بينما دفع البيدق مبكرًا يضيع المكسب.",
+              en: "Kd6 clears e6 for the pawn while staying firmly ahead of it.",
+              fr: "Rd6 libère e6 pour le pion tout en gardant le contrôle.",
+              ar: "النقلة Kd6 تخلي مربع e6 للبيدق مع بقاء الملك مسيطرًا.",
             },
           },
           {
-            expectedSan: "e6+",
+            challengeType: "play_move",
+            expectedSan: "Kd6",
+            opponentReplySan: "Kd8",
             explanation: {
-              en: "Now e6+ forces Black's king back cleanly toward promotion!",
-              fr: "e6+ repousse maintenant le roi adverse proprement !",
-              ar: "الآن فقط تدفع e6+ لإجبار الملك الأسود على التراجع!",
+              en: "Kd6 clears the way cleanly—Black cannot stop e6–e7!",
+              fr: "Rd6 prépare e6–e7 sans parade !",
+              ar: "الآن لا يستطيع الأسود إيقاف دفع e6 ثم e7!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "e6",
+            opponentReplySan: "Ke8",
+            explanation: {
+              en: "Now e6 drives Black back to the back rank decisively!",
+              fr: "e6 force le roi noir à reculer.",
+              ar: "دفع e6 يجبر الملك الأسود على التراجع الحاسم.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "e7",
+            explanation: {
+              en: "e7 forces ...Kf7 Kd7 and unstoppable promotion next!",
+              fr: "e7 assure la promotion après ...Rf7 Rd7 !",
+              ar: "النقلة e7 تجلب ...Kf7 ثم Kd7 وترقية لا يمكن إيقافها!",
             },
           },
         ],
@@ -1932,6 +2750,7 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
         setupMovesSan: [],
         steps: [
           {
+            challengeType: "play_move",
             expectedSan: "Kd6",
             opponentReplySan: "Kd8",
             explanation: {
@@ -1941,11 +2760,190 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
             },
           },
           {
+            challengeType: "play_move",
             expectedSan: "Kc6",
+            opponentReplySan: "Kc8",
             explanation: {
-              en: "Kc6 prepares to step onto c7 or outflank if Black retreats.",
-              fr: "Rc6 prépare l'infiltration en c7 ou le débordement.",
-              ar: "النقلة Kc6 تمهّد للالتفاف وحجز مربع الترقية.",
+              en: "Kc6 outflanks calmly while keeping d6 ready.",
+              fr: "Rc6 prépare le débordement décisif.",
+              ar: "النقلة Kc6 تلتف بالملك مع إبقاء بيدق d محميًا.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "d6",
+            opponentReplySan: "Kd8",
+            explanation: {
+              en: "Now d6 pushes Black's king away without allowing stalemate!",
+              fr: "d6 repousse définitivement le roi noir !",
+              ar: "الآن فقط ندفع d6 لإبعاد الملك الأسود دون أي تعادل!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "d7",
+            explanation: {
+              en: "d7 forces ...Ke7 Kc7 and a brand-new queen!",
+              fr: "d7 force ...Re7 Rc7 et la promotion !",
+              ar: "النقلة d7 تحسم الترقية بعد ...Ke7 ثم Kc7!",
+            },
+          },
+        ],
+      },
+      {
+        id: "eo_c1",
+        tier: "club",
+        eco: "E02",
+        title: {
+          en: "Key Squares & Outflanking",
+          fr: "Cases clés et débordement",
+          ar: "المربعات المفتاحية والالتفاف",
+        },
+        subtitle: {
+          en: "Jump straight onto the key squares d6 / e6 / f6",
+          fr: "Atteindre les cases clés d6 / e6 / f6",
+          ar: "احتل أحد المربعات المفتاحية d6 أو e6 أو f6 فورًا",
+        },
+        setupFen: "8/3k4/8/4K3/4P3/8/8/8 w - - 0 1",
+        setupMovesSan: [],
+        steps: [
+          {
+            challengeType: "plan_quiz",
+            expectedSan: "Kf6",
+            conceptLine: {
+              en: "For a pawn on e4, the winning key squares are d6, e6, and f6.",
+              fr: "Pour un pion en e4, les cases clés sont d6, e6 et f6.",
+              ar: "لبيدق على e4 تكون المربعات المفتاحية هي d6 وe6 وf6.",
+            },
+            planQuiz: {
+              prompt: {
+                en: "Which king move immediately guarantees a win?",
+                fr: "Quel coup de roi assure le gain immédiatement ?",
+                ar: "أي نقلة ملك تضمن الفوز فورًا؟",
+              },
+              options: [
+                {
+                  id: "a",
+                  label: {
+                    en: "Step onto the key square f6 (Kf6) outflanking Black's king",
+                    fr: "Entrer sur la case clé f6 (Rf6)",
+                    ar: "الصعود إلى المربع المفتاحي f6 للالتفاف حول الملك",
+                  },
+                  isCorrect: true,
+                },
+                {
+                  id: "b",
+                  label: {
+                    en: "Push e5 immediately allowing ...Ke7",
+                    fr: "Pousser e5 en laissant ...Re7",
+                    ar: "دفع e5 فورًا والسماح لـ ...Ke7",
+                  },
+                  isCorrect: false,
+                },
+              ],
+            },
+            explanation: {
+              en: "Reaching ANY key square ahead of your pawn wins regardless of opposition!",
+              fr: "Atteindre une case clé gagne à coup sûr !",
+              ar: "الوصول إلى أي مربع مفتاحي يحسم الفوز تمامًا!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Kf6",
+            opponentReplySan: "Ke8",
+            explanation: {
+              en: "Kf6 steps right onto the winning key square!",
+              fr: "Rf6 occupe la case clé gagnante !",
+              ar: "النقلة Kf6 تضع ملكك على المربع المفتاحي الفائز!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Ke6",
+            opponentReplySan: "Kd8",
+            explanation: {
+              en: "Ke6 seizes the decisive 6th-rank opposition!",
+              fr: "Re6 prend l'opposition décisive sur la 6e !",
+              ar: "النقلة Ke6 تكسب التقابل الحاسم على الصف السادس!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "e5",
+            explanation: {
+              en: "Only now do you advance e5 — easy win ahead!",
+              fr: "Maintenant e5 avance vers la victoire !",
+              ar: "الآن فقط يتقدم البيدق بأمان نحو الترقية!",
+            },
+          },
+        ],
+      },
+      {
+        id: "eo_m1",
+        tier: "master",
+        eco: "E02",
+        title: {
+          en: "Keep Opposition With Your King",
+          fr: "Gagner par l'opposition de loin",
+          ar: "قيادة الملك من الصف الرابع",
+        },
+        subtitle: {
+          en: "Keep the pawn back on e2 so it can provide a winning reserve tempo",
+          fr: "Garder le pion en réserve pour le tempo gagnant",
+          ar: "أبقِ البيدق في الخلف لتحتفظ بنقلة احتياطية حاسمة",
+        },
+        setupFen: "8/8/3k4/8/8/3K4/4P3/8 w - - 0 1",
+        setupMovesSan: [],
+        steps: [
+          {
+            challengeType: "spot_square",
+            targetSquare: "d4",
+            expectedSan: "Kd4",
+            conceptLine: {
+              en: "Take direct opposition right in front of Black's king!",
+              fr: "Prenez l'opposition directe face au roi noir !",
+              ar: "اكسب التقابل المباشر أمام ملك الخصم الآن!",
+            },
+            conceptArrow: { from: "d3", to: "d4" },
+            spotPrompt: {
+              en: "Tap the square that claims direct opposition on the d-file",
+              fr: "Touchez la case d'opposition directe",
+              ar: "اضغط على المربع الذي يمنحك التقابل المباشر",
+            },
+            explanation: {
+              en: "d4 keeps Black's king pushed back while e2 waits as a reserve tempo.",
+              fr: "d4 refoule le roi noir tandis que e2 reste en réserve.",
+              ar: "مربع d4 يردع الملك الأسود مع بقاء البيدق e2 كورقة رابحة.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Kd4",
+            opponentReplySan: "Ke6",
+            explanation: {
+              en: "1. Kd4 forces Black to yield either the e-file or c-file.",
+              fr: "1. Rd4 oblige le roi noir à céder le passage.",
+              ar: "النقلة Kd4 تجبر ملك الأسود على التنازل عن إحدى الجبهتين.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Ke4",
+            opponentReplySan: "Kf6",
+            explanation: {
+              en: "2. Ke4 mirrors Black and marches toward the key squares.",
+              fr: "2. Re4 contrôle la traversée centrale.",
+              ar: "النقلة Ke4 تواصل حصد المربعات المفتاحية بثبات.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Kd5",
+            explanation: {
+              en: "3. Kd5 outflanks toward the 6th rank — textbook king leadership!",
+              fr: "3. Rd5 déborde vers la 6e rangée !",
+              ar: "النقلة Kd5 تلتف نحو الصف السادس بأسلوب الأساتذة!",
             },
           },
         ],
@@ -2021,9 +3019,9 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
         ar: "متقدم، القسم 1 — قطع الملك",
       },
       master: {
-        en: "Master, Section 1 — Lucena & Checks From Behind",
-        fr: "Maître, Section 1 — Lucena et échecs par derrière",
-        ar: "أستاذ، القسم 1 — جسر لوسينا والكش من الخلف",
+        en: "Master, Section 1 — Lucena Bridge Technique",
+        fr: "Maître, Section 1 — Technique du pont de Lucena",
+        ar: "أستاذ، القسم 1 — جسر لوسينا الفائز",
       },
     },
     nodes: [
@@ -2045,11 +3043,43 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
         setupMovesSan: [],
         steps: [
           {
+            challengeType: "spot_square",
+            targetSquare: "e5",
             expectedSan: "Re5",
+            conceptLine: {
+              en: "Active rooks paralyze enemy passed pawns immediately.",
+              fr: "Une tour active bloque le pion passé immédiatement.",
+              ar: "الرخ النشط يشل حركة بيدق الخصم فورًا.",
+            },
+            conceptArrow: { from: "a5", to: "e5" },
+            spotPrompt: {
+              en: "Tap the e-file square that blocks and attacks White's e3 pawn",
+              fr: "Touchez la case qui bloque le pion e3",
+              ar: "اضغط على المربع الذي يوقف ويهاجم بيدق e3",
+            },
             explanation: {
-              en: "Actually putting pressure right behind the e-pawn via ...Re5 (or dropping to ...Ra3/e-file) stops White's pawn smoothly!",
-              fr: "...Te5 bloque immédiatement le pion et garde la tour active.",
-              ar: "النقلة ...Re5 تشل تقدم البيدق وتبقي الرخ نشطًا جدًا.",
+              en: "e5 clamps down on the e-pawn while keeping the rook maximally active.",
+              fr: "e5 immobilise le pion et garde la tour active.",
+              ar: "مربع e5 يجمد البيدق ويبقي الرخ في قمة نشاطه.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Re5",
+            opponentReplySan: "Kf3",
+            explanation: {
+              en: "...Re5 freezes the passed pawn directly on its track!",
+              fr: "...Te5 bloque immédiatement le pion passé !",
+              ar: "النقلة ...Re5 توقف تقدم البيدق تمامًا!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Kf7",
+            explanation: {
+              en: "Bring your king toward the center right behind your active rook.",
+              fr: "Rapprochez le roi vers le centre pour assurer la nulle.",
+              ar: "أدخل ملكك نحو الوسط خلف رخك النشط لتأمين التعادل.",
             },
           },
         ],
@@ -2064,19 +3094,229 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
           ar: "حاجز فيليدور الدفاعي",
         },
         subtitle: {
-          en: "Hold the 3rd/6th rank to stop the enemy king",
+          en: "Hold the 6th rank to stop the enemy king from invading",
           fr: "Tenir la 6e rangée contre le roi adverse",
           ar: "احمِ الصف السادس لإيقاف ملك الخصم",
         },
-        setupFen: "3k4/r7/8/4PK2/8/8/8/4R3 b - - 0 1",
+        setupFen: "4k3/r7/8/4PK2/8/8/8/7R b - - 0 1",
         setupMovesSan: [],
         steps: [
           {
+            challengeType: "plan_quiz",
             expectedSan: "Ra6",
+            conceptLine: {
+              en: "Build Philidor's fortress before the White king crosses the 6th rank.",
+              fr: "Dressez le mur de Philidor avant que le roi n'avance.",
+              ar: "ابنِ حاجز فيليدور قبل أن يعبر الملك الأبيض الصف السادس.",
+            },
+            planQuiz: {
+              prompt: {
+                en: "Which defensive rank holds the classic Philidor draw?",
+                fr: "Quelle rangée assure la nulle de Philidor ?",
+                ar: "أي صف يحقق تعادل فيليدور الشهير؟",
+              },
+              options: [
+                {
+                  id: "a",
+                  label: {
+                    en: "Hold the active 6th rank (Ra6) keeping the king out",
+                    fr: "Tenir activement la 6e rangée (Ta6)",
+                    ar: "حماية الصف السادس بنشاط عبر Ra6 لمنع دخول الملك",
+                  },
+                  isCorrect: true,
+                },
+                {
+                  id: "b",
+                  label: {
+                    en: "Hide passively on the 8th rank (Ra8)",
+                    fr: "Reculer passivement sur la 8e rangée (Ta8)",
+                    ar: "الاختباء السلبي على الصف الثامن (Ra8)",
+                  },
+                  isCorrect: false,
+                },
+              ],
+            },
             explanation: {
-              en: "1...Ra6 sets up the classic Philidor barrier preventing Kf6 and preparing checks from behind if White pushes e6.",
-              fr: "1...Ta6 dresse la barrière classique de Philidor empêchant Rf6.",
-              ar: "النقلة 1...Ra6 تبني حاجز فيليدور وتمنع دخول الملك الأبيض إلى f6!",
+              en: "Cutting the king off along the 6th rank denies Kf6/Kd6 and saves countless games.",
+              fr: "La 6e rangée empêche Rf6 et sauve énormément de parties.",
+              ar: "حجز الملك خلف الصف السادس يمنع الاجتياح وينقذ مئات النهايات.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Ra6",
+            opponentReplySan: "Rh8+",
+            explanation: {
+              en: "1...Ra6 sets up the classic Philidor barrier preventing Kf6.",
+              fr: "1...Ta6 dresse la barrière classique de Philidor.",
+              ar: "النقلة 1...Ra6 تبني حاجز فيليدور وتمنع دخول الملك إلى f6!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Ke7",
+            explanation: {
+              en: "Calmly tuck your king right in front of the pawn — fortress complete!",
+              fr: "Placez le roi devant le pion : la forteresse est imprenable !",
+              ar: "ثبّت ملكك أمام البيدق — الحصن الدفاعي مكتمل تمامًا!",
+            },
+          },
+        ],
+      },
+      {
+        id: "er_c1",
+        tier: "club",
+        eco: "E04",
+        title: {
+          en: "Cutting Off the King",
+          fr: "Couper le roi adverse",
+          ar: "قطع طريق ملك الخصم",
+        },
+        subtitle: {
+          en: "Use your rook as a wall separating the king from your passed pawn",
+          fr: "Utiliser la tour comme un mur sur la colonne d",
+          ar: "استخدم رخك كجدار يفصل الملك المدافع عن البيدق",
+        },
+        setupFen: "8/r7/8/2k5/4P3/8/4K3/5R2 w - - 0 1",
+        setupMovesSan: [],
+        steps: [
+          {
+            challengeType: "spot_square",
+            targetSquare: "d1",
+            expectedSan: "Rd1",
+            conceptLine: {
+              en: "Put your rook on the d-file to cut Black's king off from the e-pawn!",
+              fr: "Coupez le roi noir sur la colonne d !",
+              ar: "ضع رخك على عمود d لتفصل الملك الأسود عن بيدقك!",
+            },
+            conceptArrow: { from: "f1", to: "d1" },
+            spotPrompt: {
+              en: "Tap the file square that cuts Black's king off from the passed e-pawn",
+              fr: "Touchez la case qui coupe le roi noir",
+              ar: "اضغط على المربع الذي يقطع طريق الملك الأسود",
+            },
+            explanation: {
+              en: "Rd1 traps Black's king on the queenside while your own king supports e4-e5!",
+              fr: "Td1 isole le roi noir à l'aile dame !",
+              ar: "النقلة Rd1 تحبس الملك الأسود بعيدًا عن مسار البيدق!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Rd1",
+            opponentReplySan: "Re7",
+            explanation: {
+              en: "1. Rd1 builds an invisible vertical wall along the d-file.",
+              fr: "1. Td1 dresse un mur vertical infranchissable.",
+              ar: "النقلة 1. Rd1 تصنع جدارًا عموديًا لا يعبره الملك الأسود.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Kf3",
+            opponentReplySan: "Rf7+",
+            explanation: {
+              en: "2. Kf3 defends e4 smoothly while keeping the d-file sealed!",
+              fr: "2. Rf3 défend e4 tout en gardant la coupure !",
+              ar: "النقلة 2. Kf3 تحمي e4 وتبقي الجدار قائمًا!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Ke3",
+            explanation: {
+              en: "Ke3 steps smoothly off check while guarding e4 and keeping Black's king cut off!",
+              fr: "Re3 pare l'échec tout en protégeant e4 !",
+              ar: "النقلة Ke3 تفك الكش وتحمي e4 وتبقي ملك الخصم مقطوعًا!",
+            },
+          },
+        ],
+      },
+      {
+        id: "er_m1",
+        tier: "master",
+        eco: "E04",
+        title: {
+          en: "Lucena Bridge Technique",
+          fr: "Technique du pont de Lucena",
+          ar: "جسر لوسينا الفائز",
+        },
+        subtitle: {
+          en: "Raise the rook to the 4th rank to shield your king from endless checks",
+          fr: "Monter la tour en 4e rangée pour bloquer les échecs",
+          ar: "ارفع الرخ إلى الصف الرابع لتصنع درعًا يحمي ملكك من الكشات",
+        },
+        setupFen: "4K3/2k1P3/8/8/8/8/r7/5R2 w - - 0 1",
+        setupMovesSan: [],
+        steps: [
+          {
+            challengeType: "plan_quiz",
+            expectedSan: "Rf4",
+            conceptLine: {
+              en: "Your king needs shelter from checks on e8 — build the famous Lucena Bridge!",
+              fr: "Votre roi doit sortir de e8 : construisez le pont de Lucena !",
+              ar: "ملكك يحتاج درعًا ليخرج من e8 — ابنِ جسر لوسينا الشهير!",
+            },
+            planQuiz: {
+              prompt: {
+                en: "Which rank does the rook lift to in the winning Lucena Bridge?",
+                fr: "À quelle rangée monte la tour dans le pont de Lucena ?",
+                ar: "إلى أي صف نرفع الرخ في تقنية جسر لوسينا؟",
+              },
+              options: [
+                {
+                  id: "a",
+                  label: {
+                    en: "The 4th rank (Rf4) to block checks after emerging",
+                    fr: "La 4e rangée (Tf4) pour couvrir les échecs",
+                    ar: "الصف الرابع (Rf4) لصد الكشات بعد خروج الملك",
+                  },
+                  isCorrect: true,
+                },
+                {
+                  id: "b",
+                  label: {
+                    en: "Stay on the 1st rank hoping Black stops checking",
+                    fr: "Rester sur la 1re rangée passivement",
+                    ar: "البقاء في الصف الأول بانتظار خطأ الخصم",
+                  },
+                  isCorrect: false,
+                },
+              ],
+            },
+            explanation: {
+              en: "Lifting to the 4th rank lets the rook step across to e4/d4 blocking checks!",
+              fr: "La 4e rangée permet de s'interposer sur e4 ou d4 !",
+              ar: "الصف الرابع يسمح للرخ بالتدخل وقطع الكشات لضمان الترقية!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Rf4",
+            opponentReplySan: "Ra8+",
+            explanation: {
+              en: "1. Rf4 prepares the shelter on the 4th rank!",
+              fr: "1. Tf4 prépare l'abri sur la 4e rangée !",
+              ar: "النقلة 1. Rf4 تجهّز الدرع الدفاعي على الصف الرابع!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Kf7",
+            opponentReplySan: "Kd7",
+            explanation: {
+              en: "2. Kf7 steps out clearing e8 for promotion!",
+              fr: "2. Rf7 libère la case de promotion e8 !",
+              ar: "النقلة 2. Kf7 تخرج الملك وتفتح e8 للترقية!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Rd4+",
+            explanation: {
+              en: "3. Rd4+ drives Black away — promotion is unstoppable!",
+              fr: "3. Td4+ repousse les Noirs : la promotion est assurée !",
+              ar: "النقلة 3. Rd4+ تبعد الملك الأسود وتحسم الترقية!",
             },
           },
         ],
@@ -2091,7 +3331,7 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
           fr: "Évitez la défense passive sur la 8e rangée",
           ar: "تجنب التراجع السلبي للصف الأخير",
         },
-        setupFen: "3k4/r7/8/4PK2/8/8/8/4R3 b - - 0 1",
+        setupFen: "4k3/r7/8/4PK2/8/8/8/7R b - - 0 1",
         setupMovesSan: [],
         blunderSan: "Ra8",
         bestSan: "Ra6",
@@ -2111,8 +3351,8 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
           fr: "Défense de Philidor",
           ar: "خطة تعادل فيليدور",
         },
-        setupFen: "3k4/r7/8/4PK2/8/8/8/4R3 b - - 0 1",
-        lineMovesSan: ["Ra6", "Rg1", "Ke7"],
+        setupFen: "4k3/r7/8/4PK2/8/8/8/7R b - - 0 1",
+        lineMovesSan: ["Ra6", "Rh8+", "Ke7"],
         masterStats: { whitePct: 10, drawPct: 88, blackPct: 2 },
       },
     ],
@@ -2152,9 +3392,9 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
         ar: "متقدم، القسم 1 — تهديدات الألوان المتخالفة",
       },
       master: {
-        en: "Master, Section 1 — Zugzwang Precision",
-        fr: "Maître, Section 1 — Zugzwang précis",
-        ar: "أستاذ، القسم 1 — دقة الـ Zugzwang",
+        en: "Master, Section 1 — Wrong-Color Bishop Rule",
+        fr: "Maître, Section 1 — Fou de mauvaise couleur",
+        ar: "أستاذ، القسم 1 — قاعدة الفيل المخالف لزاوية الترقية",
       },
     },
     nodes: [
@@ -2176,11 +3416,43 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
         setupMovesSan: [],
         steps: [
           {
+            challengeType: "spot_square",
+            targetSquare: "f6",
             expectedSan: "Bxf6",
+            conceptLine: {
+              en: "Enemy pawns stuck on your bishop's color become easy prey!",
+              fr: "Les pions adverses sur la couleur de votre fou sont des cibles !",
+              ar: "البيادق العالقة على لون فيلك تصبح أهدافًا سهلة!",
+            },
+            conceptArrow: { from: "d4", to: "f6" },
+            spotPrompt: {
+              en: "Tap the undefended pawn sitting on your bishop's diagonal",
+              fr: "Touchez le pion vulnérable sur la diagonale du fou",
+              ar: "اضغط على البيدق المكشوف الواقع على وتر فيلك",
+            },
             explanation: {
-              en: "Picking up the undefended dark-squared pawn maximizes your active bishop and creates a passed f-pawn!",
-              fr: "Prendre f6 élimine une faiblesse et crée un pion passé décisif !",
-              ar: "التقاط بيدق f6 يصنع لك بيدقًا متقدمًا فائزًا على الفور!",
+              en: "Capturing f6 clears a winning passed f-pawn instantly.",
+              fr: "Prendre f6 crée un pion passé décisif.",
+              ar: "أخذ f6 يمنحك بيدقًا متقدمًا فائزًا على الفور.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Bxf6",
+            opponentReplySan: "Kd6",
+            explanation: {
+              en: "Picking up f6 maximizes your active bishop and creates a passed pawn!",
+              fr: "Fxf6 élimine la faiblesse et ouvre la route au pion f !",
+              ar: "التقاط بيدق f6 يصنع لك بيدقًا متقدمًا فائزًا!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Kd4",
+            explanation: {
+              en: "Centralize your king decisively to support both wings.",
+              fr: "Centralisez le roi pour dominer les deux ailes.",
+              ar: "مركز ملكك الآن للهيمنة على الجناحين معًا.",
             },
           },
         ],
@@ -2190,24 +3462,214 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
         tier: "amateur",
         eco: "E06",
         title: {
-          en: "Activate the Bishop Diagonal",
-          fr: "Activer la grande diagonale",
-          ar: "تفعيل الوتر الطويل للفيل",
+          en: "Open Lines for Your Bishop",
+          fr: "Ouvrir les lignes pour le fou",
+          ar: "افتح الأوتار لصالح فيلك",
         },
         subtitle: {
-          en: "Tie down the enemy king from afar",
-          fr: "Contrôler les deux ailes à distance",
-          ar: "شل حركة ملك الخصم عن بُعد",
+          en: "Eliminate fixed pawns and march your king into the center",
+          fr: "Éliminer les pions fixés et activer le roi",
+          ar: "افتح الرقعة وتقدّم بملكك نحو قلب النهاية",
         },
-        setupFen: "8/2k5/1p3p2/p2b4/P4B2/2K5/1P6/8 w - - 0 1",
+        setupFen: "8/3k4/1p3p2/p2b4/P4B2/2K5/1P6/8 w - - 0 1",
         setupMovesSan: [],
         steps: [
           {
-            expectedSan: "Kd4",
+            challengeType: "play_move",
+            expectedSan: "b4",
+            opponentReplySan: "axb4+",
             explanation: {
-              en: "Kd4 attacks the Black bishop while centralizing the king aggressively toward the queenside.",
-              fr: "Rd4 attaque le fou et centralise le roi.",
-              ar: "النقلة Kd4 تهاجم الفيل وتمركز ملكك بقوة في وسط الرقعة.",
+              en: "1. b4 creates immediate play on the queenside while keeping your king ready.",
+              fr: "1. b4 ouvre le jeu à l'aile dame.",
+              ar: "النقلة 1. b4 تفتح اللعب على جناح الوزير وتفعّل الملك.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Kxb4",
+            opponentReplySan: "Kc6",
+            explanation: {
+              en: "Recapturing activates the king aggressively past the 4th rank!",
+              fr: "Rxb4 active le roi agressivement !",
+              ar: "الأخذ بالملك ينشّطه هجوميًا نحو معسكر الخصم!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Be3",
+            explanation: {
+              en: "Be3 eyes b6 and freezes Black's bishop in defense.",
+              fr: "Fe3 vise b6 et paralyse la défense noire.",
+              ar: "النقلة Be3 تضغط على b6 وتجمّد فيل الأسود في الدفاع.",
+            },
+          },
+        ],
+      },
+      {
+        id: "eb_c1",
+        tier: "club",
+        eco: "E06",
+        title: {
+          en: "Opposite-Color Bishops Plan",
+          fr: "Plan aux fous de couleurs opposées",
+          ar: "خطة الفيلين المتخالفين",
+        },
+        subtitle: {
+          en: "Create threats on two fronts to overload the lone defender",
+          fr: "Créer deux fronts pour surcharger le fou adverse",
+          ar: "اصنع تهديدات على جبهتين لإرباك الفيل المدافع",
+        },
+        setupFen: "8/3b1k2/4p3/4P3/2P5/4B3/5K2/8 w - - 0 1",
+        setupMovesSan: [],
+        steps: [
+          {
+            challengeType: "plan_quiz",
+            expectedSan: "Kf3",
+            conceptLine: {
+              en: "With opposite-color bishops, material alone isn't enough — activate your king & create spread passers!",
+              fr: "Aux fous opposés, activez le roi et créez deux menaces éloignées !",
+              ar: "في نهاية الفيلين المتخالفين، فعّل الملك واصنع تهديدات متباعدة!",
+            },
+            planQuiz: {
+              prompt: {
+                en: "How do you fight for a win in opposite-color bishop endings?",
+                fr: "Comment jouer le gain aux fous opposés ?",
+                ar: "كيف تضغط لتحقيق الفوز مع فيلين من لونين مختلفين؟",
+              },
+              options: [
+                {
+                  id: "a",
+                  label: {
+                    en: "Activate your king & push spread passed pawns on both wings",
+                    fr: "Activer le roi et pousser deux pions passés éloignés",
+                    ar: "تفعيل الملك ودفع بيادق سالكة متباعدة على الجناحين",
+                  },
+                  isCorrect: true,
+                },
+                {
+                  id: "b",
+                  label: {
+                    en: "Trade every pawn down to a single central runner",
+                    fr: "Échanger tous les pions pour n'en garder qu'un",
+                    ar: "تبديل كل البيادق لإبقاء بيدق واحد فقط",
+                  },
+                  isCorrect: false,
+                },
+              ],
+            },
+            explanation: {
+              en: "The defending king and bishop cannot blockade two distant passed pawns at once!",
+              fr: "La défense ne peut pas bloquer deux pions éloignés !",
+              ar: "الخصم لا يستطيع صد بيدقين متباعدين معًا بنفس الوقت!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Kf3",
+            opponentReplySan: "Kg6",
+            explanation: {
+              en: "March your king energetically toward the center.",
+              fr: "Avancez votre roi avec énergie vers le centre.",
+              ar: "تقدّم بملكك بنشاط نحو قلب الرقعة.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Ke4",
+            opponentReplySan: "Kf7",
+            explanation: {
+              en: "Your king supports both the c-pawn and the e-pawn at once!",
+              fr: "Votre roi soutient les deux pions en même temps !",
+              ar: "ملكك الآن يدعم البيدقين c وe في آنٍ واحد!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "c5",
+            explanation: {
+              en: "Advance c5 to stretch Black's pieces across the whole board!",
+              fr: "Avancez c5 pour étirer la défense adverse !",
+              ar: "دفع c5 يجبر قطع الأسود على التشتت عبر كامل الرقعة!",
+            },
+          },
+        ],
+      },
+      {
+        id: "eb_m1",
+        tier: "master",
+        eco: "E06",
+        title: {
+          en: "Wrong-Color Rook Pawn Rule",
+          fr: "Règle du fou de mauvaise couleur",
+          ar: "قاعدة الفيل المخالف لزاوية الترقية",
+        },
+        subtitle: {
+          en: "Know when a rook pawn + bishop is an unavoidable stalemate draw",
+          fr: "Reconnaître la nulle théorique dans le coin",
+          ar: "تعرّف على نهاية التعادل الحتمي عندما لا يطابق الفيل مربع الترقية",
+        },
+        setupFen: "7k/8/5K2/7P/8/8/8/3B4 w - - 0 1",
+        setupMovesSan: [],
+        steps: [
+          {
+            challengeType: "plan_quiz",
+            expectedSan: "Bc2",
+            conceptLine: {
+              en: "White's h-pawn promotes on h8 (a DARK square), while Bd1 travels only on LIGHT squares!",
+              fr: "h8 est une case NOIRE alors que Fd1 est un fou de cases BLANCHES !",
+              ar: "مربع الترقية h8 داكن بينما الفيل الأبيض يسير على المربعات الفاتحة!",
+            },
+            planQuiz: {
+              prompt: {
+                en: "With Black's king parked on h8/g8, what is the result?",
+                fr: "Quel est le résultat théorique avec le roi noir en h8/g8 ?",
+                ar: "مع وجود الملك الأسود على h8 أو g8، ما نتيجة هذه النهاية؟",
+              },
+              options: [
+                {
+                  id: "a",
+                  label: {
+                    en: "Theoretical DRAW — the light-squared bishop can never control h8",
+                    fr: "NULLE théorique : le fou ne contrôle jamais h8",
+                    ar: "تعادل نظري — الفيل الفاتح لا يسيطر أبدًا على مربع h8 الداكن",
+                  },
+                  isCorrect: true,
+                },
+                {
+                  id: "b",
+                  label: {
+                    en: "Easy win by pushing h6–h7–h8",
+                    fr: "Gain facile en poussant simplement h6-h7-h8",
+                    ar: "فوز سهل بمجرد دفع البيدق h6–h7–h8",
+                  },
+                  isCorrect: false,
+                },
+              ],
+            },
+            explanation: {
+              en: "Remember: rook pawn + wrong-color bishop is always a draw if the enemy king reaches the corner!",
+              fr: "Pion tour + fou de mauvaise couleur = nulle si le roi atteint le coin !",
+              ar: "بيدق الطرف مع فيل مخالف للون زاوية الترقية ينتهي بالتعادل دائمًا!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Bc2",
+            opponentReplySan: "Kg8",
+            explanation: {
+              en: "Even with the bishop fully active, Black simply waits on g8/h8.",
+              fr: "Même avec un fou actif, les Noirs tiennent g8/h8.",
+              ar: "حتى مع نشاط الفيل، يكتفي الأسود بالتنقل بين g8 وh8.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "h6",
+            opponentReplySan: "Kh8",
+            explanation: {
+              en: "Black anchors the corner — a classic endgame motif to recognize and defend for a draw!",
+              fr: "Le roi tient le coin : un classique à connaître en défense !",
+              ar: "ثبات الملك في الزاوية يحسم التعادل — قاعدة ذهبية في الدفاع!",
             },
           },
         ],
@@ -2268,24 +3730,24 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
     },
     tierBanners: {
       beginner: {
-        en: "Beginner, Section 1 — Push Passed Pawns",
-        fr: "Débutant, Section 1 — Pousser les pions passés",
-        ar: "مبتدئ، القسم 1 — مبدأ دفع البيدق المتقدم",
+        en: "Beginner, Section 1 — Rule of the Square",
+        fr: "Débutant, Section 1 — Règle du carré",
+        ar: "مبتدئ، القسم 1 — قاعدة المربع",
       },
       amateur: {
-        en: "Amateur, Section 1 — Outside Passed Pawn",
-        fr: "Amateur, Section 1 — Pion passé éloigné",
-        ar: "هاوٍ، القسم 1 — البيدق المتقدم البعيد",
+        en: "Amateur, Section 1 — Pawn Breakthrough",
+        fr: "Amateur, Section 1 — Percée de pions",
+        ar: "هاوٍ، القسم 1 — اختراق البيادق",
       },
       club: {
-        en: "Club, Section 1 — Pawn Breakthroughs",
-        fr: "Club, Section 1 — Percées de pions",
-        ar: "متقدم، القسم 1 — اختراقات البيادق",
+        en: "Club, Section 1 — Outside Passed Pawn Decoy",
+        fr: "Club, Section 1 — Pion passé éloigné",
+        ar: "متقدم، القسم 1 — البيدق السالك البعيد",
       },
       master: {
-        en: "Master, Section 1 — Queen Promotion Tactics",
-        fr: "Maître, Section 1 — Tactiques de promotion",
-        ar: "أستاذ، القسم 1 — تكتيكات الترقية الحاسمة",
+        en: "Master, Section 1 — Passed Pawn Race",
+        fr: "Maître, Section 1 — Course à la promotion",
+        ar: "أستاذ، القسم 1 — سباق الترقية الحاسم",
       },
     },
     nodes: [
@@ -2294,24 +3756,66 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
         tier: "beginner",
         eco: "E07",
         title: {
-          en: "Escort the Passed Pawn",
-          fr: "Escorter le pion passé",
-          ar: "حراسة البيدق المتقدم",
+          en: "Escort Outside the Square",
+          fr: "Sortir du carré du roi",
+          ar: "الهروب خارج مربع الملك",
         },
         subtitle: {
-          en: "Push forward while White's king is far away",
-          fr: "Avancer quand le roi adverse est loin",
-          ar: "ادفع البيدق عندما يكون ملك الخصم بعيدًا",
+          en: "Push forward while White's king is too far away",
+          fr: "Avancer quand le roi adverse ne peut plus rattraper le pion",
+          ar: "ادفع البيدق عندما يعجز ملك الخصم عن اللحاق به",
         },
         setupFen: "8/8/5k2/8/p7/8/7K/8 b - - 0 1",
         setupMovesSan: [],
         steps: [
           {
+            challengeType: "spot_square",
+            targetSquare: "a3",
             expectedSan: "a3",
+            conceptLine: {
+              en: "Step outside the square of White's king to guarantee promotion!",
+              fr: "Sortez du carré du roi blanc pour assurer la dame !",
+              ar: "اخرج من مربع ملك الأبيض لتضمن الترقية فورًا!",
+            },
+            conceptArrow: { from: "a4", to: "a3" },
+            spotPrompt: {
+              en: "Tap the square that puts Black's pawn outside White's king square",
+              fr: "Touchez la case hors du carré du roi blanc",
+              ar: "اضغط على المربع الذي يُخرج البيدق من مربع ملك الأبيض",
+            },
+            explanation: {
+              en: "a3 leaves White's king one square too slow to catch the pawn!",
+              fr: "a3 laisse le roi blanc trop court d'un temps !",
+              ar: "نقلة a3 تترك الملك الأبيض متأخرًا بنقلة كاملة!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "a3",
+            opponentReplySan: "Kg2",
             explanation: {
               en: "1...a3 creates an unstoppable runner outside the square of White's king!",
               fr: "1...a3 sort du carré du roi blanc et assure la promotion !",
               ar: "النقلة 1...a3 تضع البيدق خارج مربع ملك الأبيض وتضمن الترقية!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "a2",
+            opponentReplySan: "Kf2",
+            explanation: {
+              en: "2...a2 — one step away from coronation!",
+              fr: "2...a2 — plus qu'un pas avant la dame !",
+              ar: "النقلة 2...a2 — خطوة واحدة تفصلك عن الوزير!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "a1=Q",
+            explanation: {
+              en: "Promotion! Knowing the Rule of the Square saves crucial tempos.",
+              fr: "Promotion ! La règle du carré est votre meilleure alliée.",
+              ar: "ترقية إلى وزير! قاعدة المربع تحسم الكثير من النهايات.",
             },
           },
         ],
@@ -2321,24 +3825,203 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
         tier: "amateur",
         eco: "E08",
         title: {
-          en: "Pawn Breakthrough",
-          fr: "Percée de pions",
-          ar: "اختراق البيادق الساحق",
+          en: "Classic 3-vs-3 Breakthrough",
+          fr: "Percée classique 3 contre 3",
+          ar: "اختراق 3 ضد 3 الشهير",
         },
         subtitle: {
-          en: "Sacrifice one pawn so its neighbor queens",
-          fr: "Sacrifier un pion pour que l'autre aille à dame",
-          ar: "ضحِّ ببيدق ليترقى الآخر إلى وزير",
+          en: "Sacrifice one pawn boldly so its neighbor races to a queen",
+          fr: "Sacrifier un pion pour libérer le coureur décisif",
+          ar: "ضحِّ ببيدق واحد بجرأة لينطلق جاره إلى الترقية",
         },
-        setupFen: "8/5k2/8/5ppp/8/5PPP/8/6K1 b - - 0 1",
+        setupFen: "7k/8/8/8/ppp5/8/PPP5/7K b - - 0 1",
         setupMovesSan: [],
         steps: [
           {
-            expectedSan: "g4",
+            challengeType: "spot_square",
+            targetSquare: "b3",
+            expectedSan: "b3",
+            conceptLine: {
+              en: "The middle pawn sacrifices itself to break White's chain wide open!",
+              fr: "Le pion central se sacrifie pour ouvrir la brèche !",
+              ar: "بيدق الوسط يضحي بنفسه لفتح ثغرة لا يمكن سدها!",
+            },
+            conceptArrow: { from: "b4", to: "b3" },
+            spotPrompt: {
+              en: "Tap the sacrifice square that triggers the classic 3-vs-3 breakthrough",
+              fr: "Touchez la case de percée classique 3 contre 3",
+              ar: "اضغط على مربع التضحية الذي يفجّر اختراق 3 ضد 3",
+            },
             explanation: {
-              en: "The classic 3-vs-3 pawn break idea: create concrete threats to force a breakthrough!",
-              fr: "La percée ...g4 crée une tension immédiate pour ouvrir le chemin.",
-              ar: "النقلة ...g4 تضغط مباشرة لفتح طريق لبيدق سالك.",
+              en: "b3! rips open the promotion lane whether White takes with a2 or c2.",
+              fr: "b3 ! libère la route de promotion sur a2 comme sur c2.",
+              ar: "النقلة b3! تفتح طريق الترقية أيًا كان رد الأبيض!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "b3",
+            opponentReplySan: "cxb3",
+            explanation: {
+              en: "1...b3! sacrifices the middle pawn to split White's defenders.",
+              fr: "1...b3 ! sacrifie le pion central pour briser la chaîne.",
+              ar: "التضحية 1...b3! تمزّق جدار بيادق الأبيض فورًا!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "a3",
+            opponentReplySan: "bxa3",
+            explanation: {
+              en: "2...a3! guarantees that the c-pawn races cleanly to c1=Q!",
+              fr: "2...a3 ! assure que le pion c va à dame !",
+              ar: "النقلة 2...a3! تضمن وصول بيدق c إلى الترقية!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "c3",
+            explanation: {
+              en: "3...c3 and White cannot stop c2–c1=Q — pure endgame magic!",
+              fr: "3...c3 et plus rien n'arrête c2–c1=D !",
+              ar: "النقلة 3...c3 تحسم الترقية — سحر نهايات البيادق الخالص!",
+            },
+          },
+        ],
+      },
+      {
+        id: "ep_c1",
+        tier: "club",
+        eco: "E08",
+        title: {
+          en: "Outside Passed Pawn Decoy",
+          fr: "Leurre du pion passé éloigné",
+          ar: "البيدق السالك البعيد كطُعم",
+        },
+        subtitle: {
+          en: "Distract White's king to the queenside while yours feasts on the kingside",
+          fr: "Attirer le roi blanc loin de son pion g3",
+          ar: "اشغل ملك الأبيض في جناح الوزير بينما يلتهم ملكك بيادق جناح الملك",
+        },
+        setupFen: "8/8/6k1/p7/6p1/6P1/6K1/8 b - - 0 1",
+        setupMovesSan: [],
+        steps: [
+          {
+            challengeType: "play_move",
+            expectedSan: "Kf5",
+            opponentReplySan: "Kf2",
+            explanation: {
+              en: "Activate your king toward the center first — stay patient!",
+              fr: "Activez d'abord le roi vers le centre.",
+              ar: "فعّل ملكك نحو الوسط أولًا بكل هدوء.",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "Ke4",
+            opponentReplySan: "Ke2",
+            explanation: {
+              en: "Ke4 dominates the central battleground!",
+              fr: "Re4 domine les cases centrales !",
+              ar: "النقلة Ke4 تفرض السيطرة التامة على الوسط!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "a4",
+            explanation: {
+              en: "Push the decoy a4! As soon as White runs left, your king takes g3 and queens!",
+              fr: "Poussez l'appât a4 ! Quand le roi blanc part à gauche, vous gagnez g3 !",
+              ar: "ادفع الطُعم a4! فور اتجاه ملك الأبيض يسارًا يلتهم ملكك بيدق g3!",
+            },
+          },
+        ],
+      },
+      {
+        id: "ep_m1",
+        tier: "master",
+        eco: "E08",
+        title: {
+          en: "Passed Pawn Race",
+          fr: "Course de pions passés",
+          ar: "سباق الترقية الحاسم",
+        },
+        subtitle: {
+          en: "Count every single tempo accurately before pushing your runner",
+          fr: "Compter chaque tempo avec précision avant de courir",
+          ar: "احسب كل نقلة بدقة قبل إطلاق بيدقك في السباق",
+        },
+        setupFen: "8/8/8/6k1/p7/7P/8/4K3 b - - 0 1",
+        setupMovesSan: [],
+        steps: [
+          {
+            challengeType: "plan_quiz",
+            expectedSan: "a3",
+            conceptLine: {
+              en: "Count carefully: can White's king on e1 catch a4–a3–a2–a1?",
+              fr: "Comptez bien : le roi blanc en e1 peut-il rattraper a3–a2–a1 ?",
+              ar: "احسب بدقة: هل يلحق ملك الأبيض على e1 بسباق a3–a2–a1؟",
+            },
+            planQuiz: {
+              prompt: {
+                en: "Who wins this passed pawn race if Black pushes 1...a3?",
+                fr: "Qui gagne la course si les Noirs jouent 1...a3 ?",
+                ar: "من يكسب سباق الترقية إذا دفع الأسود 1...a3؟",
+              },
+              options: [
+                {
+                  id: "a",
+                  label: {
+                    en: "Black wins cleanly — White's king arrives one tempo too late",
+                    fr: "Les Noirs gagnent d'un tempo net",
+                    ar: "الأسود يفوز بنقلة كاملة — ملك الأبيض متأخر دائمًا",
+                  },
+                  isCorrect: true,
+                },
+                {
+                  id: "b",
+                  label: {
+                    en: "White easily catches the pawn on a1",
+                    fr: "Les Blancs rattrapent le pion en a1",
+                    ar: "الأبيض يلحق بالبيدق بسهولة على a1",
+                  },
+                  isCorrect: false,
+                },
+              ],
+            },
+            explanation: {
+              en: "After 1...a3 2. Kd2 a2 3. Kc2, Black promotes instantly with 3...a1=Q!",
+              fr: "Après 1...a3 2. Rd2 a2 3. Rc2, les Noirs font dame avec 3...a1=D !",
+              ar: "بعد 1...a3 2. Kd2 a2 3. Kc2 يترقى البيدق فورًا بـ 3...a1=Q!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "a3",
+            opponentReplySan: "Kd2",
+            explanation: {
+              en: "1...a3 sprints past White's defensive reach!",
+              fr: "1...a3 file hors de portée du roi blanc !",
+              ar: "النقلة 1...a3 تهرب بعيدًا عن متناول ملك الأبيض!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "a2",
+            opponentReplySan: "Kc2",
+            explanation: {
+              en: "2...a2 beats the king by one golden tempo!",
+              fr: "2...a2 bat le roi d'un tempo précieux !",
+              ar: "النقلة 2...a2 تسبق الملك بنقلة ذهبية!",
+            },
+          },
+          {
+            challengeType: "play_move",
+            expectedSan: "a1=Q",
+            explanation: {
+              en: "3...a1=Q! Accurate tempo counting wins races cleanly.",
+              fr: "3...a1=D ! Compter les tempos remporte la course.",
+              ar: "3...a1=Q! الحساب الدقيق للزمن يحسم السباق تمامًا.",
             },
           },
         ],

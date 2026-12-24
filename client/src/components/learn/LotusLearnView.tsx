@@ -8,25 +8,16 @@ import {
   ArrowRight,
   Award,
   BookOpen,
-  Bot,
-  CalendarClock,
   CheckCircle2,
   ChevronDown,
   Crown,
   Flame,
   GitBranch,
-  Heart,
-  Lightbulb,
-  Loader2,
-  LogOut,
   Play,
-  RotateCcw,
-  Search,
   Shield,
   ShieldAlert,
   Sparkles,
   Trophy,
-  Undo2,
 } from "lucide-react";
 import { toast } from "sonner";
 import type {
@@ -36,6 +27,7 @@ import type {
   LearningCourseProgress,
   RepertoireCourseOverrides,
   RepertoireOverrideEntry,
+  TacticalPuzzle,
 } from "@shared/chess";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
@@ -45,8 +37,6 @@ import {
   createEmptyCourseProgress,
   CURATED_OPENING_COURSES,
   estimatePositionEvalPawns,
-  formatEvalPawns,
-  getCoursePreviewFen,
   getDailyWorkoutTarget,
   getDueItemsAcrossCourses,
   getLocalizedCopy,
@@ -55,7 +45,6 @@ import {
   replayOpeningMovesToFen,
   type CourseTierId,
   type LearnCourseCategory,
-  type MicroChallengeType,
   type OpeningCourseDefinition,
   type OpeningCourseLine,
   type OpeningCourseNode,
@@ -68,9 +57,7 @@ import {
 } from "@/lib/extraLearnCourses";
 import {
   getEndgameGroupForCourse,
-  isSkillRecommendedForProfile,
   SKILL_COURSES,
-  SKILL_GROUPS,
 } from "@/lib/skillCourses";
 import {
   playChessSound,
@@ -78,17 +65,17 @@ import {
   type PieceStyleKey,
   type SoundPackKey,
 } from "@/lib/preferences";
-import { ChessBoard } from "@/components/ChessBoard";
 import { LearnLinesList } from "@/components/learn/LearnLinesList";
+import { LearnHubView } from "@/components/learn/LearnHubView";
+import { LearnDrillView } from "@/components/learn/LearnDrillView";
 import { PlayVsBotModal } from "@/components/play/PlayVsBotModal";
+import { PuzzleTrainerModal } from "@/components/puzzles/PuzzleTrainerModal";
+import { getMatchingPuzzlesForCourse } from "@/lib/learnPuzzleMatcher";
 import type { CoachPersonaId } from "@shared/coachPersonas";
-import { MiniChessBoard } from "@/components/MiniChessBoard";
-import { renderBiDiChessText } from "@/lib/bidiText";
 import { fetchExplorerMoves, getCachedExplorerMoves } from "@/lib/explorerApi";
 import {
   computeMovePreparationArrow,
   getQuickMoveWhy,
-  getStrategicMoveClue,
 } from "@/lib/learnStrategicHints";
 import { enrichOpeningCourse } from "@/lib/openingCurriculumEnricher";
 import {
@@ -102,90 +89,21 @@ import {
   resolveLessonWithOverrides,
 } from "@/lib/repertoireOverrides";
 import {
-  buildSpotTheIdeaPrompt,
-  computeBlindRecallScore,
   getDueSrsPositions,
   loadSrsStore,
   recordPositionSrsReview,
   saveSrsStore,
   type SrsPositionStore,
 } from "@/lib/srsEngine";
-
-type LearnSubTab = "course" | "critical" | "lines";
-type CompareViewMode = "both" | "best" | "played";
-type DrillLearnMode = "guided" | "spot_idea" | "blind";
-
-interface WrongMoveComparison {
-  fenBefore: string;
-  fenAfterBest: string;
-  fenAfterPlayed: string;
-  bestSan: string;
-  playedSan: string;
-  bestArrow: { from: string; to: string };
-  playedArrow: { from: string; to: string; color: "red" };
-  bestEval: number;
-  playedEval: number;
-  explanation: string;
-}
-
-interface AltMoveComparison {
-  source: "played" | "linked_games";
-  fenBefore: string;
-  fenAfterBest: string;
-  fenAfterAlt: string;
-  bestSan: string;
-  altSan: string;
-  altUci: string;
-  bestArrow: { from: string; to: string };
-  altArrow: { from: string; to: string };
-  engineEval: number;
-  userEval: number;
-  linkedGameCount: number;
-}
-
-interface ActiveDrillSession {
-  id: string;
-  kind: "node" | "trap" | "line";
-  title: string;
-  eco: string;
-  playerColor: "w" | "b";
-  setupFen?: string;
-  setupMovesSan: string[];
-  isCustomLine?: boolean;
-  adoptedMoves?: Array<{ originalSan: string; overrideSan: string }>;
-  branchDivergenceFen?: string | null;
-  needsAsyncContinuation?: boolean;
-  steps: Array<{
-    expectedSan: string;
-    opponentReplySan?: string;
-    blunderSan?: string;
-    explanation: string;
-    hint?: string;
-    prepareArrow?: { from: string; to: string };
-    conceptLine?: string;
-    conceptArrow?: { from: string; to: string; color?: string };
-    challengeType?: MicroChallengeType;
-    targetSquare?: string;
-    spotPrompt?: string;
-    planQuiz?: {
-      prompt: string;
-      options: Array<{ id: string; label: string; isCorrect: boolean }>;
-    };
-    isCustomOverride?: boolean;
-    fromDynamicContinuation?: boolean;
-  }>;
-  totalPlayerMoves: number;
-  nextNodeId?: string | null;
-}
-
-interface LessonSummaryStats {
-  accuracyPct: number;
-  xpEarned: number;
-  maxCombo: number;
-  finalFen: string;
-  firstTryCorrect: number;
-  totalSteps: number;
-}
+import type {
+  ActiveDrillSession,
+  AltMoveComparison,
+  CompareViewMode,
+  DrillLearnMode,
+  LearnSubTab,
+  LessonSummaryStats,
+  WrongMoveComparison,
+} from "./learnTypes";
 
 interface LotusLearnViewProps {
   linkedGames: ExternalLinkedGame[];
@@ -293,6 +211,7 @@ export function LotusLearnView({
   const [bestMoveArrow, setBestMoveArrow] = useState<{
     from: string;
     to: string;
+    color?: string;
   } | null>(null);
   const [wrongComparison, setWrongComparison] = useState<WrongMoveComparison | null>(null);
   const [altComparison, setAltComparison] = useState<AltMoveComparison | null>(null);
@@ -357,6 +276,9 @@ export function LotusLearnView({
     title: string;
     eco: string;
   } | null>(null);
+  const [puzzleDrillState, setPuzzleDrillState] = useState<TacticalPuzzle[] | null>(
+    null
+  );
 
   const timersRef = useRef<number[]>([]);
   const dismissedSuggestionsRef = useRef<Set<string>>(new Set());
@@ -902,8 +824,12 @@ export function LotusLearnView({
         side = targetCourse.playerColor;
       }
 
-      // Micro-lesson Skill courses bypass repertoire overrides so challenge metadata & duplicate pre-move steps stay intact
-      if (targetCourse.category === "skills") {
+      // Micro-lesson Skills, Fundamentals, and Endgames bypass opening overrides so challenge metadata & pre-move steps stay intact
+      if (
+        targetCourse.category === "skills" ||
+        targetCourse.category === "fundamentals" ||
+        targetCourse.category === "endgames"
+      ) {
         initializeDrillSession({
           id: node.id,
           kind: "node",
@@ -1605,7 +1531,7 @@ export function LotusLearnView({
           }
         }, 420);
         timersRef.current.push(finalReplyTimer);
-      } else {
+      } else if (!currentStep.prepareArrow?.color) {
         setBestMoveArrow(null);
       }
 
@@ -1998,148 +1924,42 @@ export function LotusLearnView({
   const BackIcon = isRtl ? ArrowRight : ArrowLeft;
   const ForwardIcon = isRtl ? ArrowLeft : ArrowRight;
 
-  // Render helper for a mini chessboard course preview card in Level 1 Hub
-  const renderCourseCard = (course: OpeningCourseDefinition) => {
-    const prog = progressMap[course.id];
-    const doneCount = prog?.completedNodes?.length ?? 0;
-    const totalCount = Math.max(1, course.nodes.length);
-    const hasStarted = doneCount > 0;
-    const isMastered = doneCount >= totalCount;
-    const isSkill = course.category === "skills";
-    const isRecommended =
-      isSkill && isSkillRecommendedForProfile(course, coachProfile);
-    const isBonus = Boolean(course.isFunBonus);
-    const previewFen = getCoursePreviewFen(course);
-    const ringPct = Math.min(100, Math.round((doneCount / totalCount) * 100));
-    const ringR = 11;
-    const ringCirc = 2 * Math.PI * ringR;
-    const ringOffset = ringCirc - (ringCirc * ringPct) / 100;
-
-    return (
-      <button
-        key={course.id}
-        type="button"
-        data-testid={`learn-course-card-${course.id}`}
-        onClick={() => {
-          setSelectedCourseId(course.id);
-          setSubTab("course");
-          setSelectedTierFilter("all");
-          setHubLevel("course");
-        }}
-        className={`group relative rounded-xl p-2.5 sm:p-3 text-start flex flex-col gap-2 transition-colors active:scale-[0.98] ${
-          isBonus
-            ? "bg-gradient-to-br from-[#332914] to-[#231E15] hover:from-[#3D3118] border border-[#F59E0B]/60 hover:border-[#FBBF24]"
-            : "bg-[var(--surface-1)] hover:bg-[#2E2D29] border border-[var(--border-subtle)] hover:border-[#81B64C]/55"
-        }`}
-      >
-        {/* Top badges row for skills / mastered courses */}
-        {isSkill ? (
-          <div className="absolute top-1.5 end-1.5 z-10 flex items-center gap-1">
-            {isBonus && (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#F59E0B] text-[#1A160B] text-[9px] font-extrabold shadow">
-                <Crown className="w-2.5 h-2.5" />
-                <span>{t("learn.skill.bonusBadge")}</span>
-              </span>
-            )}
-            <div
-              data-testid={`learn-skill-ring-${course.id}`}
-              className="relative w-7 h-7 flex items-center justify-center rounded-full bg-black/55 backdrop-blur-xs"
-              title={`${doneCount}/${totalCount}`}
-            >
-              <svg
-                viewBox="0 0 28 28"
-                className="w-7 h-7 -rotate-90"
-                aria-hidden="true"
-              >
-                <circle
-                  cx="14"
-                  cy="14"
-                  r={ringR}
-                  fill="none"
-                  stroke="rgba(255,255,255,0.16)"
-                  strokeWidth="2.5"
-                />
-                {ringPct > 0 && (
-                  <circle
-                    cx="14"
-                    cy="14"
-                    r={ringR}
-                    fill="none"
-                    stroke={isMastered || isBonus ? "#F7C631" : "#81B64C"}
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCirc}
-                    strokeDashoffset={ringOffset}
-                  />
-                )}
-              </svg>
-              <span className="absolute inset-0 flex items-center justify-center text-[8px] font-mono tabular-nums font-bold text-white">
-                {doneCount}/{totalCount}
-              </span>
-            </div>
-          </div>
-        ) : (
-          hasStarted && (
-            <span
-              data-testid={`learn-course-badge-${course.id}`}
-              className={`absolute top-1.5 end-1.5 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold shadow-md ${
-                isMastered
-                  ? "bg-[#F7C631] text-[#1A160B]"
-                  : "bg-[#81B64C] text-[#141711]"
-              }`}
-            >
-              <Shield className="w-2.5 h-2.5 fill-current" />
-              <span>
-                {t("learn.hub.startedBadge", { done: doneCount, total: totalCount })}
-              </span>
-            </span>
-          )
-        )}
-
-        <div className={`min-w-0 ${isSkill ? "pe-8" : ""}`}>
-          <div
-            className={`text-xs sm:text-sm font-bold truncate transition-colors ${
-              isBonus
-                ? "text-[#FDE68A] group-hover:text-[#FEF08A]"
-                : "text-white group-hover:text-[#A7E16C]"
-            }`}
-          >
-            {getLocalizedCopy(course.title, language)}
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] font-mono tabular-nums mt-0.5 flex-wrap">
-            <span>{course.eco}</span>
-            <span aria-hidden="true">·</span>
-            <span>{course.nodes.length}</span>
-            {isRecommended && (
-              <span
-                data-testid={`learn-skill-recommended-${course.id}`}
-                className="font-sans px-1.5 py-0.2 rounded bg-[#81B64C]/22 border border-[#81B64C]/45 text-[#A7E16C] text-[9px] font-bold"
-              >
-                {t("learn.skill.recommendedBadge")}
-              </span>
-            )}
-          </div>
-        </div>
-
-        <MiniChessBoard
-          fen={previewFen}
-          orientation={course.playerColor}
-          themeKey={themeKey}
-          pieceStyle={pieceStyle}
-          arrows={
-            course.previewArrow
-              ? [{ ...course.previewArrow, color: isBonus ? "amber" : "green" }]
-              : []
-          }
-          className="border border-black/35 shadow-inner"
-        />
-      </button>
-    );
-  };
-
   // =========================================================================
   // PLAY VS ENGINE FROM DRILL POSITION
   // =========================================================================
+  if (puzzleDrillState && puzzleDrillState.length > 0) {
+    return (
+      <PuzzleTrainerModal
+        open={true}
+        puzzles={puzzleDrillState}
+        themeKey={themeKey}
+        pieceStyle={pieceStyle}
+        soundPack={soundPack}
+        soundEnabled={soundEnabled}
+        animationsEnabled={animationsEnabled}
+        showCoordinates={showCoordinates}
+        isSignedIn={false}
+        titleOverride={t("learn.puzzles.modalTitle")}
+        subtitleOverride={t("learn.puzzles.modalSubtitle")}
+        hideDelete={true}
+        promptMode="tactical"
+        onClose={() => setPuzzleDrillState(null)}
+        onUpdatePuzzle={(updated) => {
+          setPuzzleDrillState((prev) =>
+            prev ? prev.map((p) => (p.id === updated.id ? updated : p)) : null
+          );
+        }}
+        onDeletePuzzle={(puzzleId) => {
+          setPuzzleDrillState((prev) => {
+            if (!prev) return null;
+            const next = prev.filter((p) => p.id !== puzzleId);
+            return next.length > 0 ? next : null;
+          });
+        }}
+      />
+    );
+  }
+
   if (enginePlayState) {
     return (
       <PlayVsBotModal
@@ -2173,1441 +1993,129 @@ export function LotusLearnView({
   // FULL-FOCUS DRILL MODE (Bottom Nav Hidden on Mobile!)
   // =========================================================================
   if (activeDrill) {
-    const totalPlayerMoves = Math.max(
-      1,
-      activeDrill.totalPlayerMoves || activeDrill.steps.length
-    );
-    const isBlindMode = drillMode === "blind";
-    const isSpotIdeaMode = drillMode === "spot_idea";
-    const isLessonComplete =
-      drillStatus === "completed" || completedSteps >= totalPlayerMoves;
-    const isBoardLockedBase =
-      isLessonComplete || drillStatus === "waiting_reply";
-    const resolvedSummary: LessonSummaryStats = lessonSummary ?? {
-      accuracyPct: Math.round(
-        (Math.max(0, totalPlayerMoves - stepMissedSet.size) / totalPlayerMoves) * 100
-      ),
-      xpEarned:
-        (!usedHelpInDrill ? 25 : 15) +
-        Math.min(30, Math.max(0, drillMaxCombo - 1) * 5),
-      maxCombo: drillMaxCombo,
-      finalFen: boardFen,
-      firstTryCorrect: Math.max(0, totalPlayerMoves - stepMissedSet.size),
-      totalSteps: totalPlayerMoves,
-    };
-    const progressPct = Math.round(
-      (Math.min(
-        isLessonComplete ? totalPlayerMoves : Math.max(completedSteps, stepIdx),
-        totalPlayerMoves
-      ) /
-        totalPlayerMoves) *
-        100
-    );
-
-    const currentStepObj = activeDrill.steps[stepIdx];
-    const strategicClue =
-      currentStepObj && boardFen
-        ? currentStepObj.hint ||
-          getStrategicMoveClue(
-            boardFen,
-            resolveExpectedSanWithOverride(boardFen, currentStepObj.expectedSan),
-            language
-          )
-        : t("learn.yourTurn");
-
-    const activeExpectedSan = currentStepObj
-      ? resolveExpectedSanWithOverride(boardFen, currentStepObj.expectedSan)
-      : "";
-    const currentStepKey = `${activeDrill.id}:${stepIdx}:${boardFen}`;
-    const spotPrompt =
-      isSpotIdeaMode && currentStepObj && boardFen && !isLessonComplete
-        ? buildSpotTheIdeaPrompt(boardFen, activeExpectedSan, language)
-        : null;
-    const isSpotUnlocked =
-      !isSpotIdeaMode ||
-      (spotIdeaState.stepKey === currentStepKey && spotIdeaState.unlocked);
-    const isSkillStep = activeCourse.category === "skills" || Boolean(activeCourse.isFunBonus);
-    const activeChallengeType: MicroChallengeType =
-      currentStepObj?.challengeType ?? "play_move";
-    const isSpotSquareStep =
-      !isLessonComplete &&
-      drillStatus === "playing" &&
-      activeChallengeType === "spot_square" &&
-      Boolean(currentStepObj?.targetSquare);
-    const isPlanQuizStep =
-      !isLessonComplete &&
-      drillStatus === "playing" &&
-      activeChallengeType === "plan_quiz" &&
-      Boolean(currentStepObj?.planQuiz);
-    const isOutOfHearts = isSkillStep && hearts <= 0 && !isLessonComplete;
-
-    const isSpotWaitingChoice =
-      isSpotIdeaMode &&
-      activeChallengeType === "play_move" &&
-      drillStatus === "playing" &&
-      !isLessonComplete &&
-      !isSpotUnlocked &&
-      Boolean(spotPrompt);
-    const isBoardLocked =
-      isBoardLockedBase ||
-      isSpotWaitingChoice ||
-      isSpotSquareStep ||
-      isPlanQuizStep ||
-      isOutOfHearts;
-    const blindRecall = computeBlindRecallScore(
-      resolvedSummary.firstTryCorrect,
-      resolvedSummary.totalSteps
-    );
-
-    const microHighlightSquares =
-      spotSquareFeedback && spotSquareFeedback.stepKey === currentStepKey
-        ? [
-            {
-              square: spotSquareFeedback.square,
-              color:
-                spotSquareFeedback.status === "correct"
-                  ? "#22C55E"
-                  : "#EF4444",
-            },
-          ]
-        : [];
-
-    const activeBestArrow = isBlindMode
-      ? null
-      : wrongComparison && compareView === "played"
-        ? null
-        : wrongComparison
-          ? wrongComparison.bestArrow
-          : altComparison && compareView === "played"
-            ? null
-            : altComparison
-              ? altComparison.bestArrow
-              : bestMoveArrow ??
-                (drillStatus === "playing" &&
-                currentStepObj?.conceptArrow &&
-                !(
-                  isSpotSquareStep &&
-                  currentStepObj.conceptArrow.to.toLowerCase() ===
-                    currentStepObj.targetSquare?.toLowerCase()
-                )
-                  ? currentStepObj.conceptArrow
-                  : null);
-
-    const activeAltGreenArrow =
-      altComparison && (compareView === "both" || compareView === "played")
-        ? {
-            from: altComparison.altArrow.from,
-            to: altComparison.altArrow.to,
-            color: "#9ED870",
-            opacity: compareView === "both" ? 0.58 : 0.88,
-          }
-        : null;
-
-    const activePlayedRedArrow =
-      wrongComparison && (compareView === "both" || compareView === "played")
-        ? wrongComparison.playedArrow
-        : null;
-
-    const activeClassification =
-      drillStatus === "completed"
-        ? "best"
-        : wrongComparison && compareView === "played"
-          ? "mistake"
-          : wrongComparison && compareView === "best"
-            ? "best"
-            : altComparison && compareView === "played"
-              ? "good"
-              : altComparison && compareView === "best"
-                ? "best"
-                : null;
-
     return (
-      <section
-        data-testid="learn-drill-focus"
-        className="w-full max-w-[540px] md:max-w-[920px] mx-auto space-y-2.5 sm:space-y-3 pb-4"
-      >
-        {/* Slim Focus Top Header + Progress Bar */}
-        <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-3 py-2.5 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => handleExitDrill()}
-              data-testid="learn-back-to-path"
-              aria-label={t("learn.backToPath")}
-              className="relative z-30 shrink-0 cursor-pointer w-9 h-9 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-white flex items-center justify-center"
-            >
-              <BackIcon className="w-4 h-4" />
-            </button>
-
-            <div className="min-w-0 flex-1 text-center">
-              <div className="text-xs sm:text-sm font-bold text-white truncate flex items-center justify-center gap-1.5">
-                <span className="truncate">
-                  {getLocalizedCopy(activeCourse.title, language)}
-                </span>
-                {activeDrill.isCustomLine && (
-                  <span
-                    data-testid="learn-drill-custom-pill"
-                    className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-[#81B64C]/20 text-[#A7E16C] border border-[#81B64C]/40 shrink-0"
-                  >
-                    {t("learn.lines.yourLineBadge")}
-                  </span>
-                )}
-              </div>
-              <div className="text-[11px] text-[var(--text-muted)] truncate">
-                {activeDrill.title} ·{" "}
-                <span dir="ltr" className="font-mono">
-                  {activeDrill.eco}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {isSkillStep && (
-                <div
-                  data-testid="learn-hearts-bar"
-                  aria-label={t("learn.skill.heartsLabel")}
-                  className="h-9 px-2 rounded-lg bg-[#EF4444]/12 border border-[#EF4444]/35 flex items-center gap-0.5"
-                >
-                  {[0, 1, 2].map((idx) => (
-                    <Heart
-                      key={idx}
-                      className={`w-3.5 h-3.5 transition-colors ${
-                        idx < hearts
-                          ? "text-[#F87171] fill-[#F87171]"
-                          : "text-white/20"
-                      }`}
-                    />
-                  ))}
-                </div>
-              )}
-
-              {drillCombo >= 2 && (
-                <motion.div
-                  key={`combo-${drillCombo}`}
-                  initial={{ scale: 0.65, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={{ type: "spring", stiffness: 460, damping: 16 }}
-                  data-testid="learn-combo-badge"
-                  className="h-9 px-2 rounded-lg bg-[#F59E0B]/20 border border-[#F59E0B]/50 text-[#FCD34D] flex items-center gap-1 text-[11px] font-extrabold font-mono tabular-nums"
-                >
-                  <Flame className="w-3.5 h-3.5 text-[#F59E0B] fill-[#F59E0B]" />
-                  <span>{drillCombo}x</span>
-                </motion.div>
-              )}
-
-              <div className="w-9 h-9 rounded-lg bg-[#81B64C]/15 border border-[#81B64C]/35 text-[#A7E16C] flex items-center justify-center shrink-0 font-mono tabular-nums text-[11px] font-bold">
-                {Math.min(
-                  isLessonComplete ? totalPlayerMoves : stepIdx + 1,
-                  totalPlayerMoves
-                )}
-                /{totalPlayerMoves}
-              </div>
-            </div>
-          </div>
-
-          {/* Slim Emerald Progress Bar */}
-          <div className="h-1.5 w-full rounded-full bg-[var(--surface-2)] overflow-hidden">
-            <div
-              className="h-full bg-[#81B64C] transition-all duration-300"
-              style={{ width: `${Math.max(8, progressPct)}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Live Eval Readout Bar */}
-        <div
-          dir="ltr"
-          data-testid="learn-focus-eval-bar"
-          style={{ direction: "ltr" }}
-          className="flex items-center justify-between px-1 text-[11px] sm:text-xs font-mono tabular-nums"
-        >
-          {(() => {
-            const renderEvalReadout = (
-              key: "learn.eval.engineMove" | "learn.eval.userMove",
-              val: number,
-              colorClass: string
-            ) => {
-              const sentinel = "__EVAL__";
-              const [before = "", after = ""] = t(key, {
-                eval: sentinel,
-              }).split(sentinel);
-              const formatted = formatEvalPawns(val);
-              return (
-                <span
-                  dir={isRtl ? "rtl" : "ltr"}
-                  style={{ unicodeBidi: "isolate" }}
-                  className={`inline-flex items-baseline gap-1 font-bold ${colorClass}`}
-                >
-                  <span className="font-sans">{before.trim()}</span>
-                  <span
-                    dir="ltr"
-                    style={{ direction: "ltr", unicodeBidi: "isolate" }}
-                    className="font-mono tabular-nums"
-                  >
-                    {formatted}
-                  </span>
-                  {after.trim() ? (
-                    <span className="font-sans">{after.trim()}</span>
-                  ) : null}
-                </span>
-              );
-            };
-
-            if (wrongComparison) {
-              return (
-                <>
-                  {renderEvalReadout(
-                    "learn.eval.engineMove",
-                    wrongComparison.bestEval,
-                    "text-[#A7E16C]"
-                  )}
-                  {renderEvalReadout(
-                    "learn.eval.userMove",
-                    wrongComparison.playedEval,
-                    "text-[#FCA5A5]"
-                  )}
-                </>
-              );
-            }
-            if (altComparison) {
-              return (
-                <>
-                  {renderEvalReadout(
-                    "learn.eval.userMove",
-                    altComparison.userEval,
-                    "text-[#D9F99D]"
-                  )}
-                  {renderEvalReadout(
-                    "learn.eval.engineMove",
-                    altComparison.engineEval,
-                    "text-[#A7E16C]"
-                  )}
-                </>
-              );
-            }
-            return (
-              <>
-                <span className="text-[var(--text-muted)] font-sans">
-                  {activeDrill.playerColor === "w"
-                    ? t("learn.playAsWhite")
-                    : t("learn.playAsBlack")}
-                </span>
-                {(() => {
-                  const sentinel = "__VAL__";
-                  const [before = "", after = ""] = t("learn.focus.evalLabel", {
-                    val: sentinel,
-                  }).split(sentinel);
-                  return (
-                    <span
-                      dir={isRtl ? "rtl" : "ltr"}
-                      style={{ unicodeBidi: "isolate" }}
-                      className="inline-flex items-baseline gap-1 text-white font-bold"
-                    >
-                      <span className="font-sans">{before.trim()}</span>
-                      <span
-                        dir="ltr"
-                        style={{ direction: "ltr", unicodeBidi: "isolate" }}
-                        className="font-mono tabular-nums"
-                      >
-                        {formatEvalPawns(liveEvalPawns)}
-                      </span>
-                      {after.trim() ? (
-                        <span className="font-sans">{after.trim()}</span>
-                      ) : null}
-                    </span>
-                  );
-                })()}
-              </>
-            );
-          })()}
-        </div>
-
-        {/* Responsive Board + Controls Layout */}
-        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,440px)_minmax(0,1fr)] gap-3 md:gap-5 items-start">
-          {/* Interactive Board Column */}
-          <div className="w-full max-w-[440px] mx-auto space-y-2.5">
-            <ChessBoard
-              fen={boardFen}
-              orientation={activeDrill.playerColor}
-              themeKey={themeKey}
-              pieceStyle={pieceStyle}
-              lastMove={lastMove}
-              moveClassification={activeClassification}
-              hintSquare={isBlindMode ? null : hintSquare}
-              highlightSquares={microHighlightSquares}
-              bestMoveArrow={activeBestArrow}
-              altMoveArrow={isBlindMode ? null : activeAltGreenArrow}
-              threatArrow={isBlindMode ? null : activePlayedRedArrow}
-              animationsEnabled={animationsEnabled}
-              showCoordinates={showCoordinates}
-              animationKey={`${activeDrill.id}-${stepIdx}-${compareView}`}
-              onSquareClick={
-                isSpotSquareStep && !isOutOfHearts
-                  ? handleSpotSquareClick
-                  : undefined
-              }
-              onMoveAttempt={isBoardLocked ? undefined : handleDrillMove}
-            />
-
-            {/* Quick 1-line Concept Card shown in micro-lessons before the move (hidden during spot_square to avoid duplicating the prompt card) */}
-            {!isLessonComplete && !isSpotSquareStep && currentStepObj?.conceptLine && (
-              <div
-                data-testid="learn-concept-card"
-                className="rounded-xl bg-[#1E2A21] border border-[#81B64C]/40 px-3 py-2 text-xs flex items-start gap-2"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#A7E16C] shrink-0 mt-0.5" />
-                <div className="min-w-0">
-                  <span className="text-[10px] font-bold text-[#A7E16C] uppercase tracking-wide">
-                    {t("learn.skill.conceptLabel")}:{" "}
-                  </span>
-                  <span className="text-white/95 font-semibold leading-snug">
-                    {renderBiDiChessText(currentStepObj.conceptLine)}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* Out-of-hearts instant refill banner */}
-            {isOutOfHearts && (
-              <div
-                data-testid="learn-out-of-hearts"
-                className="rounded-xl bg-[#EF4444]/15 border border-[#EF4444]/45 px-3.5 py-2.5 flex items-center justify-between gap-2"
-              >
-                <div className="flex items-center gap-2 text-xs font-bold text-[#FECACA]">
-                  <Heart className="w-4 h-4 text-[#F87171] shrink-0" />
-                  <span>{t("learn.skill.outOfHearts")}</span>
-                </div>
-                <button
-                  type="button"
-                  data-testid="learn-refill-hearts-btn"
-                  onClick={() => setHearts(3)}
-                  className="px-3 py-1.5 rounded-lg bg-[#81B64C] text-[#11150F] text-xs font-extrabold whitespace-nowrap hover:brightness-105"
-                >
-                  {t("learn.skill.refillHearts")}
-                </button>
-              </div>
-            )}
-
-            {/* 3-Mode Learning Switcher: Guided | Spot the Idea | Blind Test (hidden during explicit spot_square / plan_quiz micro-challenges) */}
-            {!isLessonComplete && !isSpotSquareStep && !isPlanQuizStep && (
-              <div
-                data-testid="learn-drill-mode-switcher"
-                className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)]"
-              >
-                {(
-                  [
-                    { id: "guided" as const, label: t("learn.mode.guided") },
-                    { id: "spot_idea" as const, label: t("learn.mode.spotIdea") },
-                    { id: "blind" as const, label: t("learn.mode.blindTest") },
-                  ] as const
-                ).map((m) => {
-                  const active = drillMode === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      data-testid={`learn-mode-${m.id}`}
-                      onClick={() => {
-                        setDrillMode(m.id);
-                        setSpotIdeaState({ stepKey: "", selectedId: null, unlocked: false });
-                        if (m.id === "blind") {
-                          setHintSquare(null);
-                          setBestMoveArrow(null);
-                        }
-                      }}
-                      className={`py-1.5 px-2 rounded-lg text-[10px] sm:text-[11px] font-bold truncate transition-colors ${
-                        active
-                          ? "bg-[#81B64C]/22 text-[#A7E16C] border border-[#81B64C]/50"
-                          : "text-[var(--text-muted)] hover:text-white border border-transparent"
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Comparison Banner + Clickable Move Pills right below the board */}
-            {altComparison ? (
-              <div
-                data-testid="learn-alt-comparison"
-                className="space-y-2.5"
-              >
-                <div className="rounded-xl bg-[#81B64C]/14 border border-[#81B64C]/45 px-3.5 py-2.5 text-center space-y-1">
-                  <p className="text-xs sm:text-sm font-bold text-[#ECFCCB]">
-                    {renderBiDiChessText(
-                      altComparison.source === "linked_games"
-                        ? t("learn.alt.fromGamesPrompt", {
-                            best: altComparison.bestSan,
-                            alt: altComparison.altSan,
-                          })
-                        : t("learn.alt.prompt", {
-                            best: altComparison.bestSan,
-                            played: altComparison.altSan,
-                          })
-                    )}
-                  </p>
-                  <p className="text-[11px] text-[#D9F99D]/85">
-                    {renderBiDiChessText(
-                      altComparison.source === "linked_games"
-                        ? t("learn.alt.fromGamesCount", {
-                            count: altComparison.linkedGameCount,
-                          })
-                        : t("learn.alt.tapToSwitch", {
-                            alt: altComparison.altSan,
-                          })
-                    )}
-                  </p>
-                </div>
-
-                {/* 2 Clickable Comparison Pills + Hint Button */}
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    data-testid="learn-alt-best-pill"
-                    onClick={() => handleSelectAltPill("best")}
-                    aria-pressed={compareView === "best" || compareView === "both"}
-                    className={`flex-1 h-11 rounded-xl font-mono text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors ${
-                      compareView === "best" || compareView === "both"
-                        ? "bg-[#81B64C] text-[#11150F] shadow-[0_3px_0_#45753C]"
-                        : "bg-[var(--surface-2)] text-[#A7E16C] border border-[#81B64C]/45"
-                    }`}
-                  >
-                    <span dir="ltr" style={{ direction: "ltr" }}>
-                      {altComparison.bestSan}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    data-testid="learn-alt-switch-pill"
-                    onClick={() => handleSelectAltPill("alt")}
-                    aria-pressed={compareView === "played"}
-                    className={`flex-1 h-11 rounded-xl font-mono text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors ${
-                      compareView === "played"
-                        ? "bg-[#9ED870] text-[#11150F] shadow-[0_3px_0_#4D7C0F]"
-                        : "bg-[var(--surface-2)] text-[#D9F99D] border border-[#9ED870]/50 hover:bg-[#363932]"
-                    }`}
-                  >
-                    <span dir="ltr" style={{ direction: "ltr" }}>
-                      {altComparison.altSan}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleDrillHint}
-                    data-testid="learn-hint-button"
-                    aria-label={t("learn.focus.hintAria")}
-                    className="w-11 h-11 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-strong)] text-[#F7C631] flex items-center justify-center shrink-0"
-                  >
-                    <Search className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ) : wrongComparison ? (
-              <div
-                data-testid="learn-wrong-comparison"
-                className="space-y-2.5"
-              >
-                <div className="rounded-xl bg-[#EF4444]/14 border border-[#EF4444]/40 px-3.5 py-2.5 text-center space-y-1">
-                  <p className="text-xs sm:text-sm font-bold text-[#FECACA]">
-                    {renderBiDiChessText(
-                      t("learn.focus.mistakeBetter", {
-                        played: wrongComparison.playedSan,
-                        best: wrongComparison.bestSan,
-                      })
-                    )}
-                  </p>
-                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                    {renderBiDiChessText(wrongComparison.explanation)}
-                  </p>
-                </div>
-
-                {/* 2 Clickable Comparison Pills + Hint Button */}
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    data-testid="learn-compare-best-pill"
-                    onClick={() => handleSelectComparePill("best")}
-                    aria-pressed={compareView === "best"}
-                    className={`flex-1 h-11 rounded-xl font-mono text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors ${
-                      compareView === "best" || compareView === "both"
-                        ? "bg-[#81B64C] text-[#11150F] shadow-[0_3px_0_#45753C]"
-                        : "bg-[var(--surface-2)] text-[#A7E16C] border border-[#81B64C]/45"
-                    }`}
-                  >
-                    <span dir="ltr">{wrongComparison.bestSan}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    data-testid="learn-compare-played-pill"
-                    onClick={() => handleSelectComparePill("played")}
-                    aria-pressed={compareView === "played"}
-                    className={`flex-1 h-11 rounded-xl font-mono text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors ${
-                      compareView === "played"
-                        ? "bg-[#EF4444] text-white shadow-[0_3px_0_#991B1B]"
-                        : "bg-[var(--surface-2)] text-[#FCA5A5] border border-[#EF4444]/45"
-                    }`}
-                  >
-                    <span dir="ltr">{wrongComparison.playedSan}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleDrillHint}
-                    data-testid="learn-hint-button"
-                    aria-label={t("learn.focus.hintAria")}
-                    className="w-11 h-11 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-strong)] text-[#F7C631] flex items-center justify-center shrink-0"
-                  >
-                    <Search className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Try Again / Continue Action */}
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    data-testid="learn-try-again-btn"
-                    onClick={handleExitWrongComparison}
-                    className="btn-chess-secondary flex-1 h-10 text-xs font-bold flex items-center justify-center gap-1.5"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{t("learn.focus.tryAgainBtn")}</span>
-                  </button>
-                  {activeDrill.nextNodeId && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextNode = activeCourse.nodes.find(
-                          (n) => n.id === activeDrill.nextNodeId
-                        );
-                        if (nextNode) startNodeDrill(nextNode);
-                      }}
-                      className="btn-chess-primary flex-1 h-10 text-xs font-bold flex items-center justify-center gap-1.5"
-                    >
-                      <span>{t("learn.focus.continueBtn")}</span>
-                      <ForwardIcon className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {isLessonComplete ? (
-                  <motion.div
-                    initial={{ opacity: 0, y: 8, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ type: "spring", stiffness: 360, damping: 24 }}
-                    data-testid="learn-lesson-summary-card"
-                    className="rounded-2xl bg-[#1E2B20] border border-[#81B64C]/55 p-4 space-y-3.5 shadow-[var(--shadow-elevated)]"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
-                          activeCourse.isFunBonus
-                            ? "bg-[#F59E0B]/25 border-[#FBBF24]/60"
-                            : "bg-[#81B64C]/20 border-[#81B64C]/45"
-                        }`}
-                      >
-                        {activeCourse.isFunBonus ? (
-                          <Crown className="w-5 h-5 text-[#FCD34D]" />
-                        ) : (
-                          <Trophy className="w-5 h-5 text-[#FCD34D]" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-sm sm:text-base font-extrabold text-white">
-                          {activeCourse.category === "skills"
-                            ? t("learn.skill.lessonCompleteTitle")
-                            : t("learn.summary.title")}
-                        </h3>
-                        <p className="text-[11px] text-[#D9F99D]/85">
-                          {t("learn.summary.subtitle")}
-                        </p>
-                      </div>
-                    </div>
-
-                    {activeCourse.isFunBonus && (
-                      <div
-                        data-testid="learn-horus-badge"
-                        className="rounded-xl bg-gradient-to-r from-[#F59E0B]/25 via-[#FBBF24]/20 to-[#F59E0B]/25 border border-[#FBBF24]/60 px-3 py-2 flex items-center justify-center gap-2 text-xs font-extrabold text-[#FEF08A]"
-                      >
-                        <Crown className="w-4 h-4 text-[#FBBF24]" />
-                        <span>{t("learn.skill.horusBadge")}</span>
-                      </div>
-                    )}
-
-                    <div className={`grid gap-2 text-center ${isBlindMode ? "grid-cols-4" : "grid-cols-3"}`}>
-                      <div className="rounded-xl bg-black/25 border border-white/10 py-2 px-1">
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          {t("learn.summary.accuracy")}
-                        </div>
-                        <div
-                          dir="ltr"
-                          className="text-sm sm:text-base font-mono tabular-nums font-extrabold text-[#A7E16C]"
-                        >
-                          {resolvedSummary.accuracyPct}%
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-black/25 border border-white/10 py-2 px-1">
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          {t("learn.summary.xpEarned")}
-                        </div>
-                        <div
-                          dir="ltr"
-                          className="text-sm sm:text-base font-mono tabular-nums font-extrabold text-[#FCD34D]"
-                        >
-                          +{resolvedSummary.xpEarned}
-                        </div>
-                      </div>
-                      <div className="rounded-xl bg-black/25 border border-white/10 py-2 px-1">
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          {t("learn.summary.maxCombo")}
-                        </div>
-                        <div
-                          dir="ltr"
-                          className="text-sm sm:text-base font-mono tabular-nums font-extrabold text-[#FB923C]"
-                        >
-                          {resolvedSummary.maxCombo}x
-                        </div>
-                      </div>
-                      {isBlindMode && (
-                        <div
-                          data-testid="learn-blind-recall-badge"
-                          className="rounded-xl bg-[#81B64C]/18 border border-[#81B64C]/45 py-2 px-1"
-                        >
-                          <div className="text-[10px] text-[#D9F99D]">
-                            {t("learn.blind.recallGrade")}
-                          </div>
-                          <div
-                            dir="ltr"
-                            className="text-sm sm:text-base font-mono tabular-nums font-extrabold text-white"
-                          >
-                            {blindRecall.grade} · {blindRecall.pct}%
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      {activeDrill.nextNodeId && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextNode = activeCourse.nodes.find(
-                              (n) => n.id === activeDrill.nextNodeId
-                            );
-                            if (nextNode) startNodeDrill(nextNode);
-                          }}
-                          data-testid="learn-summary-next-btn"
-                          className="btn-chess-primary h-10 px-3 text-xs font-extrabold flex items-center justify-center gap-1.5"
-                        >
-                          <span>{t("learn.summary.nextLevel")}</span>
-                          <ForwardIcon className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        data-testid="learn-summary-replay-btn"
-                        onClick={() => initializeDrillSession(activeDrill)}
-                        className="btn-chess-secondary h-10 px-3 text-xs font-bold flex items-center justify-center gap-1.5"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5 text-[#A7E16C]" />
-                        <span>{t("learn.summary.replay")}</span>
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="learn-summary-back-btn"
-                        onClick={() => handleExitDrill()}
-                        className="btn-chess-secondary h-10 px-3 text-xs font-bold flex items-center justify-center gap-1.5"
-                      >
-                        <BackIcon className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                        <span>{t("learn.summary.backToPath")}</span>
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="learn-summary-engine-btn"
-                        onClick={() => {
-                          clearTimers();
-                          setEnginePlayState({
-                            fen: resolvedSummary.finalFen,
-                            playerColor: activeDrill.playerColor,
-                            title: activeDrill.title,
-                            eco: activeDrill.eco,
-                          });
-                        }}
-                        className="btn-chess-secondary h-10 px-3 text-xs font-bold flex items-center justify-center gap-1.5"
-                      >
-                        <Bot className="w-3.5 h-3.5 text-[#A7E16C]" />
-                        <span className="truncate">{t("learn.summary.playEngine")}</span>
-                      </button>
-                    </div>
-                  </motion.div>
-                ) : feedback ? (
-                  <div
-                    role="status"
-                    data-testid="learn-drill-feedback"
-                    className="rounded-xl bg-[#22C55E]/15 border border-[#22C55E]/45 text-[#DCFCE7] px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2"
-                  >
-                    {loadingContinuation ? (
-                      <Loader2 className="w-4 h-4 shrink-0 mt-0.5 text-[#81B64C] animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#81B64C]" />
-                    )}
-                    <div className="space-y-0.5 min-w-0">
-                      {whyBanner && (
-                        <div className="text-[10px] font-bold text-[#A7E16C]">
-                          {t("learn.why.label")}
-                        </div>
-                      )}
-                      <span>{renderBiDiChessText(feedback)}</span>
-                    </div>
-                  </div>
-                ) : isSpotSquareStep ? (
-                  <div
-                    data-testid="learn-spot-square-card"
-                    className="rounded-xl bg-[#1F2C24] border border-[#81B64C]/55 px-3.5 py-3 text-xs flex items-start gap-2.5"
-                  >
-                    <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-[#A7E16C]" />
-                    <div className="space-y-0.5 min-w-0 text-start">
-                      <span className="font-bold text-[#A7E16C] text-[10px] uppercase tracking-wide">
-                        {t("learn.skill.conceptLabel")}
-                      </span>
-                      <p className="font-bold text-white leading-snug">
-                        {renderBiDiChessText(
-                          currentStepObj?.spotPrompt || strategicClue
-                        )}
-                      </p>
-                    </div>
-                  </div>
-                ) : isPlanQuizStep && currentStepObj?.planQuiz ? (
-                  <div
-                    data-testid="learn-plan-quiz-card"
-                    className="rounded-xl bg-[var(--surface-1)] border border-[#81B64C]/45 p-3 space-y-2"
-                  >
-                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#A7E16C]">
-                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                      <span>{renderBiDiChessText(currentStepObj.planQuiz.prompt)}</span>
-                    </div>
-                    <div className="grid grid-cols-1 gap-1.5">
-                      {currentStepObj.planQuiz.options.map((opt) => {
-                        const isThisStep = planQuizState.stepKey === currentStepKey;
-                        const isPicked = isThisStep && planQuizState.selectedId === opt.id;
-                        const showCorrect =
-                          isThisStep && planQuizState.answeredCorrect && opt.isCorrect;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            disabled={isOutOfHearts}
-                            data-testid={`learn-plan-opt-${opt.id}`}
-                            onClick={() => handlePlanQuizChoice(opt)}
-                            className={`px-3 py-2 rounded-lg text-start text-xs font-semibold border transition-colors disabled:opacity-50 ${
-                              showCorrect
-                                ? "bg-[#22C55E]/20 border-[#22C55E]/65 text-[#DCFCE7]"
-                                : isPicked && !opt.isCorrect
-                                  ? "bg-[#EF4444]/20 border-[#EF4444]/65 text-[#FCA5A5]"
-                                  : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border-[var(--border-subtle)] text-white"
-                            }`}
-                          >
-                            {renderBiDiChessText(opt.label)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : isBlindMode ? (
-                  <div
-                    data-testid="learn-blind-badge"
-                    className="rounded-xl bg-[#2B2523] border border-[#F59E0B]/35 px-3.5 py-2.5 text-xs flex items-center justify-center gap-2 text-[#FDE68A] font-bold"
-                  >
-                    <Shield className="w-4 h-4 shrink-0 text-[#F59E0B]" />
-                    <span>{t("learn.blind.badge")}</span>
-                  </div>
-                ) : isSpotIdeaMode && spotPrompt && !isSpotUnlocked ? (
-                  <div
-                    data-testid="learn-spot-idea-card"
-                    className="rounded-xl bg-[var(--surface-1)] border border-[#81B64C]/40 p-3 space-y-2"
-                  >
-                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#A7E16C]">
-                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                      <span>{t("learn.spotIdea.prompt")}</span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {spotPrompt.options.map((opt) => {
-                        const selectedId =
-                          spotIdeaState.stepKey === currentStepKey
-                            ? spotIdeaState.selectedId
-                            : null;
-                        const isPicked = selectedId === opt.id;
-                        const revealCorrect = Boolean(selectedId && opt.isCorrect);
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            data-testid={`learn-spot-opt-${opt.id}`}
-                            onClick={() => {
-                              setSpotIdeaState({
-                                stepKey: currentStepKey,
-                                selectedId: opt.id,
-                                unlocked: true,
-                              });
-                              if (opt.isCorrect) {
-                                toast.success(t("learn.spotIdea.correct"));
-                              } else {
-                                toast.info(t("learn.spotIdea.wrong"));
-                              }
-                            }}
-                            className={`px-2.5 py-2 rounded-lg text-start text-[11px] font-semibold border transition-colors ${
-                              revealCorrect
-                                ? "bg-[#22C55E]/20 border-[#22C55E]/60 text-[#DCFCE7]"
-                                : isPicked
-                                  ? "bg-[#EF4444]/20 border-[#EF4444]/60 text-[#FCA5A5]"
-                                  : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border-[var(--border-subtle)] text-white"
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : (
-                  <div
-                    data-testid="learn-strategic-clue"
-                    className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-xs flex items-start gap-2 text-[var(--text-secondary)]"
-                  >
-                    <Lightbulb className="w-4 h-4 shrink-0 mt-0.5 text-[#F7C631]" />
-                    <div className="space-y-0.5 min-w-0 text-start">
-                      <span className="font-bold text-[#FDE68A] text-[10px] uppercase tracking-wide">
-                        {t("learn.clue.label")}
-                      </span>
-                      <p className="font-semibold text-white/95 leading-snug">
-                        {renderBiDiChessText(strategicClue)}
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-              </div>
-            )}
-
-            {/* Always-Visible Compact Bottom Action Bar (prevents trapped blank space) */}
-            <div
-              data-testid="learn-drill-bottom-bar"
-              className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-1.5 flex items-center gap-1.5"
-            >
-              <button
-                type="button"
-                onClick={() => initializeDrillSession(activeDrill)}
-                data-testid="learn-reset-button"
-                className="btn-chess-secondary flex-1 min-w-0 h-10 px-2 text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                <span className="truncate">{t("learn.action.reset")}</span>
-              </button>
-
-              {isLessonComplete ? (
-                activeDrill.nextNodeId ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextNode = activeCourse.nodes.find(
-                        (n) => n.id === activeDrill.nextNodeId
-                      );
-                      if (nextNode) startNodeDrill(nextNode);
-                    }}
-                    data-testid="learn-bottom-next-btn"
-                    className="btn-chess-primary flex-[1.4] min-w-0 h-10 px-2.5 text-[11px] font-extrabold flex items-center justify-center gap-1 whitespace-nowrap"
-                  >
-                    <span className="truncate">{t("learn.summary.nextLevel")}</span>
-                    <ForwardIcon className="w-3.5 h-3.5 shrink-0" />
-                  </button>
-                ) : null
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={stepSnapshots.length === 0}
-                    onClick={handleStepBack}
-                    data-testid="learn-step-back-button"
-                    className="btn-chess-secondary flex-1 min-w-0 h-10 px-2 text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-40"
-                  >
-                    <Undo2 className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-                    <span className="truncate">{t("learn.action.stepBack")}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={drillStatus !== "playing" || isBlindMode}
-                    onClick={handleDrillHint}
-                    data-testid="learn-bottom-hint-button"
-                    aria-label={t("learn.focus.hintAria")}
-                    className="btn-chess-secondary flex-1 min-w-0 h-10 px-2 text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-40"
-                  >
-                    <Lightbulb className="w-3.5 h-3.5 text-[#F7C631] shrink-0" />
-                    <span className="truncate">{t("learn.hintBtn")}</span>
-                  </button>
-                </>
-              )}
-
-              <button
-                type="button"
-                onClick={() => handleExitDrill()}
-                data-testid="learn-exit-button"
-                className="btn-chess-secondary flex-1 min-w-0 h-10 px-2 text-[11px] font-semibold flex items-center justify-center gap-1 whitespace-nowrap text-[#FCA5A5] border-[#EF4444]/30 hover:border-[#EF4444]/60"
-              >
-                <LogOut className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{t("learn.action.exit")}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Desktop Side Context Card */}
-          <aside className="hidden md:block rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span dir="ltr" className="text-xs font-mono font-bold text-[#A7E16C]">
-                {activeCourse.eco}
-              </span>
-              <span className="text-xs text-[var(--text-muted)]">
-                {getLocalizedCopy(activeCourse.title, language)}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base font-bold text-white">{activeDrill.title}</h3>
-              {activeDrill.isCustomLine && (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-[#81B64C]/20 text-[#A7E16C] border border-[#81B64C]/40">
-                  {t("learn.lines.yourLineBadge")}
-                </span>
-              )}
-            </div>
-            {activeDrill.isCustomLine && activeDrill.adoptedMoves?.[0] && (
-              <p className="text-[11px] text-[#A7E16C]">
-                {renderBiDiChessText(
-                  t("learn.lines.customAppliedNote", {
-                    move: activeDrill.adoptedMoves[0].overrideSan,
-                  })
-                )}
-              </p>
-            )}
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              {renderBiDiChessText(
-                altComparison
-                  ? altComparison.source === "linked_games"
-                    ? t("learn.alt.fromGamesPrompt", {
-                        best: altComparison.bestSan,
-                        alt: altComparison.altSan,
-                      })
-                    : t("learn.alt.prompt", {
-                        best: altComparison.bestSan,
-                        played: altComparison.altSan,
-                      })
-                  : wrongComparison
-                    ? t("learn.focus.playBestPrompt", {
-                        best: wrongComparison.bestSan,
-                      })
-                    : drillStatus === "completed"
-                      ? t("learn.summary.title")
-                      : strategicClue
-              )}
-            </p>
-            <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs font-mono tabular-nums text-[var(--text-muted)]">
-              <span>{t("learn.streak", { count: totalStreak })}</span>
-              <span>{t("learn.xp", { xp: totalXp })}</span>
-            </div>
-          </aside>
-        </div>
-
-        {/* Switch Line Confirmation Bottom Sheet (vaul native drawer) */}
-        <Drawer.Root
-          open={switchLineSheetOpen && Boolean(altComparison)}
-          onOpenChange={setSwitchLineSheetOpen}
-        >
-          <Drawer.Portal>
-            <Drawer.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-md" />
-            <Drawer.Content
-              data-testid="learn-switch-line-sheet"
-              aria-describedby="switch-line-desc"
-              className="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md rounded-t-3xl bg-[#262522] border border-white/15 shadow-[var(--shadow-elevated)] outline-none"
-            >
-              {altComparison && (
-                <div className="p-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4">
-                  <div className="w-10 h-1.5 rounded-full bg-white/25 mx-auto" />
-
-                  <div className="text-center space-y-1.5">
-                    <Drawer.Title
-                      id="switch-line-title"
-                      className="text-base sm:text-lg font-extrabold text-white"
-                    >
-                      {t("learn.switch.title")}
-                    </Drawer.Title>
-                    <Drawer.Description
-                      id="switch-line-desc"
-                      className="text-xs text-[var(--text-secondary)]"
-                    >
-                      {renderBiDiChessText(
-                        t("learn.switch.subtitle", { move: altComparison.altSan })
-                      )}
-                    </Drawer.Description>
-                  </div>
-
-                  {/* Side-by-Side Eval Comparison */}
-                  <div
-                    dir="ltr"
-                    style={{ direction: "ltr" }}
-                    className="grid grid-cols-2 rounded-xl bg-[#302E2B] border border-white/10 p-3"
-                  >
-                    <div className="flex flex-col items-center gap-0.5 px-2 min-w-0">
-                      <span
-                        dir="ltr"
-                        className="text-xs font-mono font-bold text-white/90"
-                      >
-                        {altComparison.altSan}
-                      </span>
-                      <span className="text-[11px] font-sans text-[var(--text-muted)]">
-                        {t("learn.eval.userMove", { eval: "" })
-                          .trim()
-                          .replace(/[:：]\s*$/, "")}
-                      </span>
-                      <span
-                        dir="ltr"
-                        style={{ direction: "ltr", unicodeBidi: "isolate" }}
-                        className="text-base font-mono tabular-nums font-extrabold text-[#D9F99D]"
-                      >
-                        {formatEvalPawns(altComparison.userEval)}
-                      </span>
-                    </div>
-                    <div className="flex flex-col items-center gap-0.5 px-2 min-w-0 border-l border-white/10">
-                      <span
-                        dir="ltr"
-                        className="text-xs font-mono font-bold text-white/90"
-                      >
-                        {altComparison.bestSan}
-                      </span>
-                      <span className="text-[11px] font-sans text-[var(--text-muted)]">
-                        {t("learn.eval.engineMove", { eval: "" })
-                          .trim()
-                          .replace(/[:：]\s*$/, "")}
-                      </span>
-                      <span
-                        dir="ltr"
-                        style={{ direction: "ltr", unicodeBidi: "isolate" }}
-                        className="text-base font-mono tabular-nums font-extrabold text-[#A7E16C]"
-                      >
-                        {formatEvalPawns(altComparison.engineEval)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      data-testid="learn-switch-stay-btn"
-                      onClick={handleStayOnTrack}
-                      className="h-12 rounded-xl bg-[#3C3A37] hover:bg-[#4A4743] text-white font-bold text-xs sm:text-sm interactive-surface"
-                    >
-                      {t("learn.switch.stay")}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="learn-switch-adopt-btn"
-                      onClick={() => {
-                        void handleAdoptNewLine();
-                      }}
-                      className="h-12 rounded-xl bg-[#81B64C] hover:bg-[#91C85A] text-[#11150F] font-extrabold text-xs sm:text-sm shadow-[0_3px_0_#45753C] active:translate-y-[1px] interactive-surface"
-                    >
-                      {t("learn.switch.adopt")}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </Drawer.Content>
-          </Drawer.Portal>
-        </Drawer.Root>
-      </section>
+      <LearnDrillView
+        activeCourse={activeCourse}
+        activeDrill={activeDrill}
+        boardFen={boardFen}
+        stepIdx={stepIdx}
+        lastMove={lastMove}
+        hintSquare={hintSquare}
+        bestMoveArrow={bestMoveArrow}
+        wrongComparison={wrongComparison}
+        altComparison={altComparison}
+        switchLineSheetOpen={switchLineSheetOpen}
+        onChangeSwitchLineSheetOpen={setSwitchLineSheetOpen}
+        loadingContinuation={loadingContinuation}
+        compareView={compareView}
+        drillStatus={drillStatus}
+        feedback={feedback}
+        usedHelpInDrill={usedHelpInDrill}
+        drillMode={drillMode}
+        onChangeDrillMode={setDrillMode}
+        spotIdeaState={spotIdeaState}
+        onChangeSpotIdeaState={setSpotIdeaState}
+        hearts={hearts}
+        onRefillHearts={() => setHearts(3)}
+        spotSquareFeedback={spotSquareFeedback}
+        planQuizState={planQuizState}
+        drillCombo={drillCombo}
+        drillMaxCombo={drillMaxCombo}
+        stepMissedCount={stepMissedSet.size}
+        completedSteps={completedSteps}
+        stepSnapshotsCount={stepSnapshots.length}
+        whyBanner={whyBanner}
+        lessonSummary={lessonSummary}
+        liveEvalPawns={liveEvalPawns}
+        totalStreak={totalStreak}
+        totalXp={totalXp}
+        themeKey={themeKey}
+        pieceStyle={pieceStyle}
+        animationsEnabled={animationsEnabled}
+        showCoordinates={showCoordinates}
+        BackIcon={BackIcon}
+        ForwardIcon={ForwardIcon}
+        resolveExpectedSanWithOverride={resolveExpectedSanWithOverride}
+        onClearHintArrows={() => {
+          setHintSquare(null);
+          setBestMoveArrow(null);
+        }}
+        onExitDrill={handleExitDrill}
+        onReplayDrill={() => initializeDrillSession(activeDrill)}
+        onStartNextNode={(nextNode) => startNodeDrill(nextNode)}
+        onStepBack={handleStepBack}
+        onDrillHint={handleDrillHint}
+        onDrillMove={handleDrillMove}
+        onSpotSquareClick={handleSpotSquareClick}
+        onPlanQuizChoice={handlePlanQuizChoice}
+        onSelectAltPill={handleSelectAltPill}
+        onSelectComparePill={handleSelectComparePill}
+        onExitWrongComparison={handleExitWrongComparison}
+        onStayOnTrack={handleStayOnTrack}
+        onAdoptNewLine={handleAdoptNewLine}
+        onStartEnginePlay={(finalFen) => {
+          clearTimers();
+          setEnginePlayState({
+            fen: finalFen,
+            playerColor: activeDrill.playerColor,
+            title: activeDrill.title,
+            eco: activeDrill.eco,
+          });
+        }}
+        onStartSimilarPuzzles={() => {
+          clearTimers();
+          const courseLabel = getLocalizedCopy(activeCourse.title, language);
+          const matched = getMatchingPuzzlesForCourse(activeCourse, {
+            count: 3,
+            courseLabel,
+            seedKey: `${activeCourse.id}:${activeDrill.id}:${Date.now()}`,
+          });
+          if (matched.length > 0) {
+            setPuzzleDrillState(matched);
+          } else {
+            toast.info(t("learn.summary.drillPuzzles"));
+          }
+        }}
+      />
     );
   }
 
   // =========================================================================
-  // LEVEL 1 — VISUAL COURSE HUB (Openings | Fundamentals | Endgames)
+  // LEVEL 1 — VISUAL COURSE HUB (Openings | Fundamentals | Endgames | Skills)
   // =========================================================================
   if (hubLevel === "hub") {
-    const workoutDone = Math.min(dailyWorkout.goal, dailyWorkout.completedIds.length);
-    const workoutPct = Math.round((workoutDone / dailyWorkout.goal) * 100);
-
     return (
-      <section
-        data-testid="lotus-learn-hub"
-        className="w-full max-w-[1160px] mx-auto space-y-4 sm:space-y-5"
-      >
-        {/* 4 Main Category Tabs: Openings | Fundamentals | Endgames | Skills */}
-        <div
-          role="tablist"
-          aria-label={t("section.learn")}
-          className="grid grid-cols-4 gap-1 border-b border-[var(--border-subtle)]"
-        >
-          {(
-            [
-              { key: "openings" as const, label: t("learn.hub.openings") },
-              { key: "fundamentals" as const, label: t("learn.hub.fundamentals") },
-              { key: "endgames" as const, label: t("learn.hub.endgames") },
-              { key: "skills" as const, label: t("learn.hub.skills") },
-            ] as const
-          ).map((tab) => {
-            const active = hubCategory === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                data-testid={`learn-hub-tab-${tab.key}`}
-                onClick={() => setHubCategory(tab.key)}
-                className={`relative py-2.5 px-2 text-xs sm:text-sm font-bold whitespace-nowrap interactive-surface ${
-                  active
-                    ? "text-[#FCD34D]"
-                    : "text-[var(--text-muted)] hover:text-white"
-                }`}
-              >
-                {tab.label}
-                {active && (
-                  <motion.span
-                    layoutId="learnHubTabUnderline"
-                    transition={{ type: "spring", stiffness: 480, damping: 36 }}
-                    className="absolute bottom-0 inset-x-4 h-[3px] rounded-t-full bg-[#F59E0B]"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Highlight Card: Daily Workout (warm amber accent + subtle chessboard texture) */}
-        <div
-          data-testid="learn-daily-workout-card"
-          className="relative overflow-hidden rounded-2xl bg-[#262522] border border-[#F59E0B]/35 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[var(--shadow-card)] chess-pattern-texture"
-        >
-          <div className="min-w-0 flex-1 space-y-2 relative z-10">
-            <div className="flex items-center justify-between sm:justify-start gap-2.5">
-              <h2 className="text-base sm:text-lg font-extrabold text-white">
-                {t("learn.hub.dailyWorkout")}
-              </h2>
-              <span className="font-mono tabular-nums text-xs font-bold text-[#FCD34D]">
-                {workoutDone}/{dailyWorkout.goal}
-              </span>
-            </div>
-
-            <p className="text-xs text-[var(--text-secondary)]">
-              {workoutDone >= dailyWorkout.goal
-                ? t("learn.hub.dailyDone")
-                : t("learn.hub.dailySub")}
-            </p>
-
-            {/* Progress bar */}
-            <div className="h-2 w-full max-w-sm rounded-full bg-black/40 overflow-hidden">
-              <motion.div
-                initial={false}
-                animate={{ width: `${Math.max(4, workoutPct)}%` }}
-                transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                className="h-full bg-[#F59E0B]"
-              />
-            </div>
-
-            <div className="text-xs text-[#FCD34D] font-semibold">
-              {dailyTarget.isWeakestMatch
-                ? t("learn.hub.dailyTargetWeak", {
-                    name: getLocalizedCopy(dailyTarget.course.title, language),
-                  })
-                : t("learn.hub.dailyTargetDefault", {
-                    name: getLocalizedCopy(dailyTarget.course.title, language),
-                  })}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0 relative z-10">
-            <button
-              type="button"
-              data-testid="learn-daily-start-btn"
-              onClick={handleStartDailyWorkout}
-              className="btn-chess-primary h-11 px-6 text-xs sm:text-sm flex items-center justify-center gap-2 whitespace-nowrap w-full sm:w-auto"
-            >
-              <Play className="w-4 h-4 fill-current" />
-              <span>{t("learn.startBtn")}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Unboxed compact stats row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-[var(--text-secondary)]">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1 text-[#FDBA74] font-bold">
-              <Flame className="w-3.5 h-3.5" />
-              {t("learn.streak", { count: totalStreak })}
-            </span>
-            <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
-            <span className="inline-flex items-center gap-1 text-[#A7E16C] font-bold">
-              <Trophy className="w-3.5 h-3.5" />
-              {t("learn.xp", { xp: totalXp })}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleStartDueReview}
-            data-testid="learn-review-due-btn"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F59E0B]/15 hover:bg-[#F59E0B]/25 border border-[#F59E0B]/40 text-[#FDE68A] font-sans font-bold text-xs transition-colors"
-          >
-            <CalendarClock className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              {dueSrsPositions.length + dueItems.length > 0
-                ? t("learn.srs.count", {
-                    count: dueSrsPositions.length || dueItems.length,
-                  })
-                : t("learn.srs.title")}
-            </span>
-          </button>
-        </div>
-
-        {hubCategory === "skills" ? (
-          <div className="space-y-6">
-            {SKILL_GROUPS.map((group) => {
-              const groupCourses = SKILL_COURSES.filter(
-                (c) => c.skillGroup === group.id
-              );
-              if (groupCourses.length === 0) return null;
-              const horusCourse =
-                group.id === "fun_bonus"
-                  ? groupCourses.find((c) => c.isFunBonus && c.loreQuote)
-                  : undefined;
-
-              return (
-                <div
-                  key={group.id}
-                  data-testid={`learn-skill-group-${group.id}`}
-                  className="space-y-2.5"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
-                    <h3 className="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: group.accent }}
-                        aria-hidden="true"
-                      />
-                      <span>{getLocalizedCopy(group.title, language)}</span>
-                    </h3>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {getLocalizedCopy(group.subtitle, language)}
-                    </p>
-                  </div>
-
-                  {horusCourse?.loreQuote && (
-                    <div
-                      data-testid="learn-horus-lore-card"
-                      className="rounded-xl bg-gradient-to-r from-[#2D2411] to-[#231E15] border border-[#F59E0B]/45 px-4 py-3 flex items-start gap-3"
-                    >
-                      <Crown className="w-5 h-5 text-[#FBBF24] shrink-0 mt-0.5" />
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="text-xs font-extrabold text-[#FDE68A]">
-                          {t("learn.skill.horusLoreTitle")}
-                        </div>
-                        <p className="text-xs text-[#FEF3C7]/90 leading-relaxed">
-                          {getLocalizedCopy(horusCourse.loreQuote, language)}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-                    {groupCourses.map(renderCourseCard)}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : hubCategory === "endgames" ? (
-          <div className="space-y-5">
-            <div
-              data-testid="learn-endgames-pawn-group"
-              className="space-y-2.5"
-            >
-              <h3 className="text-sm sm:text-base font-extrabold text-white">
-                {t("learn.hub.pawnEndgames")}
-              </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-                {pawnEndgameCourses.map(renderCourseCard)}
-              </div>
-            </div>
-
-            <div
-              data-testid="learn-endgames-piece-group"
-              className="space-y-2.5"
-            >
-              <h3 className="text-sm sm:text-base font-extrabold text-white">
-                {t("learn.hub.pieceEndgames")}
-              </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-                {pieceEndgameCourses.map(renderCourseCard)}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* Grouped Miniature Chessboard Preview Cards: As White */}
-            <div className="space-y-2.5">
-              <h3 className="text-sm sm:text-base font-extrabold text-white">
-                {t("learn.hub.asWhite")}
-              </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
-                {whiteCourses.map(renderCourseCard)}
-              </div>
-            </div>
-
-            {/* Grouped Miniature Chessboard Preview Cards: As Black */}
-            <div className="space-y-2.5">
-              <h3 className="text-sm sm:text-base font-extrabold text-white">
-                {t("learn.hub.asBlack")}
-              </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-                {blackCourses.map(renderCourseCard)}
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* Personal "From My Games" Shortcut under Openings */}
-        {hubCategory === "openings" && (
-          <button
-            type="button"
-            data-testid="learn-course-card-from_my_games"
-            onClick={() => {
-              setSelectedCourseId("from_my_games");
-              setSubTab("course");
-              setHubLevel("course");
-            }}
-            className="w-full rounded-xl bg-[var(--surface-1)] hover:bg-[#2E2D29] border border-[var(--border-subtle)] hover:border-[#81B64C]/50 p-4 flex items-center justify-between gap-3 text-start transition-colors"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-lg bg-[#81B64C]/18 text-[#A7E16C] flex items-center justify-center shrink-0">
-                <Sparkles className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-white truncate">
-                  {t("learn.hub.personalTitle")}
-                </div>
-                <div className="text-xs text-[var(--text-muted)] truncate">
-                  {t("learn.hub.personalSub")}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0 text-xs font-mono tabular-nums text-[#A7E16C]">
-              <span>{personalCourse.nodes.length}</span>
-              <ForwardIcon className="w-4 h-4" />
-            </div>
-          </button>
-        )}
-      </section>
+      <LearnHubView
+        hubCategory={hubCategory}
+        onChangeHubCategory={setHubCategory}
+        dailyWorkout={dailyWorkout}
+        dailyTarget={dailyTarget}
+        totalStreak={totalStreak}
+        totalXp={totalXp}
+        dueSrsCount={dueSrsPositions.length}
+        dueItemsCount={dueItems.length}
+        progressMap={progressMap}
+        coachProfile={coachProfile}
+        whiteCourses={whiteCourses}
+        blackCourses={blackCourses}
+        pawnEndgameCourses={pawnEndgameCourses}
+        pieceEndgameCourses={pieceEndgameCourses}
+        personalCourse={personalCourse}
+        themeKey={themeKey}
+        pieceStyle={pieceStyle}
+        ForwardIcon={ForwardIcon}
+        onStartDailyWorkout={handleStartDailyWorkout}
+        onStartDueReview={handleStartDueReview}
+        onOpenCourse={(courseId) => {
+          setSelectedCourseId(courseId);
+          setSubTab("course");
+          setSelectedTierFilter("all");
+          setHubLevel("course");
+          if (typeof window !== "undefined") {
+            window.scrollTo({ top: 0 });
+          }
+        }}
+      />
     );
   }
 
@@ -3742,7 +2250,7 @@ export function LotusLearnView({
               <div className="w-9 h-9 rounded-lg bg-[#F59E0B]/20 border border-[#FBBF24]/50 flex items-center justify-center shrink-0">
                 <Crown className="w-5 h-5 text-[#FBBF24]" />
               </div>
-              <div className="space-y-1 min-w-0">
+              <div className="space-y-1.5 min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs sm:text-sm font-extrabold text-[#FDE68A]">
                     {t("learn.skill.horusLoreTitle")}
@@ -3751,8 +2259,20 @@ export function LotusLearnView({
                     {t("learn.skill.horusBadge")}
                   </span>
                 </div>
+                <p className="text-[11px] font-semibold text-[#FBBF24]/90">
+                  {t("learn.skill.horusLoreTagline")}
+                </p>
                 <p className="text-xs text-[#FEF3C7]/90 leading-relaxed">
                   {getLocalizedCopy(activeCourse.loreQuote, language)}
+                </p>
+                <code
+                  dir="ltr"
+                  className="inline-block px-2.5 py-1 rounded-lg bg-[#1A1408] border border-[#F59E0B]/40 font-mono text-[11px] font-bold text-[#FDE68A] tracking-tight"
+                >
+                  P(miss) ∝ d² × Check / (Focus × Elo × Time)
+                </code>
+                <p className="text-[10px] text-[#FEF3C7]/65 leading-relaxed">
+                  {t("learn.skill.horusClarifier")}
                 </p>
               </div>
             </div>

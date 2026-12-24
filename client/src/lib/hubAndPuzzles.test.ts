@@ -61,7 +61,22 @@ describe("Learn Hub Courses: Extra Openings, Fundamentals & Endgames", () => {
           const mv = chess.move(san);
           expect(mv, `${course.id}/${node.id} setup ${san}`).not.toBeNull();
         }
-        for (const step of node.steps) {
+        for (let i = 0; i < node.steps.length; i++) {
+          const step = node.steps[i];
+          const nextStep = node.steps[i + 1];
+          if (
+            (step.challengeType === "spot_square" ||
+              step.challengeType === "plan_quiz") &&
+            nextStep &&
+            nextStep.expectedSan === step.expectedSan
+          ) {
+            const probe = new Chess(chess.fen());
+            expect(
+              probe.move(step.expectedSan),
+              `${course.id}/${node.id} probe ${step.expectedSan}`
+            ).not.toBeNull();
+            continue;
+          }
           const mv = chess.move(step.expectedSan);
           expect(
             mv,

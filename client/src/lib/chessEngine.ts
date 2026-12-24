@@ -221,6 +221,9 @@ export interface ClassifyMoveParams {
   winAfter: number;
   cpLoss: number;
   evalAfter: EvalScore;
+  evalBefore?: EvalScore;
+  /** True when the engine's top move delivers immediate checkmate (M1) */
+  bestMoveIsCheckmate?: boolean;
   color: "w" | "b";
   missedForcedMate: boolean;
   opponentJustBlundered: boolean;
@@ -322,6 +325,8 @@ export function classifyMove(params: ClassifyMoveParams): MoveClassification {
     winAfter,
     cpLoss,
     evalAfter,
+    evalBefore,
+    bestMoveIsCheckmate = false,
     color,
     missedForcedMate,
     opponentJustBlundered,
@@ -379,6 +384,27 @@ export function classifyMove(params: ClassifyMoveParams): MoveClassification {
     evalAfter.mate !== null &&
     ((color === "w" && evalAfter.mate > 0) ||
       (color === "b" && evalAfter.mate < 0));
+  const playerMateBeforeRaw =
+    evalBefore &&
+    evalBefore.mate !== null &&
+    ((color === "w" && evalBefore.mate > 0) ||
+      (color === "b" && evalBefore.mate < 0))
+      ? Math.abs(evalBefore.mate)
+      : null;
+  const playerMateBefore = bestMoveIsCheckmate ? 1 : playerMateBeforeRaw;
+  const playerMateAfterMoves =
+    !isCheckmate && playerMateAfter ? Math.abs(evalAfter.mate!) : null;
+  // Played a forced mate strictly slower than the best forced mate available
+  // (e.g., M2 leaving +M1 when M1 checkmate was on the board: 1 + 1 > 1).
+  const delayedForcedMate =
+    !isEngineTop &&
+    !isCheckmate &&
+    playerMateBefore !== null &&
+    playerMateAfterMoves !== null &&
+    playerMateAfterMoves + 1 > playerMateBefore;
+  const mateDelay = delayedForcedMate
+    ? playerMateAfterMoves + 1 - playerMateBefore
+    : 0;
 
   // Brilliant (!!): best or excellent sacrifice verified with MultiPV line 2,
   // sound after (winAfter >= 45), and not already completely winning via the 2nd-best alternative
@@ -396,6 +422,7 @@ export function classifyMove(params: ClassifyMoveParams): MoveClassification {
     hasVerifiedSecondLine && playerMateAfter && !secondIsForcedMate;
 
   const qualifiesBrilliant =
+    !delayedForcedMate &&
     hasVerifiedSecondLine &&
     (isEngineTop || winDrop <= 2.0) &&
     isSacrifice &&
@@ -416,6 +443,7 @@ export function classifyMove(params: ClassifyMoveParams): MoveClassification {
     (secondWinBefore === null || winBefore - secondWinBefore >= 8);
 
   if (
+    !delayedForcedMate &&
     winDrop <= 1.5 &&
     ((isOnlyGoodMove && winAfter >= 25) || isCriticalPunishment)
   ) {
@@ -423,7 +451,12 @@ export function classifyMove(params: ClassifyMoveParams): MoveClassification {
   }
 
   // Chess.com Expected Points V2 thresholds
-  if (isEngineTop || (cpLoss <= 5 && winDrop <= 0.5)) return "best";
+  if (isEngineTop || (!delayedForcedMate && cpLoss <= 5 && winDrop <= 0.5)) {
+    return "best";
+  }
+  if (delayedForcedMate) {
+    return mateDelay >= 4 ? "good" : "excellent";
+  }
   if (winDrop <= 2.0) return "excellent";
 
   // Tricky / Interesting (!?): playable practical move (good / mild inaccuracy)
@@ -625,7 +658,22 @@ function buildMoveExplanation(params: {
         (color === "w" && evalAfter.mate > 0) ||
         (color === "b" && evalAfter.mate < 0);
       if (mateForPlayer) {
-        return `${san} ouvre une ligne forcée vers le mat en ${Math.abs(evalAfter.mate)} coups.`;
+        const mateAfterDist = Math.abs(evalAfter.mate);
+        const mateBeforeDist =
+          evalBefore.mate !== null &&
+          ((color === "w" && evalBefore.mate > 0) ||
+            (color === "b" && evalBefore.mate < 0))
+            ? Math.abs(evalBefore.mate)
+            : null;
+        if (
+          mateBeforeDist !== null &&
+          mateAfterDist + 1 > mateBeforeDist &&
+          bestMoveSan &&
+          bestMoveSan !== san
+        ) {
+          return `${san} force le mat en ${mateAfterDist + 1} coups, mais ${bestMoveSan} était plus rapide (mat en ${mateBeforeDist}).`;
+        }
+        return `${san} ouvre une ligne forcée vers le mat en ${mateAfterDist} coups.`;
       }
     }
     const missedMate =
@@ -711,7 +759,22 @@ function buildMoveExplanation(params: {
         (color === "w" && evalAfter.mate > 0) ||
         (color === "b" && evalAfter.mate < 0);
       if (mateForPlayer) {
-        return `${san} opens a forced checkmate sequence in ${Math.abs(evalAfter.mate)} moves.`;
+        const mateAfterDist = Math.abs(evalAfter.mate);
+        const mateBeforeDist =
+          evalBefore.mate !== null &&
+          ((color === "w" && evalBefore.mate > 0) ||
+            (color === "b" && evalBefore.mate < 0))
+            ? Math.abs(evalBefore.mate)
+            : null;
+        if (
+          mateBeforeDist !== null &&
+          mateAfterDist + 1 > mateBeforeDist &&
+          bestMoveSan &&
+          bestMoveSan !== san
+        ) {
+          return `${san} forces mate in ${mateAfterDist + 1} moves, though ${bestMoveSan} was faster (mate in ${mateBeforeDist}).`;
+        }
+        return `${san} opens a forced checkmate sequence in ${mateAfterDist} moves.`;
       }
     }
     const missedMate =
@@ -810,7 +873,30 @@ function buildMoveExplanation(params: {
       (color === "w" && evalAfter.mate > 0) ||
       (color === "b" && evalAfter.mate < 0);
     if (mateForPlayer) {
-      return `النقلة ${san} تفتح مسارًا إلى كش مات إجبارية خلال ${Math.abs(evalAfter.mate)} نقلات.`;
+      const mateAfterDist = Math.abs(evalAfter.mate);
+      const mateBeforeDist =
+        evalBefore.mate !== null &&
+        ((color === "w" && evalBefore.mate > 0) ||
+          (color === "b" && evalBefore.mate < 0))
+          ? Math.abs(evalBefore.mate)
+          : null;
+      if (
+        mateBeforeDist !== null &&
+        mateAfterDist + 1 > mateBeforeDist &&
+        bestMoveSan &&
+        bestMoveSan !== san
+      ) {
+        const total = mateAfterDist + 1;
+        const totalText = total === 2 ? "نقلتين" : `${total} نقلات`;
+        const fasterText =
+          mateBeforeDist === 1
+            ? "مات في نقلة واحدة"
+            : mateBeforeDist === 2
+              ? "مات في نقلتين"
+              : `مات في ${mateBeforeDist} نقلات`;
+        return `النقلة ${san} تفرض كش مات في ${totalText}، لكن ${bestMoveSan} كانت أسرع (${fasterText}).`;
+      }
+      return `النقلة ${san} تفتح مسارًا إلى كش مات إجبارية خلال ${mateAfterDist} نقلات.`;
     }
   }
 
@@ -1844,6 +1930,21 @@ export function classifySingleMoveFromEvals(
     language,
   });
 
+  const bestMoveIsCheckmate = (() => {
+    if (!beforeRes.bestMoveUci || beforeRes.bestMoveUci.length < 4) return false;
+    try {
+      const probe = new Chess(fenBefore);
+      const moved = probe.move({
+        from: beforeRes.bestMoveUci.slice(0, 2) as Square,
+        to: beforeRes.bestMoveUci.slice(2, 4) as Square,
+        promotion: beforeRes.bestMoveUci[4] as PieceSymbol | undefined,
+      });
+      return Boolean(moved && probe.isCheckmate());
+    } catch {
+      return false;
+    }
+  })();
+
   const classification = classifyMove({
     ply,
     inOpeningBook,
@@ -1853,6 +1954,8 @@ export function classifySingleMoveFromEvals(
     winAfter: playerWinAfter,
     cpLoss,
     evalAfter,
+    evalBefore,
+    bestMoveIsCheckmate,
     color,
     missedForcedMate,
     opponentJustBlundered,

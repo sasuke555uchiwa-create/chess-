@@ -58,6 +58,10 @@ interface PuzzleTrainerModalProps {
   onClose: () => void;
   onUpdatePuzzle: (updated: TacticalPuzzle) => void;
   onDeletePuzzle: (puzzleId: string) => void;
+  titleOverride?: string;
+  subtitleOverride?: string;
+  hideDelete?: boolean;
+  promptMode?: "mistake" | "tactical";
 }
 
 function formatLocalizedDays(days: number, lang: AppLanguage): string {
@@ -87,6 +91,10 @@ export function PuzzleTrainerModal({
   onClose,
   onUpdatePuzzle,
   onDeletePuzzle,
+  titleOverride,
+  subtitleOverride,
+  hideDelete = false,
+  promptMode = "mistake",
 }: PuzzleTrainerModalProps) {
   const { language, isRtl, t } = useLanguage();
   const [filter, setFilter] = useState<PuzzleFilter>("due");
@@ -518,12 +526,13 @@ export function PuzzleTrainerModal({
             className="text-sm sm:text-base font-bold text-white flex items-center gap-2"
           >
             <Puzzle className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-            <span>{t("puzzles.title")}</span>
+            <span>{titleOverride ?? t("puzzles.title")}</span>
           </h2>
           <p className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
-            {isSignedIn
-              ? t("puzzles.subtitleCloud")
-              : t("puzzles.subtitleLocal")}
+            {subtitleOverride ??
+              (isSignedIn
+                ? t("puzzles.subtitleCloud")
+                : t("puzzles.subtitleLocal"))}
           </p>
         </div>
         {!embedded && (
@@ -712,16 +721,32 @@ export function PuzzleTrainerModal({
                   </div>
 
                   <p className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] pt-1 border-t border-[var(--border-subtle)] leading-relaxed">
-                    {t("puzzles.youPlayedPrefix")}{" "}
-                    <span dir="ltr" className="font-mono text-[#FCA5A5]">
-                      {activePuzzle.playedSan}
-                    </span>{" "}
-                    (
-                    {getClassificationLabel(
-                      activePuzzle.classification,
-                      language
+                    {promptMode === "tactical" ? (
+                      activePuzzle.playedSan ? (
+                        <>
+                          {t("puzzles.opponentPlayedPrefix")}{" "}
+                          <span dir="ltr" className="font-mono text-[#F7C631]">
+                            {activePuzzle.playedSan}
+                          </span>{" "}
+                          — {t("puzzles.findBestSuffix")}
+                        </>
+                      ) : (
+                        t("puzzles.findBestSuffix")
+                      )
+                    ) : (
+                      <>
+                        {t("puzzles.youPlayedPrefix")}{" "}
+                        <span dir="ltr" className="font-mono text-[#FCA5A5]">
+                          {activePuzzle.playedSan}
+                        </span>{" "}
+                        (
+                        {getClassificationLabel(
+                          activePuzzle.classification,
+                          language
+                        )}
+                        ) — {t("puzzles.findBestSuffix")}
+                      </>
                     )}
-                    ) — {t("puzzles.findBestSuffix")}
                   </p>
                 </div>
 
@@ -861,16 +886,18 @@ export function PuzzleTrainerModal({
                     <NextChevron className="w-4 h-4" />
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={handleDeleteCurrent}
-                    data-testid="puzzle-delete-button"
-                    aria-label={t("puzzles.delete")}
-                    className="py-2.5 px-3 rounded-lg bg-[#EF4444]/15 hover:bg-[#EF4444]/25 border border-[#EF4444]/40 text-xs font-semibold text-[#FECACA] flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{t("puzzles.delete")}</span>
-                  </button>
+                  {!hideDelete && (
+                    <button
+                      type="button"
+                      onClick={handleDeleteCurrent}
+                      data-testid="puzzle-delete-button"
+                      aria-label={t("puzzles.delete")}
+                      className="py-2.5 px-3 rounded-lg bg-[#EF4444]/15 hover:bg-[#EF4444]/25 border border-[#EF4444]/40 text-xs font-semibold text-[#FECACA] flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{t("puzzles.delete")}</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

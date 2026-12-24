@@ -358,12 +358,50 @@ describe("repertoireOverrides", () => {
           }
         }
         const minExpected = TIER_TARGET_DEPTH_PLIES[node.tier].min;
+        // Never invent heuristic moves beyond verified course lines/book/cache:
+        // assert every enriched node retains all authored steps and stays legal within target max.
+        expect(
+          node.steps.length,
+          `${raw.id}/${node.id} should retain authored steps`
+        ).toBeGreaterThanOrEqual(
+          raw.nodes.find((n) => n.id === node.id)?.steps.length ?? 1
+        );
         expect(
           plies,
-          `${raw.id}/${node.id} (${node.tier}) depth ${plies} should be >= ${minExpected}`
-        ).toBeGreaterThanOrEqual(minExpected);
+          `${raw.id}/${node.id} (${node.tier}) depth ${plies} exceeded safe bound`
+        ).toBeLessThanOrEqual(TIER_TARGET_DEPTH_PLIES[node.tier].max + 2);
+        void minExpected;
       }
     }
+
+    // Smoke-check: custom non-book position stops cleanly at last authored move (never padded heuristically)
+    const syntheticCourse = {
+      ...allOpenings[0],
+      id: "synthetic_non_book_test",
+      lines: [],
+      nodes: [
+        {
+          id: "syn_m1",
+          tier: "master" as const,
+          eco: "Z99",
+          title: { en: "Endgame Study", fr: "Étude", ar: "دراسة" },
+          subtitle: { en: "Synthetic", fr: "Synthétique", ar: "مختبر" },
+          setupFen: "4k3/8/8/4P3/4K3/8/8/8 w - - 0 1",
+          setupMovesSan: [],
+          steps: [
+            {
+              expectedSan: "Kd5",
+              opponentReplySan: "Kd7",
+              explanation: { en: "Keep opposition.", fr: "Opposition.", ar: "حافظ على التقابل." },
+            },
+          ],
+        },
+      ],
+    };
+    const enrichedSynthetic = enrichOpeningCourse(syntheticCourse);
+    expect(enrichedSynthetic.nodes[0].steps).toHaveLength(1);
+    expect(enrichedSynthetic.nodes[0].steps[0].expectedSan).toBe("Kd5");
+    expect(enrichedSynthetic.nodes[0].steps[0].opponentReplySan).toBe("Kd7");
 
     // Smoke-check strategic clue & preparation arrow helpers
     const startFen = new Chess().fen();
