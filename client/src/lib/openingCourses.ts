@@ -1,6 +1,7 @@
 import { Chess } from "chess.js";
 import type {
   AppLanguage,
+  CoachMistakePatternKey,
   CoachOpeningStat,
   ExternalLinkedGame,
   LearningCourseProgress,
@@ -10,12 +11,38 @@ import { parsePgnGame } from "@/lib/pgnUtils";
 import { summarizeOpeningProfileFromGames } from "@/lib/externalChessApi";
 
 export type CourseTierId = "beginner" | "amateur" | "club" | "master";
-export type LearnCourseCategory = "openings" | "fundamentals" | "endgames";
+export type LearnCourseCategory =
+  | "openings"
+  | "fundamentals"
+  | "endgames"
+  | "skills";
+
+export type SkillGroupId =
+  | "pawn_structures"
+  | "pieces_squares"
+  | "strategy_conversion"
+  | "attack_defense"
+  | "fun_bonus";
+
+export type EndgameGroupId = "pawn_endgames" | "piece_endgames";
+
+export type MicroChallengeType = "play_move" | "spot_square" | "plan_quiz";
 
 export interface LocalizedCopy {
   en: string;
   fr: string;
   ar: string;
+}
+
+export interface MicroPlanQuizOption {
+  id: string;
+  label: LocalizedCopy;
+  isCorrect: boolean;
+}
+
+export interface MicroPlanQuiz {
+  prompt: LocalizedCopy;
+  options: MicroPlanQuizOption[];
 }
 
 export interface OpeningDrillStep {
@@ -24,6 +51,18 @@ export interface OpeningDrillStep {
   explanation: LocalizedCopy;
   hint?: LocalizedCopy;
   prepareArrow?: { from: string; to: string };
+  /** 1-line quick concept card displayed before the move in micro-lessons */
+  conceptLine?: LocalizedCopy;
+  /** Visual board arrow showing target square/file/pawn structure before the move */
+  conceptArrow?: { from: string; to: string; color?: string };
+  /** Micro-lesson challenge type (defaults to 'play_move') */
+  challengeType?: MicroChallengeType;
+  /** Target algebraic square for 'spot_square' challenges */
+  targetSquare?: string;
+  /** Prompt shown during 'spot_square' challenges */
+  spotPrompt?: LocalizedCopy;
+  /** Multiple-choice strategic plan prompt for 'plan_quiz' challenges */
+  planQuiz?: MicroPlanQuiz;
 }
 
 export interface OpeningCourseNode {
@@ -67,6 +106,12 @@ export interface OpeningCourseDefinition {
   eco: string;
   playerColor: "w" | "b";
   category?: LearnCourseCategory;
+  skillGroup?: SkillGroupId;
+  endgameGroup?: EndgameGroupId;
+  isFunBonus?: boolean;
+  recommendedForPatterns?: CoachMistakePatternKey[];
+  recommendedForPhase?: "opening" | "middlegame" | "endgame";
+  loreQuote?: LocalizedCopy;
   previewFen?: string;
   previewMovesSan?: string[];
   previewArrow?: { from: string; to: string };

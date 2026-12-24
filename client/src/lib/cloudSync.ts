@@ -864,7 +864,7 @@ export async function fetchCloudLearningProgress(
 ): Promise<Record<string, LearningCourseProgress>> {
   const path = `users/${uid}/learningProgress`;
   try {
-    const q = query(collection(db, "users", uid, "learningProgress"), limit(30));
+    const q = query(collection(db, "users", uid, "learningProgress"), limit(100));
     const snap = await getDocs(q);
     const out: Record<string, LearningCourseProgress> = {};
     for (const d of snap.docs) {

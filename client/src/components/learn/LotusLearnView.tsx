@@ -12,8 +12,10 @@ import {
   CalendarClock,
   CheckCircle2,
   ChevronDown,
+  Crown,
   Flame,
   GitBranch,
+  Heart,
   Lightbulb,
   Loader2,
   LogOut,
@@ -29,6 +31,7 @@ import {
 import { toast } from "sonner";
 import type {
   CoachOpeningStat,
+  CoachPlayerProfile,
   ExternalLinkedGame,
   LearningCourseProgress,
   RepertoireCourseOverrides,
@@ -52,6 +55,7 @@ import {
   replayOpeningMovesToFen,
   type CourseTierId,
   type LearnCourseCategory,
+  type MicroChallengeType,
   type OpeningCourseDefinition,
   type OpeningCourseLine,
   type OpeningCourseNode,
@@ -62,6 +66,12 @@ import {
   EXTRA_OPENING_COURSES,
   FUNDAMENTALS_COURSES,
 } from "@/lib/extraLearnCourses";
+import {
+  getEndgameGroupForCourse,
+  isSkillRecommendedForProfile,
+  SKILL_COURSES,
+  SKILL_GROUPS,
+} from "@/lib/skillCourses";
 import {
   playChessSound,
   type BoardThemeKey,
@@ -152,6 +162,15 @@ interface ActiveDrillSession {
     explanation: string;
     hint?: string;
     prepareArrow?: { from: string; to: string };
+    conceptLine?: string;
+    conceptArrow?: { from: string; to: string; color?: string };
+    challengeType?: MicroChallengeType;
+    targetSquare?: string;
+    spotPrompt?: string;
+    planQuiz?: {
+      prompt: string;
+      options: Array<{ id: string; label: string; isCorrect: boolean }>;
+    };
     isCustomOverride?: boolean;
     fromDynamicContinuation?: boolean;
   }>;
@@ -181,6 +200,7 @@ interface LotusLearnViewProps {
   preferredCourseId?: string | null;
   preferredCourseTrigger?: number;
   weakestOpenings?: CoachOpeningStat[];
+  coachProfile?: CoachPlayerProfile | null;
   focusWeakestThree?: boolean;
   onToggleFocusWeakest?: (next: boolean) => void;
   onRecordDrillResult: (
@@ -209,6 +229,7 @@ const ALL_STATIC_COURSES: OpeningCourseDefinition[] = [
   ...OPENING_HUB_COURSES,
   ...FUNDAMENTALS_COURSES,
   ...ENDGAME_COURSES,
+  ...SKILL_COURSES,
 ];
 
 export function LotusLearnView({
@@ -224,6 +245,7 @@ export function LotusLearnView({
   preferredCourseId = null,
   preferredCourseTrigger = 0,
   weakestOpenings,
+  coachProfile = null,
   focusWeakestThree = false,
   onToggleFocusWeakest,
   onRecordDrillResult,
@@ -292,6 +314,17 @@ export function LotusLearnView({
     selectedId: string | null;
     unlocked: boolean;
   }>({ stepKey: "", selectedId: null, unlocked: false });
+  const [hearts, setHearts] = useState(3);
+  const [spotSquareFeedback, setSpotSquareFeedback] = useState<{
+    stepKey: string;
+    square: string;
+    status: "correct" | "wrong";
+  } | null>(null);
+  const [planQuizState, setPlanQuizState] = useState<{
+    stepKey: string;
+    selectedId: string | null;
+    answeredCorrect: boolean;
+  }>({ stepKey: "", selectedId: null, answeredCorrect: false });
 
   const dueSrsPositions = useMemo(
     () => getDueSrsPositions(srsStore),
@@ -388,6 +421,9 @@ export function LotusLearnView({
       setDrillCombo(0);
       setDrillMaxCombo(0);
       setStepMissedSet(new Set());
+      setHearts(3);
+      setSpotSquareFeedback(null);
+      setPlanQuizState({ stepKey: "", selectedId: null, answeredCorrect: false });
       setDrillStatus("playing");
       setActiveDrill(null);
       onDrillFocusChange?.(false);
@@ -531,6 +567,7 @@ export function LotusLearnView({
   const categoryCourses = useMemo(() => {
     if (hubCategory === "fundamentals") return FUNDAMENTALS_COURSES;
     if (hubCategory === "endgames") return ENDGAME_COURSES;
+    if (hubCategory === "skills") return SKILL_COURSES;
     return OPENING_HUB_COURSES;
   }, [hubCategory]);
 
@@ -542,6 +579,22 @@ export function LotusLearnView({
   const blackCourses = useMemo(
     () => categoryCourses.filter((c) => c.playerColor === "b"),
     [categoryCourses]
+  );
+
+  const pawnEndgameCourses = useMemo(
+    () =>
+      ENDGAME_COURSES.filter(
+        (c) => getEndgameGroupForCourse(c) === "pawn_endgames"
+      ),
+    []
+  );
+
+  const pieceEndgameCourses = useMemo(
+    () =>
+      ENDGAME_COURSES.filter(
+        (c) => getEndgameGroupForCourse(c) === "piece_endgames"
+      ),
+    []
   );
 
   const dailyTarget = useMemo(
@@ -595,6 +648,9 @@ export function LotusLearnView({
       setLoadingContinuation(false);
       setCompareView("both");
       setSpotIdeaState({ stepKey: "", selectedId: null, unlocked: false });
+      setHearts(3);
+      setSpotSquareFeedback(null);
+      setPlanQuizState({ stepKey: "", selectedId: null, answeredCorrect: false });
       setDrillStatus("playing");
       setFeedback(null);
       setUsedHelpInDrill(false);
@@ -844,6 +900,44 @@ export function LotusLearnView({
         side = new Chess(fen).turn();
       } catch {
         side = targetCourse.playerColor;
+      }
+
+      // Micro-lesson Skill courses bypass repertoire overrides so challenge metadata & duplicate pre-move steps stay intact
+      if (targetCourse.category === "skills") {
+        initializeDrillSession({
+          id: node.id,
+          kind: "node",
+          title: getLocalizedCopy(node.title, language),
+          eco: node.eco,
+          playerColor: side,
+          setupFen: node.setupFen,
+          setupMovesSan: node.setupMovesSan,
+          steps: node.steps.map((s) => ({
+            expectedSan: s.expectedSan,
+            opponentReplySan: s.opponentReplySan,
+            explanation: resolveCopyStr(s.explanation),
+            hint: resolveCopyStr(s.hint) || undefined,
+            prepareArrow: s.prepareArrow,
+            conceptLine: resolveCopyStr(s.conceptLine) || undefined,
+            conceptArrow: s.conceptArrow,
+            challengeType: s.challengeType ?? "play_move",
+            targetSquare: s.targetSquare,
+            spotPrompt: resolveCopyStr(s.spotPrompt) || undefined,
+            planQuiz: s.planQuiz
+              ? {
+                  prompt: resolveCopyStr(s.planQuiz.prompt),
+                  options: s.planQuiz.options.map((opt) => ({
+                    id: opt.id,
+                    label: resolveCopyStr(opt.label),
+                    isCorrect: opt.isCorrect,
+                  })),
+                }
+              : undefined,
+          })),
+          totalPlayerMoves: Math.max(1, node.steps.length),
+          nextNodeId: nextNode?.id ?? null,
+        });
+        return;
       }
 
       // Single source of truth override propagation across ALL levels & tiers
@@ -1366,6 +1460,7 @@ export function LotusLearnView({
         setDrillStatus("wrong");
         setUsedHelpInDrill(true);
         setDrillCombo(0);
+        setHearts((prev) => Math.max(0, prev - 1));
         setWhyBanner(null);
         setStepMissedSet((prev) => {
           const next = new Set(prev);
@@ -1549,6 +1644,208 @@ export function LotusLearnView({
     ]
   );
 
+  const completeMicroChallengeStep = useCallback(
+    (explanationText: string) => {
+      if (!activeDrill) return;
+      const currentStep = activeDrill.steps[stepIdx];
+      if (!currentStep) return;
+      const nextStep = activeDrill.steps[stepIdx + 1];
+      const nextStepSameMove = Boolean(
+        nextStep && nextStep.expectedSan === currentStep.expectedSan
+      );
+      const isFirstTry = !stepMissedSet.has(stepIdx);
+      const nextCombo = isFirstTry ? drillCombo + 1 : 0;
+      const nextMaxCombo = Math.max(drillMaxCombo, nextCombo);
+      if (isFirstTry) {
+        setDrillCombo(nextCombo);
+        setDrillMaxCombo(nextMaxCombo);
+      } else {
+        setDrillCombo(0);
+      }
+
+      const totalSteps = Math.max(
+        1,
+        activeDrill.totalPlayerMoves || activeDrill.steps.length
+      );
+      const nextCompleted = completedSteps + 1;
+      const nextStepIdx = stepIdx + 1;
+
+      setStepSnapshots((prev) => [
+        ...prev,
+        {
+          stepIdx,
+          completedSteps,
+          boardFen,
+          lastMove,
+          drillCombo,
+        },
+      ]);
+
+      // Pre-move challenge paired with a follow-up play_move step on the same FEN
+      if (nextStepSameMove && nextStepIdx < activeDrill.steps.length) {
+        const advTimer = window.setTimeout(() => {
+          setSpotSquareFeedback(null);
+          setPlanQuizState({ stepKey: "", selectedId: null, answeredCorrect: false });
+          setHintSquare(null);
+          setCompletedSteps(nextCompleted);
+          setStepIdx(nextStepIdx);
+          setDrillStatus("playing");
+          setFeedback(null);
+        }, 420);
+        timersRef.current.push(advTimer);
+        return;
+      }
+
+      // Standalone spot_square / plan_quiz step: play expectedSan visually if possible, then advance/complete
+      let afterMoveFen = boardFen;
+      let moveFromTo: { from: string; to: string } | null = lastMove;
+      try {
+        const chess = new Chess(boardFen);
+        const mv = chess.move(currentStep.expectedSan);
+        if (mv) {
+          afterMoveFen = chess.fen();
+          moveFromTo = { from: mv.from, to: mv.to };
+        }
+      } catch {
+        // leave fen unchanged if step is pure identification
+      }
+
+      if (nextCompleted < totalSteps && nextStepIdx < activeDrill.steps.length) {
+        setBoardFen(afterMoveFen);
+        setLastMove(moveFromTo);
+        setDrillStatus("waiting_reply");
+        const advTimer = window.setTimeout(() => {
+          let finalFen = afterMoveFen;
+          if (currentStep.opponentReplySan) {
+            try {
+              const c2 = new Chess(afterMoveFen);
+              const r = c2.move(currentStep.opponentReplySan);
+              if (r) {
+                finalFen = c2.fen();
+                setLastMove({ from: r.from, to: r.to });
+              }
+            } catch {
+              // ignore
+            }
+          }
+          setBoardFen(finalFen);
+          setSpotSquareFeedback(null);
+          setPlanQuizState({ stepKey: "", selectedId: null, answeredCorrect: false });
+          setHintSquare(null);
+          setCompletedSteps(nextCompleted);
+          setStepIdx(nextStepIdx);
+          setDrillStatus("playing");
+          setFeedback(null);
+        }, 520);
+        timersRef.current.push(advTimer);
+        return;
+      }
+
+      setBoardFen(afterMoveFen);
+      setLastMove(moveFromTo);
+      setSpotSquareFeedback(null);
+      setPlanQuizState({ stepKey: "", selectedId: null, answeredCorrect: false });
+      completeActiveDrill(afterMoveFen, {
+        maxCombo: nextMaxCombo,
+        totalSteps,
+        feedbackText: explanationText,
+      });
+    },
+    [
+      activeDrill,
+      boardFen,
+      completeActiveDrill,
+      completedSteps,
+      drillCombo,
+      drillMaxCombo,
+      lastMove,
+      stepIdx,
+      stepMissedSet,
+    ]
+  );
+
+  const handleSpotSquareClick = useCallback(
+    (square: string) => {
+      if (!activeDrill || drillStatus !== "playing") return;
+      const currentStep = activeDrill.steps[stepIdx];
+      if (!currentStep || currentStep.challengeType !== "spot_square") return;
+      const stepKey = `${activeDrill.id}:${stepIdx}:${boardFen}`;
+      const target = (currentStep.targetSquare || "").toLowerCase();
+      if (!target) return;
+
+      if (square.toLowerCase() === target) {
+        setSpotSquareFeedback({ stepKey, square, status: "correct" });
+        setHintSquare(null);
+        playChessSound("brilliant", soundEnabled, soundPack);
+        toast.success(t("learn.skill.spotSquareCorrect"));
+        completeMicroChallengeStep(currentStep.explanation);
+      } else {
+        setSpotSquareFeedback({ stepKey, square, status: "wrong" });
+        setUsedHelpInDrill(true);
+        setDrillCombo(0);
+        setHearts((prev) => Math.max(0, prev - 1));
+        setStepMissedSet((prev) => {
+          const next = new Set(prev);
+          next.add(stepIdx);
+          return next;
+        });
+        playChessSound("blunder", soundEnabled, soundPack);
+        toast.error(t("learn.skill.spotSquareWrong"));
+      }
+    },
+    [
+      activeDrill,
+      boardFen,
+      completeMicroChallengeStep,
+      drillStatus,
+      soundEnabled,
+      soundPack,
+      stepIdx,
+      t,
+    ]
+  );
+
+  const handlePlanQuizChoice = useCallback(
+    (opt: { id: string; label: string; isCorrect: boolean }) => {
+      if (!activeDrill || drillStatus !== "playing") return;
+      const currentStep = activeDrill.steps[stepIdx];
+      if (!currentStep || currentStep.challengeType !== "plan_quiz") return;
+      const stepKey = `${activeDrill.id}:${stepIdx}:${boardFen}`;
+      if (planQuizState.stepKey === stepKey && planQuizState.answeredCorrect) return;
+
+      if (opt.isCorrect) {
+        setPlanQuizState({ stepKey, selectedId: opt.id, answeredCorrect: true });
+        playChessSound("move", soundEnabled, soundPack);
+        toast.success(t("learn.skill.quizCorrect"));
+        completeMicroChallengeStep(currentStep.explanation);
+      } else {
+        setPlanQuizState({ stepKey, selectedId: opt.id, answeredCorrect: false });
+        setUsedHelpInDrill(true);
+        setDrillCombo(0);
+        setHearts((prev) => Math.max(0, prev - 1));
+        setStepMissedSet((prev) => {
+          const next = new Set(prev);
+          next.add(stepIdx);
+          return next;
+        });
+        playChessSound("blunder", soundEnabled, soundPack);
+        toast.error(t("learn.skill.quizWrong"));
+      }
+    },
+    [
+      activeDrill,
+      boardFen,
+      completeMicroChallengeStep,
+      drillStatus,
+      planQuizState.answeredCorrect,
+      planQuizState.stepKey,
+      soundEnabled,
+      soundPack,
+      stepIdx,
+      t,
+    ]
+  );
+
   const handleStepBack = useCallback(() => {
     if (!activeDrill) return;
     clearTimers();
@@ -1559,6 +1856,8 @@ export function LotusLearnView({
     setSwitchLineSheetOpen(false);
     setLoadingContinuation(false);
     setSpotIdeaState({ stepKey: "", selectedId: null, unlocked: false });
+    setSpotSquareFeedback(null);
+    setPlanQuizState({ stepKey: "", selectedId: null, answeredCorrect: false });
     setWhyBanner(null);
     setFeedback(null);
     if (stepSnapshots.length === 0) return;
@@ -1578,6 +1877,17 @@ export function LotusLearnView({
     if (!activeDrill) return;
     const step = activeDrill.steps[stepIdx];
     if (!step) return;
+    if (step.challengeType === "spot_square" && step.targetSquare) {
+      setHintSquare(step.targetSquare);
+      setUsedHelpInDrill(true);
+      setDrillCombo(0);
+      setStepMissedSet((prev) => {
+        const next = new Set(prev);
+        next.add(stepIdx);
+        return next;
+      });
+      return;
+    }
     const targetFen =
       drillStatus === "wrong" && wrongComparison
         ? wrongComparison.fenBefore
@@ -1695,7 +2005,15 @@ export function LotusLearnView({
     const totalCount = Math.max(1, course.nodes.length);
     const hasStarted = doneCount > 0;
     const isMastered = doneCount >= totalCount;
+    const isSkill = course.category === "skills";
+    const isRecommended =
+      isSkill && isSkillRecommendedForProfile(course, coachProfile);
+    const isBonus = Boolean(course.isFunBonus);
     const previewFen = getCoursePreviewFen(course);
+    const ringPct = Math.min(100, Math.round((doneCount / totalCount) * 100));
+    const ringR = 11;
+    const ringCirc = 2 * Math.PI * ringR;
+    const ringOffset = ringCirc - (ringCirc * ringPct) / 100;
 
     return (
       <button
@@ -1708,33 +2026,98 @@ export function LotusLearnView({
           setSelectedTierFilter("all");
           setHubLevel("course");
         }}
-        className="group relative rounded-xl bg-[var(--surface-1)] hover:bg-[#2E2D29] border border-[var(--border-subtle)] hover:border-[#81B64C]/55 p-2.5 sm:p-3 text-start flex flex-col gap-2 transition-colors active:scale-[0.98]"
+        className={`group relative rounded-xl p-2.5 sm:p-3 text-start flex flex-col gap-2 transition-colors active:scale-[0.98] ${
+          isBonus
+            ? "bg-gradient-to-br from-[#332914] to-[#231E15] hover:from-[#3D3118] border border-[#F59E0B]/60 hover:border-[#FBBF24]"
+            : "bg-[var(--surface-1)] hover:bg-[#2E2D29] border border-[var(--border-subtle)] hover:border-[#81B64C]/55"
+        }`}
       >
-        {/* Mastery Shield Badge (only when started) */}
-        {hasStarted && (
-          <span
-            data-testid={`learn-course-badge-${course.id}`}
-            className={`absolute top-1.5 end-1.5 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold shadow-md ${
-              isMastered
-                ? "bg-[#F7C631] text-[#1A160B]"
-                : "bg-[#81B64C] text-[#141711]"
-            }`}
-          >
-            <Shield className="w-2.5 h-2.5 fill-current" />
-            <span>
-              {t("learn.hub.startedBadge", { done: doneCount, total: totalCount })}
+        {/* Top badges row for skills / mastered courses */}
+        {isSkill ? (
+          <div className="absolute top-1.5 end-1.5 z-10 flex items-center gap-1">
+            {isBonus && (
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#F59E0B] text-[#1A160B] text-[9px] font-extrabold shadow">
+                <Crown className="w-2.5 h-2.5" />
+                <span>{t("learn.skill.bonusBadge")}</span>
+              </span>
+            )}
+            <div
+              data-testid={`learn-skill-ring-${course.id}`}
+              className="relative w-7 h-7 flex items-center justify-center rounded-full bg-black/55 backdrop-blur-xs"
+              title={`${doneCount}/${totalCount}`}
+            >
+              <svg
+                viewBox="0 0 28 28"
+                className="w-7 h-7 -rotate-90"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="14"
+                  cy="14"
+                  r={ringR}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.16)"
+                  strokeWidth="2.5"
+                />
+                {ringPct > 0 && (
+                  <circle
+                    cx="14"
+                    cy="14"
+                    r={ringR}
+                    fill="none"
+                    stroke={isMastered || isBonus ? "#F7C631" : "#81B64C"}
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCirc}
+                    strokeDashoffset={ringOffset}
+                  />
+                )}
+              </svg>
+              <span className="absolute inset-0 flex items-center justify-center text-[8px] font-mono tabular-nums font-bold text-white">
+                {doneCount}/{totalCount}
+              </span>
+            </div>
+          </div>
+        ) : (
+          hasStarted && (
+            <span
+              data-testid={`learn-course-badge-${course.id}`}
+              className={`absolute top-1.5 end-1.5 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold shadow-md ${
+                isMastered
+                  ? "bg-[#F7C631] text-[#1A160B]"
+                  : "bg-[#81B64C] text-[#141711]"
+              }`}
+            >
+              <Shield className="w-2.5 h-2.5 fill-current" />
+              <span>
+                {t("learn.hub.startedBadge", { done: doneCount, total: totalCount })}
+              </span>
             </span>
-          </span>
+          )
         )}
 
-        <div className="min-w-0">
-          <div className="text-xs sm:text-sm font-bold text-white truncate group-hover:text-[#A7E16C] transition-colors">
+        <div className={`min-w-0 ${isSkill ? "pe-8" : ""}`}>
+          <div
+            className={`text-xs sm:text-sm font-bold truncate transition-colors ${
+              isBonus
+                ? "text-[#FDE68A] group-hover:text-[#FEF08A]"
+                : "text-white group-hover:text-[#A7E16C]"
+            }`}
+          >
             {getLocalizedCopy(course.title, language)}
           </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] font-mono tabular-nums mt-0.5">
+          <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] font-mono tabular-nums mt-0.5 flex-wrap">
             <span>{course.eco}</span>
             <span aria-hidden="true">·</span>
             <span>{course.nodes.length}</span>
+            {isRecommended && (
+              <span
+                data-testid={`learn-skill-recommended-${course.id}`}
+                className="font-sans px-1.5 py-0.2 rounded bg-[#81B64C]/22 border border-[#81B64C]/45 text-[#A7E16C] text-[9px] font-bold"
+              >
+                {t("learn.skill.recommendedBadge")}
+              </span>
+            )}
           </div>
         </div>
 
@@ -1745,7 +2128,7 @@ export function LotusLearnView({
           pieceStyle={pieceStyle}
           arrows={
             course.previewArrow
-              ? [{ ...course.previewArrow, color: "green" }]
+              ? [{ ...course.previewArrow, color: isBonus ? "amber" : "green" }]
               : []
           }
           className="border border-black/35 shadow-inner"
@@ -1843,17 +2226,51 @@ export function LotusLearnView({
     const isSpotUnlocked =
       !isSpotIdeaMode ||
       (spotIdeaState.stepKey === currentStepKey && spotIdeaState.unlocked);
+    const isSkillStep = activeCourse.category === "skills" || Boolean(activeCourse.isFunBonus);
+    const activeChallengeType: MicroChallengeType =
+      currentStepObj?.challengeType ?? "play_move";
+    const isSpotSquareStep =
+      !isLessonComplete &&
+      drillStatus === "playing" &&
+      activeChallengeType === "spot_square" &&
+      Boolean(currentStepObj?.targetSquare);
+    const isPlanQuizStep =
+      !isLessonComplete &&
+      drillStatus === "playing" &&
+      activeChallengeType === "plan_quiz" &&
+      Boolean(currentStepObj?.planQuiz);
+    const isOutOfHearts = isSkillStep && hearts <= 0 && !isLessonComplete;
+
     const isSpotWaitingChoice =
       isSpotIdeaMode &&
+      activeChallengeType === "play_move" &&
       drillStatus === "playing" &&
       !isLessonComplete &&
       !isSpotUnlocked &&
       Boolean(spotPrompt);
-    const isBoardLocked = isBoardLockedBase || isSpotWaitingChoice;
+    const isBoardLocked =
+      isBoardLockedBase ||
+      isSpotWaitingChoice ||
+      isSpotSquareStep ||
+      isPlanQuizStep ||
+      isOutOfHearts;
     const blindRecall = computeBlindRecallScore(
       resolvedSummary.firstTryCorrect,
       resolvedSummary.totalSteps
     );
+
+    const microHighlightSquares =
+      spotSquareFeedback && spotSquareFeedback.stepKey === currentStepKey
+        ? [
+            {
+              square: spotSquareFeedback.square,
+              color:
+                spotSquareFeedback.status === "correct"
+                  ? "#22C55E"
+                  : "#EF4444",
+            },
+          ]
+        : [];
 
     const activeBestArrow = isBlindMode
       ? null
@@ -1865,7 +2282,16 @@ export function LotusLearnView({
             ? null
             : altComparison
               ? altComparison.bestArrow
-              : bestMoveArrow;
+              : bestMoveArrow ??
+                (drillStatus === "playing" &&
+                currentStepObj?.conceptArrow &&
+                !(
+                  isSpotSquareStep &&
+                  currentStepObj.conceptArrow.to.toLowerCase() ===
+                    currentStepObj.targetSquare?.toLowerCase()
+                )
+                  ? currentStepObj.conceptArrow
+                  : null);
 
     const activeAltGreenArrow =
       altComparison && (compareView === "both" || compareView === "played")
@@ -1936,6 +2362,25 @@ export function LotusLearnView({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {isSkillStep && (
+                <div
+                  data-testid="learn-hearts-bar"
+                  aria-label={t("learn.skill.heartsLabel")}
+                  className="h-9 px-2 rounded-lg bg-[#EF4444]/12 border border-[#EF4444]/35 flex items-center gap-0.5"
+                >
+                  {[0, 1, 2].map((idx) => (
+                    <Heart
+                      key={idx}
+                      className={`w-3.5 h-3.5 transition-colors ${
+                        idx < hearts
+                          ? "text-[#F87171] fill-[#F87171]"
+                          : "text-white/20"
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
+
               {drillCombo >= 2 && (
                 <motion.div
                   key={`combo-${drillCombo}`}
@@ -2047,14 +2492,31 @@ export function LotusLearnView({
                     ? t("learn.playAsWhite")
                     : t("learn.playAsBlack")}
                 </span>
-                <span
-                  className="text-white font-bold"
-                  style={{ unicodeBidi: "isolate" }}
-                >
-                  {t("learn.focus.evalLabel", {
-                    val: `\u2066${formatEvalPawns(liveEvalPawns)}\u2069`,
-                  })}
-                </span>
+                {(() => {
+                  const sentinel = "__VAL__";
+                  const [before = "", after = ""] = t("learn.focus.evalLabel", {
+                    val: sentinel,
+                  }).split(sentinel);
+                  return (
+                    <span
+                      dir={isRtl ? "rtl" : "ltr"}
+                      style={{ unicodeBidi: "isolate" }}
+                      className="inline-flex items-baseline gap-1 text-white font-bold"
+                    >
+                      <span className="font-sans">{before.trim()}</span>
+                      <span
+                        dir="ltr"
+                        style={{ direction: "ltr", unicodeBidi: "isolate" }}
+                        className="font-mono tabular-nums"
+                      >
+                        {formatEvalPawns(liveEvalPawns)}
+                      </span>
+                      {after.trim() ? (
+                        <span className="font-sans">{after.trim()}</span>
+                      ) : null}
+                    </span>
+                  );
+                })()}
               </>
             );
           })()}
@@ -2072,17 +2534,62 @@ export function LotusLearnView({
               lastMove={lastMove}
               moveClassification={activeClassification}
               hintSquare={isBlindMode ? null : hintSquare}
+              highlightSquares={microHighlightSquares}
               bestMoveArrow={activeBestArrow}
               altMoveArrow={isBlindMode ? null : activeAltGreenArrow}
               threatArrow={isBlindMode ? null : activePlayedRedArrow}
               animationsEnabled={animationsEnabled}
               showCoordinates={showCoordinates}
               animationKey={`${activeDrill.id}-${stepIdx}-${compareView}`}
+              onSquareClick={
+                isSpotSquareStep && !isOutOfHearts
+                  ? handleSpotSquareClick
+                  : undefined
+              }
               onMoveAttempt={isBoardLocked ? undefined : handleDrillMove}
             />
 
-            {/* 3-Mode Learning Switcher: Guided | Spot the Idea | Blind Test */}
-            {!isLessonComplete && (
+            {/* Quick 1-line Concept Card shown in micro-lessons before the move (hidden during spot_square to avoid duplicating the prompt card) */}
+            {!isLessonComplete && !isSpotSquareStep && currentStepObj?.conceptLine && (
+              <div
+                data-testid="learn-concept-card"
+                className="rounded-xl bg-[#1E2A21] border border-[#81B64C]/40 px-3 py-2 text-xs flex items-start gap-2"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#A7E16C] shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold text-[#A7E16C] uppercase tracking-wide">
+                    {t("learn.skill.conceptLabel")}:{" "}
+                  </span>
+                  <span className="text-white/95 font-semibold leading-snug">
+                    {renderBiDiChessText(currentStepObj.conceptLine)}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Out-of-hearts instant refill banner */}
+            {isOutOfHearts && (
+              <div
+                data-testid="learn-out-of-hearts"
+                className="rounded-xl bg-[#EF4444]/15 border border-[#EF4444]/45 px-3.5 py-2.5 flex items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2 text-xs font-bold text-[#FECACA]">
+                  <Heart className="w-4 h-4 text-[#F87171] shrink-0" />
+                  <span>{t("learn.skill.outOfHearts")}</span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="learn-refill-hearts-btn"
+                  onClick={() => setHearts(3)}
+                  className="px-3 py-1.5 rounded-lg bg-[#81B64C] text-[#11150F] text-xs font-extrabold whitespace-nowrap hover:brightness-105"
+                >
+                  {t("learn.skill.refillHearts")}
+                </button>
+              </div>
+            )}
+
+            {/* 3-Mode Learning Switcher: Guided | Spot the Idea | Blind Test (hidden during explicit spot_square / plan_quiz micro-challenges) */}
+            {!isLessonComplete && !isSpotSquareStep && !isPlanQuizStep && (
               <div
                 data-testid="learn-drill-mode-switcher"
                 className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)]"
@@ -2298,18 +2805,40 @@ export function LotusLearnView({
                     className="rounded-2xl bg-[#1E2B20] border border-[#81B64C]/55 p-4 space-y-3.5 shadow-[var(--shadow-elevated)]"
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="w-10 h-10 rounded-xl bg-[#81B64C]/20 border border-[#81B64C]/45 flex items-center justify-center shrink-0">
-                        <Trophy className="w-5 h-5 text-[#FCD34D]" />
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                          activeCourse.isFunBonus
+                            ? "bg-[#F59E0B]/25 border-[#FBBF24]/60"
+                            : "bg-[#81B64C]/20 border-[#81B64C]/45"
+                        }`}
+                      >
+                        {activeCourse.isFunBonus ? (
+                          <Crown className="w-5 h-5 text-[#FCD34D]" />
+                        ) : (
+                          <Trophy className="w-5 h-5 text-[#FCD34D]" />
+                        )}
                       </div>
                       <div className="min-w-0">
                         <h3 className="text-sm sm:text-base font-extrabold text-white">
-                          {t("learn.summary.title")}
+                          {activeCourse.category === "skills"
+                            ? t("learn.skill.lessonCompleteTitle")
+                            : t("learn.summary.title")}
                         </h3>
                         <p className="text-[11px] text-[#D9F99D]/85">
                           {t("learn.summary.subtitle")}
                         </p>
                       </div>
                     </div>
+
+                    {activeCourse.isFunBonus && (
+                      <div
+                        data-testid="learn-horus-badge"
+                        className="rounded-xl bg-gradient-to-r from-[#F59E0B]/25 via-[#FBBF24]/20 to-[#F59E0B]/25 border border-[#FBBF24]/60 px-3 py-2 flex items-center justify-center gap-2 text-xs font-extrabold text-[#FEF08A]"
+                      >
+                        <Crown className="w-4 h-4 text-[#FBBF24]" />
+                        <span>{t("learn.skill.horusBadge")}</span>
+                      </div>
+                    )}
 
                     <div className={`grid gap-2 text-center ${isBlindMode ? "grid-cols-4" : "grid-cols-3"}`}>
                       <div className="rounded-xl bg-black/25 border border-white/10 py-2 px-1">
@@ -2435,6 +2964,59 @@ export function LotusLearnView({
                         </div>
                       )}
                       <span>{renderBiDiChessText(feedback)}</span>
+                    </div>
+                  </div>
+                ) : isSpotSquareStep ? (
+                  <div
+                    data-testid="learn-spot-square-card"
+                    className="rounded-xl bg-[#1F2C24] border border-[#81B64C]/55 px-3.5 py-3 text-xs flex items-start gap-2.5"
+                  >
+                    <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-[#A7E16C]" />
+                    <div className="space-y-0.5 min-w-0 text-start">
+                      <span className="font-bold text-[#A7E16C] text-[10px] uppercase tracking-wide">
+                        {t("learn.skill.conceptLabel")}
+                      </span>
+                      <p className="font-bold text-white leading-snug">
+                        {renderBiDiChessText(
+                          currentStepObj?.spotPrompt || strategicClue
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                ) : isPlanQuizStep && currentStepObj?.planQuiz ? (
+                  <div
+                    data-testid="learn-plan-quiz-card"
+                    className="rounded-xl bg-[var(--surface-1)] border border-[#81B64C]/45 p-3 space-y-2"
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#A7E16C]">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span>{renderBiDiChessText(currentStepObj.planQuiz.prompt)}</span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {currentStepObj.planQuiz.options.map((opt) => {
+                        const isThisStep = planQuizState.stepKey === currentStepKey;
+                        const isPicked = isThisStep && planQuizState.selectedId === opt.id;
+                        const showCorrect =
+                          isThisStep && planQuizState.answeredCorrect && opt.isCorrect;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={isOutOfHearts}
+                            data-testid={`learn-plan-opt-${opt.id}`}
+                            onClick={() => handlePlanQuizChoice(opt)}
+                            className={`px-3 py-2 rounded-lg text-start text-xs font-semibold border transition-colors disabled:opacity-50 ${
+                              showCorrect
+                                ? "bg-[#22C55E]/20 border-[#22C55E]/65 text-[#DCFCE7]"
+                                : isPicked && !opt.isCorrect
+                                  ? "bg-[#EF4444]/20 border-[#EF4444]/65 text-[#FCA5A5]"
+                                  : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border-[var(--border-subtle)] text-white"
+                            }`}
+                          >
+                            {renderBiDiChessText(opt.label)}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 ) : isBlindMode ? (
@@ -2761,17 +3343,18 @@ export function LotusLearnView({
         data-testid="lotus-learn-hub"
         className="w-full max-w-[1160px] mx-auto space-y-4 sm:space-y-5"
       >
-        {/* 3 Main Category Tabs */}
+        {/* 4 Main Category Tabs: Openings | Fundamentals | Endgames | Skills */}
         <div
           role="tablist"
           aria-label={t("section.learn")}
-          className="grid grid-cols-3 gap-1 border-b border-[var(--border-subtle)]"
+          className="grid grid-cols-4 gap-1 border-b border-[var(--border-subtle)]"
         >
           {(
             [
               { key: "openings" as const, label: t("learn.hub.openings") },
               { key: "fundamentals" as const, label: t("learn.hub.fundamentals") },
               { key: "endgames" as const, label: t("learn.hub.endgames") },
+              { key: "skills" as const, label: t("learn.hub.skills") },
             ] as const
           ).map((tab) => {
             const active = hubCategory === tab.key;
@@ -2887,25 +3470,111 @@ export function LotusLearnView({
           </button>
         </div>
 
-        {/* Grouped Miniature Chessboard Preview Cards: As White */}
-        <div className="space-y-2.5">
-          <h3 className="text-sm sm:text-base font-extrabold text-white">
-            {t("learn.hub.asWhite")}
-          </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
-            {whiteCourses.map(renderCourseCard)}
-          </div>
-        </div>
+        {hubCategory === "skills" ? (
+          <div className="space-y-6">
+            {SKILL_GROUPS.map((group) => {
+              const groupCourses = SKILL_COURSES.filter(
+                (c) => c.skillGroup === group.id
+              );
+              if (groupCourses.length === 0) return null;
+              const horusCourse =
+                group.id === "fun_bonus"
+                  ? groupCourses.find((c) => c.isFunBonus && c.loreQuote)
+                  : undefined;
 
-        {/* Grouped Miniature Chessboard Preview Cards: As Black */}
-        <div className="space-y-2.5">
-          <h3 className="text-sm sm:text-base font-extrabold text-white">
-            {t("learn.hub.asBlack")}
-          </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-            {blackCourses.map(renderCourseCard)}
+              return (
+                <div
+                  key={group.id}
+                  data-testid={`learn-skill-group-${group.id}`}
+                  className="space-y-2.5"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
+                    <h3 className="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: group.accent }}
+                        aria-hidden="true"
+                      />
+                      <span>{getLocalizedCopy(group.title, language)}</span>
+                    </h3>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {getLocalizedCopy(group.subtitle, language)}
+                    </p>
+                  </div>
+
+                  {horusCourse?.loreQuote && (
+                    <div
+                      data-testid="learn-horus-lore-card"
+                      className="rounded-xl bg-gradient-to-r from-[#2D2411] to-[#231E15] border border-[#F59E0B]/45 px-4 py-3 flex items-start gap-3"
+                    >
+                      <Crown className="w-5 h-5 text-[#FBBF24] shrink-0 mt-0.5" />
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="text-xs font-extrabold text-[#FDE68A]">
+                          {t("learn.skill.horusLoreTitle")}
+                        </div>
+                        <p className="text-xs text-[#FEF3C7]/90 leading-relaxed">
+                          {getLocalizedCopy(horusCourse.loreQuote, language)}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+                    {groupCourses.map(renderCourseCard)}
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        </div>
+        ) : hubCategory === "endgames" ? (
+          <div className="space-y-5">
+            <div
+              data-testid="learn-endgames-pawn-group"
+              className="space-y-2.5"
+            >
+              <h3 className="text-sm sm:text-base font-extrabold text-white">
+                {t("learn.hub.pawnEndgames")}
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+                {pawnEndgameCourses.map(renderCourseCard)}
+              </div>
+            </div>
+
+            <div
+              data-testid="learn-endgames-piece-group"
+              className="space-y-2.5"
+            >
+              <h3 className="text-sm sm:text-base font-extrabold text-white">
+                {t("learn.hub.pieceEndgames")}
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+                {pieceEndgameCourses.map(renderCourseCard)}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Grouped Miniature Chessboard Preview Cards: As White */}
+            <div className="space-y-2.5">
+              <h3 className="text-sm sm:text-base font-extrabold text-white">
+                {t("learn.hub.asWhite")}
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+                {whiteCourses.map(renderCourseCard)}
+              </div>
+            </div>
+
+            {/* Grouped Miniature Chessboard Preview Cards: As Black */}
+            <div className="space-y-2.5">
+              <h3 className="text-sm sm:text-base font-extrabold text-white">
+                {t("learn.hub.asBlack")}
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+                {blackCourses.map(renderCourseCard)}
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Personal "From My Games" Shortcut under Openings */}
         {hubCategory === "openings" && (
@@ -2983,12 +3652,21 @@ export function LotusLearnView({
                 </span>
                 <ChevronDown className="w-4 h-4 text-[#FCD34D] shrink-0" />
               </div>
-              <div className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
-                {activeCourse.eco} ·{" "}
-                {t("learn.mastered", {
-                  done: completedSet.size,
-                  total: Math.max(1, activeCourse.nodes.length),
-                })}
+              <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5 flex-wrap">
+                <span dir="ltr" className="font-mono tabular-nums">
+                  {activeCourse.eco}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span
+                  dir={isRtl ? "rtl" : "ltr"}
+                  style={{ unicodeBidi: "isolate" }}
+                  className="font-sans"
+                >
+                  {t("learn.mastered", {
+                    done: completedSet.size,
+                    total: Math.max(1, activeCourse.nodes.length),
+                  })}
+                </span>
               </div>
             </div>
           </button>
@@ -3056,6 +3734,30 @@ export function LotusLearnView({
       {/* Sub-Tab 1: Tier Progression Header + Winding Node Path */}
       {subTab === "course" && (
         <div className="space-y-4">
+          {activeCourse.loreQuote && (
+            <div
+              data-testid="learn-course-lore"
+              className="rounded-xl bg-gradient-to-r from-[#2D2411] to-[#231E15] border border-[#F59E0B]/50 p-3.5 sm:p-4 flex items-start gap-3"
+            >
+              <div className="w-9 h-9 rounded-lg bg-[#F59E0B]/20 border border-[#FBBF24]/50 flex items-center justify-center shrink-0">
+                <Crown className="w-5 h-5 text-[#FBBF24]" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs sm:text-sm font-extrabold text-[#FDE68A]">
+                    {t("learn.skill.horusLoreTitle")}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-[#F59E0B] text-[#1A160B] text-[9px] font-extrabold">
+                    {t("learn.skill.horusBadge")}
+                  </span>
+                </div>
+                <p className="text-xs text-[#FEF3C7]/90 leading-relaxed">
+                  {getLocalizedCopy(activeCourse.loreQuote, language)}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Sleek Tier Header Card: Beginner -> Amateur -> Club -> Master */}
           {!activeCourse.isDynamicPersonal && (
             <div
@@ -3501,7 +4203,13 @@ export function LotusLearnView({
             <div className="p-4 pt-3 border-b border-[var(--border-subtle)] space-y-2 shrink-0">
               <div className="w-10 h-1.5 rounded-full bg-white/25 mx-auto" />
               <Drawer.Title className="text-center text-sm font-extrabold text-white">
-                {t("learn.hub.openings")}
+                {hubCategory === "skills"
+                  ? t("learn.hub.skills")
+                  : hubCategory === "endgames"
+                    ? t("learn.hub.endgames")
+                    : hubCategory === "fundamentals"
+                      ? t("learn.hub.fundamentals")
+                      : t("learn.hub.openings")}
               </Drawer.Title>
             </div>
             <div className="overflow-y-auto p-3 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-1.5">

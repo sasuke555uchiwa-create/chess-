@@ -78,6 +78,7 @@ interface ChessBoardProps {
     dashed?: boolean;
   }>;
   hintSquare?: string | null;
+  highlightSquares?: Array<{ square: string; color: string }>;
   showCoordinates?: boolean;
   animationsEnabled?: boolean;
   animationKey?: string | number;
@@ -88,6 +89,7 @@ interface ChessBoardProps {
   onRemoveSquareStamp?: (square: string) => void;
   onBoardResize?: (nextWidthPx: number) => void;
   onBoardResetSize?: () => void;
+  onSquareClick?: (square: string) => void;
   onMoveAttempt?: (from: string, to: string, promotion?: string) => boolean;
 }
 
@@ -243,6 +245,7 @@ export const ChessBoard = memo(function ChessBoard({
   threatArrow,
   secondaryArrows = [],
   hintSquare = null,
+  highlightSquares = [],
   showCoordinates = true,
   animationsEnabled = true,
   animationKey,
@@ -253,6 +256,7 @@ export const ChessBoard = memo(function ChessBoard({
   onRemoveSquareStamp,
   onBoardResize,
   onBoardResetSize,
+  onSquareClick,
   onMoveAttempt,
 }: ChessBoardProps) {
   const { language, dir, t } = useLanguage();
@@ -272,6 +276,7 @@ export const ChessBoard = memo(function ChessBoard({
   const [dragState, setDragState] = useState<DragState | null>(null);
 
   const rightDragStart = useRef<{ square: string; color: string } | null>(null);
+  const lastSquarePointerTsRef = useRef(0);
   const pointerDragRef = useRef<{
     pointerId: number;
     fromSquare: Square;
@@ -533,6 +538,13 @@ export const ChessBoard = memo(function ChessBoard({
         setUserCircles([]);
       }
 
+      // When a square-selection challenge is active, pass clicked square directly
+      if (onSquareClick) {
+        lastSquarePointerTsRef.current = Date.now();
+        onSquareClick(sq);
+        return;
+      }
+
       if (!onMoveAttempt) return;
 
       // Immediate click-to-move if destination is a legal target of selected piece
@@ -579,6 +591,7 @@ export const ChessBoard = memo(function ChessBoard({
       legalTargets,
       onMoveAttempt,
       onRemoveSquareStamp,
+      onSquareClick,
       onToggleSquareStamp,
       pendingPromotion,
       selectedSquare,
@@ -710,13 +723,23 @@ export const ChessBoard = memo(function ChessBoard({
     <div
       dir="ltr"
       className={`relative flex-1 min-w-0 max-h-full aspect-square self-center select-none chess-board-surface ${
-        activeStamp ? "cursor-crosshair" : ""
+        activeStamp || onSquareClick ? "cursor-crosshair" : ""
       }`}
     >
       <div
         ref={boardRef}
         onContextMenu={(e) => e.preventDefault()}
         onPointerDown={handleBoardPointerDown}
+        onClick={(e) => {
+          if (!onSquareClick) return;
+          if (Date.now() - lastSquarePointerTsRef.current < 450) return;
+          const targetEl = (e.target as HTMLElement | null)?.closest?.(
+            "[data-square]"
+          ) as HTMLElement | null;
+          const sqFromAttr = targetEl?.getAttribute("data-square") as Square | null;
+          const sq = sqFromAttr ?? getSquareFromPoint(e.clientX, e.clientY);
+          if (sq) onSquareClick(sq);
+        }}
         onPointerMove={handleBoardPointerMove}
         onPointerUp={(e) => finishPointerInteraction(e, false)}
         onPointerCancel={(e) => finishPointerInteraction(e, true)}
@@ -841,6 +864,24 @@ export const ChessBoard = memo(function ChessBoard({
                     className="absolute inset-[4%] rounded-md ring-3 ring-[#F7C631] bg-[#F7C631]/25 pointer-events-none z-10 animate-pulse"
                   />
                 )}
+
+                {/* Highlighted Target / Feedback Squares (Micro-lessons) */}
+                {(() => {
+                  const hs = highlightSquares.find((h) => h.square === square);
+                  if (!hs) return null;
+                  const ringClass =
+                    hs.color === "green"
+                      ? "ring-3 ring-[#22C55E] bg-[#22C55E]/32"
+                      : hs.color === "red"
+                        ? "ring-3 ring-[#EF4444] bg-[#EF4444]/32"
+                        : "ring-3 ring-[#F59E0B] bg-[#F59E0B]/28";
+                  return (
+                    <div
+                      data-highlight-square={square}
+                      className={`absolute inset-[3%] rounded-md pointer-events-none z-10 ${ringClass}`}
+                    />
+                  );
+                })()}
 
                 {/* Check radial glow */}
                 {isCheckSquare && (

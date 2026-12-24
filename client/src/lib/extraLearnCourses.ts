@@ -1842,6 +1842,7 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
     eco: "E01",
     playerColor: "w",
     category: "endgames",
+    endgameGroup: "pawn_endgames",
     previewFen: "4k3/8/4K3/4P3/8/8/8/8 w - - 0 1",
     previewMovesSan: [],
     title: {
@@ -1990,6 +1991,7 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
     eco: "E03",
     playerColor: "b",
     category: "endgames",
+    endgameGroup: "piece_endgames",
     previewFen: "8/8/8/3k4/8/2K5/r3P3/3R4 b - - 0 1",
     previewMovesSan: [],
     title: {
@@ -2120,6 +2122,7 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
     eco: "E05",
     playerColor: "w",
     category: "endgames",
+    endgameGroup: "piece_endgames",
     previewFen: "8/3k4/1p6/8/1P2B3/4K3/8/2b5 w - - 0 1",
     previewMovesSan: [],
     title: {
@@ -2250,6 +2253,7 @@ export const ENDGAME_COURSES: OpeningCourseDefinition[] = [
     eco: "E07",
     playerColor: "b",
     category: "endgames",
+    endgameGroup: "pawn_endgames",
     previewFen: "8/8/8/8/2k5/1p6/R7/4K3 b - - 0 1",
     previewMovesSan: [],
     title: {

@@ -3155,6 +3155,7 @@ export default function Home() {
             preferredCourseId={learnPreferredCourseId}
             preferredCourseTrigger={learnPreferredTrigger}
             weakestOpenings={coachProfile?.weakestOpenings}
+            coachProfile={coachProfile}
             focusWeakestThree={learnFocusWeakest}
             onToggleFocusWeakest={setLearnFocusWeakest}
             onRecordDrillResult={handleRecordDrillResult}
