@@ -184,7 +184,14 @@ service cloud.firestore {
 
     function isValidPuzzleStats(data) {
       return data.keys().hasAll(['bestBlitz3', 'bestSurvival', 'totalRuns', 'updatedAt'])
-        && data.keys().hasOnly(['bestBlitz3', 'bestSurvival', 'totalRuns', 'updatedAt'])
+        && data.keys().hasOnly([
+          'bestBlitz3',
+          'bestSurvival',
+          'totalRuns',
+          'ratingHistory',
+          'themeStats',
+          'updatedAt'
+        ])
         && data.bestBlitz3 is number
         && data.bestBlitz3 >= 0
         && data.bestBlitz3 <= 500
@@ -194,6 +201,31 @@ service cloud.firestore {
         && data.totalRuns is number
         && data.totalRuns >= 0
         && data.totalRuns <= 1000000
+        && (
+          !('ratingHistory' in data)
+          || (
+            data.ratingHistory is list
+            && data.ratingHistory.size() <= 100
+            && (data.ratingHistory.size() == 0 || data.ratingHistory[0] is map)
+          )
+        )
+        && (
+          !('themeStats' in data)
+          || (
+            data.themeStats is map
+            && data.themeStats.size() <= 40
+          )
+        )
+        && data.updatedAt is string
+        && data.updatedAt.size() >= 1
+        && data.updatedAt.size() <= 64;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['days', 'updatedAt'])
+        && data.keys().hasOnly(['days', 'updatedAt'])
+        && data.days is map
+        && data.days.size() <= 120
         && data.updatedAt is string
         && data.updatedAt.size() >= 1
         && data.updatedAt.size() <= 64;
@@ -695,7 +727,7 @@ service cloud.firestore {
 
     match /users/{userId}/preferences/{prefId} {
       allow get: if isValidId(userId)
-        && (prefId == 'settings' || prefId == 'puzzleStats')
+        && (prefId == 'settings' || prefId == 'puzzleStats' || prefId == 'activityLog')
         && isOwner(userId);
       allow list: if false;
       allow create: if isValidId(userId)
@@ -703,6 +735,7 @@ service cloud.firestore {
         && (
           (prefId == 'settings' && isValidPreferences(incoming()))
           || (prefId == 'puzzleStats' && isValidPuzzleStats(incoming()))
+          || (prefId == 'activityLog' && isValidActivityLog(incoming()))
         );
       allow update: if isValidId(userId)
         && isOwner(userId)
@@ -715,15 +748,25 @@ service cloud.firestore {
               'bestBlitz3',
               'bestSurvival',
               'totalRuns',
+              'ratingHistory',
+              'themeStats',
               'updatedAt'
             ])
             && incoming().bestBlitz3 >= existing().bestBlitz3
             && incoming().bestSurvival >= existing().bestSurvival
             && incoming().totalRuns >= existing().totalRuns
           )
+          || (
+            prefId == 'activityLog'
+            && isValidActivityLog(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'days',
+              'updatedAt'
+            ])
+          )
         );
       allow delete: if isValidId(userId)
-        && (prefId == 'settings' || prefId == 'puzzleStats')
+        && (prefId == 'settings' || prefId == 'puzzleStats' || prefId == 'activityLog')
         && isOwner(userId);
     }
 

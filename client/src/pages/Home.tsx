@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type {
+  ActivityLogState,
   AnalysisMode,
   AnalyzedMove,
   AppSection,
@@ -58,6 +59,7 @@ import {
   deleteCloudGame,
   deleteCloudPuzzle,
   deleteCloudRepertoireOverrideDoc,
+  fetchCloudActivityLog,
   fetchCloudCoachChat,
   fetchCloudCoachProfile,
   fetchCloudGames,
@@ -75,6 +77,7 @@ import {
   mergeLearningProgressMaps,
   mergeLocalAndCloudGames,
   normalizeGameDocId,
+  saveCloudActivityLog,
   saveCloudCoachChat,
   saveCloudCoachProfile,
   saveCloudGame,
@@ -91,6 +94,13 @@ import {
   updateCloudPuzzleProgress,
   type HistoryFilterTab,
 } from "@/lib/cloudSync";
+import {
+  appendPuzzleRatingAndThemeStats,
+  incrementActivityDay,
+  loadLocalActivityLog,
+  mergeActivityLogs,
+  saveLocalActivityLog,
+} from "@/lib/progressAnalytics";
 import {
   loadLocalPuzzleRushStats,
   mergePuzzleRushStats,
@@ -163,6 +173,12 @@ import { EvalBar } from "@/components/review/EvalBar";
 import { ImportPanel, type LoadedGameMeta } from "@/components/ImportPanel";
 import { LinkedGamesView } from "@/components/LinkedGamesView";
 import { LotusLearnView } from "@/components/learn/LotusLearnView";
+
+const LazyProgressDashboard = React.lazy(() =>
+  import("@/components/progress/ProgressDashboard").then((m) => ({
+    default: m.ProgressDashboard,
+  }))
+);
 import { HistoryModal } from "@/components/modals/HistoryModal";
 import { SettingsModal } from "@/components/modals/SettingsModal";
 import { ShortcutsModal } from "@/components/modals/ShortcutsModal";
@@ -237,7 +253,18 @@ export default function Home() {
   const [puzzleRushStats, setPuzzleRushStats] = useState<PuzzleRushStats>(() =>
     loadLocalPuzzleRushStats()
   );
+  const puzzleRushStatsRef = useRef(puzzleRushStats);
+  puzzleRushStatsRef.current = puzzleRushStats;
+  const [activityLog, setActivityLog] = useState<ActivityLogState>(() =>
+    loadLocalActivityLog()
+  );
+  const activityLogRef = useRef(activityLog);
+  activityLogRef.current = activityLog;
   const [puzzleRushFocused, setPuzzleRushFocused] = useState(false);
+  const [puzzlePreferredThemeId, setPuzzlePreferredThemeId] = useState<
+    string | null
+  >(null);
+  const [puzzlePreferredThemeTrigger, setPuzzlePreferredThemeTrigger] = useState(0);
   const [learningProgress, setLearningProgress] = useState<
     Record<string, LearningCourseProgress>
   >(() => loadAllLearningProgress());
@@ -482,6 +509,7 @@ export default function Home() {
       setLearningProgress(loadAllLearningProgress());
       setRepertoireOverrides(loadLocalRepertoireOverrides());
       setPuzzleRushStats(loadLocalPuzzleRushStats());
+      setActivityLog(loadLocalActivityLog());
       setCoachProfile(loadLocalCoachProfile());
       setCoachChat(loadLocalCoachChat());
       if (wasSignedInUidRef.current) {
@@ -510,6 +538,7 @@ export default function Home() {
       fetchCloudPuzzleActivity(uid),
       fetchCloudRepertoireOverrides(uid),
       fetchCloudPuzzleRushStats(uid),
+      fetchCloudActivityLog(uid),
     ])
       .then(
         ([
@@ -523,6 +552,7 @@ export default function Home() {
           puzzleActivityRes,
           repertoireRes,
           rushStatsRes,
+          activityLogRes,
         ]) => {
           if (cancelled) return;
 
@@ -595,9 +625,31 @@ export default function Home() {
               !cloudRush ||
               mergedRush.bestBlitz3 > cloudRush.bestBlitz3 ||
               mergedRush.bestSurvival > cloudRush.bestSurvival ||
-              mergedRush.totalRuns > cloudRush.totalRuns
+              mergedRush.totalRuns > cloudRush.totalRuns ||
+              (mergedRush.ratingHistory?.length ?? 0) >
+                (cloudRush.ratingHistory?.length ?? 0)
             ) {
               void saveCloudPuzzleRushStats(uid, mergedRush).catch(() => {});
+            }
+          }
+
+          if (activityLogRes.status === "fulfilled") {
+            const cloudActLog = activityLogRes.value;
+            const localActLog = loadLocalActivityLog();
+            const mergedActLog = mergeActivityLogs(localActLog, cloudActLog);
+            activityLogRef.current = mergedActLog;
+            setActivityLog(mergedActLog);
+            saveLocalActivityLog(mergedActLog);
+            const cloudKeysCount = Object.keys(cloudActLog?.days ?? {}).length;
+            const mergedKeysCount = Object.keys(mergedActLog.days).length;
+            if (
+              !cloudActLog ||
+              mergedKeysCount > cloudKeysCount ||
+              Object.entries(mergedActLog.days).some(
+                ([d, c]) => c > (cloudActLog.days?.[d] ?? 0)
+              )
+            ) {
+              void saveCloudActivityLog(uid, mergedActLog).catch(() => {});
             }
           }
 
@@ -1292,6 +1344,16 @@ export default function Home() {
         if (currentUser) {
           void saveCloudGame(currentUser.uid, enrichedResult).catch(() => {});
         }
+        const nextActAfterReview = saveLocalActivityLog(
+          incrementActivityDay(activityLogRef.current, 1)
+        );
+        activityLogRef.current = nextActAfterReview;
+        setActivityLog(nextActAfterReview);
+        if (currentUser) {
+          void saveCloudActivityLog(currentUser.uid, nextActAfterReview).catch(
+            () => {}
+          );
+        }
 
         if (verifiedPuzzles.length > 0) {
           toast.success(
@@ -1555,6 +1617,17 @@ export default function Home() {
         }
         return nextMap;
       });
+      if (cleanSolve) {
+        const nextAct = saveLocalActivityLog(
+          incrementActivityDay(activityLogRef.current, 1)
+        );
+        activityLogRef.current = nextAct;
+        setActivityLog(nextAct);
+        const uid = userRef.current?.uid;
+        if (uid) {
+          void saveCloudActivityLog(uid, nextAct).catch(() => {});
+        }
+      }
     },
     []
   );
@@ -1620,10 +1693,41 @@ export default function Home() {
   const handlePuzzleRushStatsChange = useCallback(
     (next: PuzzleRushStats) => {
       const clean = saveLocalPuzzleRushStats(next);
+      puzzleRushStatsRef.current = clean;
       setPuzzleRushStats(clean);
       const uid = userRef.current?.uid;
       if (uid) {
         void saveCloudPuzzleRushStats(uid, clean).catch(() => {});
+      }
+    },
+    []
+  );
+
+  const handlePuzzleAttemptRecorded = useCallback(
+    (info: {
+      rating: number;
+      delta: number;
+      solved: boolean;
+      themes: string[];
+    }) => {
+      const updatedStats = saveLocalPuzzleRushStats(
+        appendPuzzleRatingAndThemeStats(puzzleRushStatsRef.current, info)
+      );
+      puzzleRushStatsRef.current = updatedStats;
+      setPuzzleRushStats(updatedStats);
+      const uid = userRef.current?.uid;
+      if (uid) {
+        void saveCloudPuzzleRushStats(uid, updatedStats).catch(() => {});
+      }
+      if (info.solved) {
+        const nextAct = saveLocalActivityLog(
+          incrementActivityDay(activityLogRef.current, 1)
+        );
+        activityLogRef.current = nextAct;
+        setActivityLog(nextAct);
+        if (uid) {
+          void saveCloudActivityLog(uid, nextAct).catch(() => {});
+        }
       }
     },
     []
@@ -3185,7 +3289,10 @@ export default function Home() {
             isSignedIn={Boolean(user)}
             puzzleActivity={puzzleActivity}
             rushStats={puzzleRushStats}
+            initialThemeId={puzzlePreferredThemeId}
+            initialThemeTrigger={puzzlePreferredThemeTrigger}
             onPuzzleActivityChange={handlePuzzleActivityChange}
+            onPuzzleAttemptRecorded={handlePuzzleAttemptRecorded}
             onRushStatsChange={handlePuzzleRushStatsChange}
             onRushFocusChange={setPuzzleRushFocused}
             onUpdatePuzzle={handleUpdatePuzzle}
@@ -3238,6 +3345,56 @@ export default function Home() {
               onOpenSettings={() => setActiveModal("settings")}
             />
           </div>
+        ) : activeSection === "progress" ? (
+          <React.Suspense
+            fallback={
+              <div
+                data-testid="progress-loading-fallback"
+                className="w-full max-w-[1320px] mx-auto px-4 py-8 grid grid-cols-2 lg:grid-cols-4 gap-3"
+              >
+                {[0, 1, 2, 3].map((i) => (
+                  <div
+                    key={i}
+                    className="h-24 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-1)] animate-pulse"
+                  />
+                ))}
+              </div>
+            }
+          >
+            <LazyProgressDashboard
+              language={language}
+              coachProfile={coachProfile}
+              savedGames={history}
+              puzzleActivity={puzzleActivity}
+              rushStats={puzzleRushStats}
+              learningProgressMap={learningProgress}
+              repertoireOverrides={repertoireOverrides}
+              activityLog={activityLog}
+              linkedHandles={[
+                prefs.linkedLichessUsername,
+                prefs.linkedChessComUsername,
+              ]}
+              onNavigateAnalyze={() => {
+                setActiveSection("analyze");
+                setAnalyzeSubTab("board");
+              }}
+              onNavigatePuzzles={() => {
+                setActiveSection("puzzles");
+              }}
+              onPracticeOpening={(courseId) => {
+                setLearnPreferredCourseId(courseId || "from_my_games");
+                setLearnFocusWeakest(!courseId);
+                setLearnPreferredTrigger((n) => n + 1);
+                setActiveSection("learn");
+              }}
+              onSolveTheme={(themeId) => {
+                setPuzzlePreferredThemeId(themeId);
+                setPuzzlePreferredThemeTrigger((n) => n + 1);
+                setActiveSection("puzzles");
+              }}
+              t={t}
+            />
+          </React.Suspense>
         ) : (
           <div
             data-testid="analyze-board-shell"

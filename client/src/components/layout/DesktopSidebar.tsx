@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
+  Activity,
   ChevronUp,
   Cloud,
   HelpCircle,
@@ -228,6 +229,45 @@ export function DesktopSidebar({
               </button>
             );
           })}
+
+          {/* Progress Radar entry directly below AI Coach */}
+          {(() => {
+            const active = activeSection === "progress";
+            return (
+              <button
+                type="button"
+                onClick={() => onSelectSection("progress")}
+                aria-current={active ? "page" : undefined}
+                data-testid="sidebar-nav-progress"
+                className={`relative w-full px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 text-start interactive-surface ${
+                  active
+                    ? "text-[#141711] font-bold"
+                    : "text-[var(--text-secondary)] hover:text-white hover:bg-white/[0.04]"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="desktopSidebarActivePill"
+                    transition={{
+                      type: "spring",
+                      stiffness: 460,
+                      damping: 36,
+                    }}
+                    className="absolute inset-0 rounded-lg shadow-xs bg-[#8B95F6]"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10 flex items-center gap-2 min-w-0">
+                  <Activity
+                    className={`w-4 h-4 shrink-0 ${
+                      active ? "text-[#141711]" : "text-[#C7CEFF]"
+                    }`}
+                  />
+                  <span className="truncate">{t("section.progress")}</span>
+                </span>
+              </button>
+            );
+          })()}
         </nav>
 
         {/* Quick Actions */}

@@ -1,6 +1,8 @@
 import type {
+  PuzzleRatingPoint,
   PuzzleRushMode,
   PuzzleRushStats,
+  PuzzleThemeStat,
   UnifiedPuzzle,
 } from "@shared/chess";
 import { SEED_PUZZLES } from "../data/seedPuzzles";
@@ -76,10 +78,65 @@ export function sanitizePuzzleRushStats(
       ? raw.updatedAt.slice(0, 64)
       : new Date().toISOString();
 
+  const sanitizeRatingHistory = (
+    val: unknown
+  ): PuzzleRatingPoint[] | undefined => {
+    if (!Array.isArray(val) || val.length === 0) return undefined;
+    const out: PuzzleRatingPoint[] = [];
+    for (const item of val) {
+      if (!item || typeof item !== "object") continue;
+      const p = item as Partial<PuzzleRatingPoint>;
+      if (typeof p.date !== "string" || !p.date.trim()) continue;
+      if (typeof p.rating !== "number" || !Number.isFinite(p.rating)) continue;
+      const point: PuzzleRatingPoint = {
+        date: p.date.trim().slice(0, 64),
+        rating: Math.max(600, Math.min(3200, Math.round(p.rating))),
+      };
+      if (typeof p.delta === "number" && Number.isFinite(p.delta)) {
+        point.delta = Math.max(-200, Math.min(200, Math.round(p.delta)));
+      }
+      if (typeof p.theme === "string" && p.theme.trim()) {
+        point.theme = p.theme.trim().slice(0, 48);
+      }
+      out.push(point);
+    }
+    return out.length > 0 ? out.slice(-100) : undefined;
+  };
+
+  const sanitizeThemeStats = (
+    val: unknown
+  ): Record<string, PuzzleThemeStat> | undefined => {
+    if (!val || typeof val !== "object" || Array.isArray(val)) return undefined;
+    const out: Record<string, PuzzleThemeStat> = {};
+    const entries = Object.entries(val as Record<string, unknown>).slice(0, 40);
+    for (const [key, rawStat] of entries) {
+      if (!/^[a-zA-Z0-9_-]{1,48}$/.test(key)) continue;
+      if (!rawStat || typeof rawStat !== "object") continue;
+      const s = rawStat as Partial<PuzzleThemeStat>;
+      const attempts =
+        typeof s.attempts === "number" && Number.isFinite(s.attempts)
+          ? Math.max(0, Math.min(100_000, Math.round(s.attempts)))
+          : 0;
+      const solved =
+        typeof s.solved === "number" && Number.isFinite(s.solved)
+          ? Math.max(0, Math.min(attempts, Math.round(s.solved)))
+          : 0;
+      if (attempts > 0) {
+        out[key] = { attempts, solved };
+      }
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  };
+
+  const ratingHistory = sanitizeRatingHistory(raw.ratingHistory);
+  const themeStats = sanitizeThemeStats(raw.themeStats);
+
   return {
     bestBlitz3: clampScore(raw.bestBlitz3),
     bestSurvival: clampScore(raw.bestSurvival),
     totalRuns: clampRuns(raw.totalRuns),
+    ...(ratingHistory ? { ratingHistory } : {}),
+    ...(themeStats ? { themeStats } : {}),
     updatedAt,
   };
 }
@@ -122,10 +179,35 @@ export function mergePuzzleRushStats(
   const aTime = Date.parse(a.updatedAt) || 0;
   const bTime = Date.parse(b.updatedAt) || 0;
 
+  const combinedHistoryMap = new Map<string, PuzzleRatingPoint>();
+  for (const pt of [...(b.ratingHistory ?? []), ...(a.ratingHistory ?? [])]) {
+    combinedHistoryMap.set(`${pt.date}|${pt.rating}|${pt.theme ?? ""}`, pt);
+  }
+  const mergedHistory = Array.from(combinedHistoryMap.values())
+    .sort((x, y) => x.date.localeCompare(y.date))
+    .slice(-100);
+
+  const mergedThemes: Record<string, PuzzleThemeStat> = {};
+  const themeKeys = new Set([
+    ...Object.keys(b.themeStats ?? {}),
+    ...Object.keys(a.themeStats ?? {}),
+  ]);
+  for (const key of Array.from(themeKeys).slice(0, 40)) {
+    const sa = a.themeStats?.[key];
+    const sb = b.themeStats?.[key];
+    const attempts = Math.max(sa?.attempts ?? 0, sb?.attempts ?? 0);
+    const solved = Math.min(attempts, Math.max(sa?.solved ?? 0, sb?.solved ?? 0));
+    if (attempts > 0) {
+      mergedThemes[key] = { attempts, solved };
+    }
+  }
+
   return {
     bestBlitz3: Math.max(a.bestBlitz3, b.bestBlitz3),
     bestSurvival: Math.max(a.bestSurvival, b.bestSurvival),
     totalRuns: Math.max(a.totalRuns, b.totalRuns),
+    ...(mergedHistory.length > 0 ? { ratingHistory: mergedHistory } : {}),
+    ...(Object.keys(mergedThemes).length > 0 ? { themeStats: mergedThemes } : {}),
     updatedAt: new Date(Math.max(aTime, bTime, Date.now())).toISOString(),
   };
 }
@@ -151,6 +233,8 @@ export function applyRushRunResult(
         ? Math.max(cleanCurrent.bestSurvival, safeScore)
         : cleanCurrent.bestSurvival,
     totalRuns: Math.min(1_000_000, cleanCurrent.totalRuns + 1),
+    ...(cleanCurrent.ratingHistory ? { ratingHistory: cleanCurrent.ratingHistory } : {}),
+    ...(cleanCurrent.themeStats ? { themeStats: cleanCurrent.themeStats } : {}),
     updatedAt: new Date().toISOString(),
   };
 

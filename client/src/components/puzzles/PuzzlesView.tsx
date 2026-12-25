@@ -138,7 +138,15 @@ interface PuzzlesViewProps {
   isSignedIn: boolean;
   puzzleActivity?: PuzzleActivityState;
   rushStats?: PuzzleRushStats;
+  initialThemeId?: string | null;
+  initialThemeTrigger?: number;
   onPuzzleActivityChange?: (next: PuzzleActivityState) => void;
+  onPuzzleAttemptRecorded?: (info: {
+    rating: number;
+    delta: number;
+    solved: boolean;
+    themes: string[];
+  }) => void;
   onRushStatsChange?: (next: PuzzleRushStats) => void;
   onRushFocusChange?: (focused: boolean) => void;
   onUpdatePuzzle: (updated: TacticalPuzzle) => void;
@@ -275,7 +283,10 @@ export function PuzzlesView({
   isSignedIn,
   puzzleActivity,
   rushStats,
+  initialThemeId,
+  initialThemeTrigger,
   onPuzzleActivityChange,
+  onPuzzleAttemptRecorded,
   onRushStatsChange,
   onRushFocusChange,
   onUpdatePuzzle,
@@ -974,6 +985,26 @@ export function PuzzlesView({
     ]
   );
 
+  // Support deep-linking directly into a specific theme (e.g. from Progress Radar)
+  const lastHandledThemeTriggerRef = useRef<number>(0);
+  useEffect(() => {
+    if (
+      !initialThemeId ||
+      !initialThemeTrigger ||
+      initialThemeTrigger === lastHandledThemeTriggerRef.current
+    ) {
+      return;
+    }
+    const matched = PUZZLE_THEME_CATALOG.find(
+      (m) => m.id === initialThemeId || m.lichessAngle === initialThemeId
+    );
+    if (!matched) return;
+    lastHandledThemeTriggerRef.current = initialThemeTrigger;
+    setRushMode(null);
+    setMode("themes");
+    openThemeQueue(matched.id);
+  }, [initialThemeId, initialThemeTrigger, openThemeQueue]);
+
   const openOpeningQueue = useCallback(
     (openingTag: string, label: string) => {
       const pool = allSeedPuzzles.filter((p) =>
@@ -1044,7 +1075,8 @@ export function PuzzlesView({
       puzzleRating: number,
       solved: boolean,
       usedHelp: boolean,
-      markDaily: boolean
+      markDaily: boolean,
+      themes: string[] = []
     ) => {
       const prev = activityRef.current;
       const nextRating = computePuzzleRatingUpdate(
@@ -1053,7 +1085,8 @@ export function PuzzlesView({
         solved,
         usedHelp
       );
-      setRatingDelta(nextRating - prev.rating);
+      const delta = nextRating - prev.rating;
+      setRatingDelta(delta);
 
       commitActivity((current) => {
         const nextSolvedIds = solved
@@ -1091,8 +1124,15 @@ export function PuzzlesView({
           dailyStatus: nextDaily,
         };
       });
+
+      onPuzzleAttemptRecorded?.({
+        rating: nextRating,
+        delta,
+        solved,
+        themes,
+      });
     },
-    [commitActivity, todayKey]
+    [commitActivity, todayKey, onPuzzleAttemptRecorded]
   );
 
   // Also update rating smoothly when user solves a personal blunder in embedded trainer
@@ -1222,7 +1262,8 @@ export function PuzzlesView({
             activePuzzle.rating,
             true,
             hintLevel > 0,
-            isDailySession
+            isDailySession,
+            activePuzzle.themes
           );
           toast.success(
             language === "ar"
@@ -1241,7 +1282,8 @@ export function PuzzlesView({
             activePuzzle.rating,
             true,
             true,
-            isDailySession
+            isDailySession,
+            activePuzzle.themes
           );
         }
         return true;
@@ -1261,7 +1303,8 @@ export function PuzzlesView({
           activePuzzle.rating,
           false,
           false,
-          isDailySession
+          isDailySession,
+          activePuzzle.themes
         );
       }
 

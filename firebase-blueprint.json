@@ -490,7 +490,7 @@
     },
     "PuzzleRushStats": {
       "title": "PuzzleRushStats",
-      "description": "Synced personal best scores and run counts for Puzzle Rush (3-Min Blitz) and Survival modes.",
+      "description": "Synced personal best scores, run counts for Puzzle Rush (3-Min Blitz) and Survival modes, optional ratingHistory checkpoints (capped at 100), and per-theme accuracy stats (capped at 40 keys).",
       "type": "object",
       "properties": {
         "bestBlitz3": {
@@ -502,6 +502,12 @@
         "totalRuns": {
           "type": "number"
         },
+        "ratingHistory": {
+          "type": "array"
+        },
+        "themeStats": {
+          "type": "object"
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -509,12 +515,28 @@
         }
       },
       "required": ["bestBlitz3", "bestSurvival", "totalRuns", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Per-user daily training activity counts (games reviewed + puzzles solved + lessons completed) keyed by YYYY-MM-DD (capped at 120 days).",
+      "type": "object",
+      "properties": {
+        "days": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        }
+      },
+      "required": ["days", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}/preferences/{prefId}": {
       "schema": { "$ref": "#/entities/UserPreferences" },
-      "description": "Per-user synced studio preferences (prefId = 'settings') and Puzzle Rush personal bests (prefId = 'puzzleStats', schema PuzzleRushStats)."
+      "description": "Per-user synced studio preferences (prefId = 'settings'), Puzzle Rush & progress stats (prefId = 'puzzleStats', schema PuzzleRushStats), and daily training heatmap log (prefId = 'activityLog', schema ActivityLog)."
     },
     "/users/{userId}/secrets/{secretId}": {
       "schema": { "$ref": "#/entities/UserApiSecret" },

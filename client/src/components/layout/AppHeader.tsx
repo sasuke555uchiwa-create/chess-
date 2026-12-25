@@ -1,6 +1,7 @@
 import React from "react";
 import { motion } from "framer-motion";
 import {
+  Activity,
   ChevronDown,
   Cloud,
   History,
@@ -236,11 +237,27 @@ export function AppHeader({
 
           <button
             type="button"
+            onClick={() => onSelectSection("progress")}
+            aria-label={t("section.progress")}
+            title={t("progress.title")}
+            data-testid="navbar-progress-button"
+            className={`btn-chess-secondary px-2 py-1.5 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 ${
+              activeSection === "progress"
+                ? "border-[#8B95F6]/60 text-[#C7CEFF]"
+                : ""
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5 text-[#8B95F6] shrink-0" />
+            <span className="hidden sm:inline">{t("section.progress")}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => onSelectSection("puzzles")}
             aria-label={t("nav.puzzles")}
             title={t("puzzles.title")}
             data-testid="navbar-puzzles-button"
-            className="md:hidden btn-chess-secondary px-2 py-1.5 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
+            className="hidden sm:inline-flex md:hidden btn-chess-secondary px-2 py-1.5 text-xs font-semibold items-center gap-1 whitespace-nowrap shrink-0"
           >
             <Puzzle className="w-3.5 h-3.5 text-[#26C2A3] shrink-0" />
             {puzzlesCount > 0 && (
@@ -384,6 +401,19 @@ export function AppHeader({
                       <span>{t("nav.cloudSyncActive")}</span>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      onSelectSection("progress");
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-white/[0.06] hover:text-white flex items-center gap-2 text-start interactive-surface"
+                  >
+                    <Activity className="w-3.5 h-3.5 text-[#8B95F6] shrink-0" />
+                    <span>{t("progress.title")}</span>
+                  </button>
 
                   <button
                     type="button"

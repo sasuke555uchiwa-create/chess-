@@ -15,6 +15,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import type {
+  ActivityLogState,
   AnalysisMode,
   AnalyzedMove,
   CoachChatMessage,
@@ -31,6 +32,10 @@ import type {
 } from "@shared/chess";
 import { normalizePgnForCache } from "./analysisCache";
 import { auth, db, handleFirestoreError, OperationType } from "./firebase";
+import {
+  mergeActivityLogs,
+  sanitizeActivityLog,
+} from "./progressAnalytics";
 import {
   mergePuzzleRushStats,
   sanitizePuzzleRushStats,
@@ -634,12 +639,14 @@ export async function saveCloudPuzzleRushStats(
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) {
-      const payload = {
+      const payload = stripUndefined({
         bestBlitz3: clean.bestBlitz3,
         bestSurvival: clean.bestSurvival,
         totalRuns: clean.totalRuns,
+        ratingHistory: clean.ratingHistory?.slice(-100),
+        themeStats: clean.themeStats,
         updatedAt: clean.updatedAt.slice(0, 64),
-      };
+      });
       await setDoc(ref, payload);
       return clean;
     }
@@ -648,13 +655,61 @@ export async function saveCloudPuzzleRushStats(
       snap.data() as Partial<PuzzleRushStats>
     );
     const merged = mergePuzzleRushStats(clean, existing);
-    const payload = {
+    const payload = stripUndefined({
       bestBlitz3: merged.bestBlitz3,
       bestSurvival: merged.bestSurvival,
       totalRuns: merged.totalRuns,
+      ratingHistory: merged.ratingHistory?.slice(-100),
+      themeStats: merged.themeStats,
       updatedAt: merged.updatedAt.slice(0, 64),
-    };
+    });
     await updateDoc(ref, payload);
+    return merged;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchCloudActivityLog(
+  uid: string
+): Promise<ActivityLogState | null> {
+  const path = `users/${uid}/preferences/activityLog`;
+  try {
+    const snap = await getDoc(
+      doc(db, "users", uid, "preferences", "activityLog")
+    );
+    if (!snap.exists()) return null;
+    return sanitizeActivityLog(snap.data() as Partial<ActivityLogState>);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveCloudActivityLog(
+  uid: string,
+  log: ActivityLogState
+): Promise<ActivityLogState> {
+  const path = `users/${uid}/preferences/activityLog`;
+  const ref = doc(db, "users", uid, "preferences", "activityLog");
+  const clean = sanitizeActivityLog(log);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      const payload = {
+        days: clean.days,
+        updatedAt: clean.updatedAt.slice(0, 64),
+      };
+      await setDoc(ref, payload);
+      return clean;
+    }
+    const existing = sanitizeActivityLog(
+      snap.data() as Partial<ActivityLogState>
+    );
+    const merged = mergeActivityLogs(clean, existing);
+    await updateDoc(ref, {
+      days: merged.days,
+      updatedAt: merged.updatedAt.slice(0, 64),
+    });
     return merged;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);

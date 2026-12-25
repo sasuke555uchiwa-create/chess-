@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { Command } from "cmdk";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Activity,
   BookOpen,
   Globe,
   History,
@@ -198,6 +199,17 @@ export function CommandPalette({
                       </Command.Item>
                     );
                   })}
+                  <Command.Item
+                    value={`section progress radar stats ${t("section.progress")} ${t("progress.title")}`}
+                    onSelect={() => {
+                      onSelectSection("progress");
+                      onOpenChange(false);
+                    }}
+                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--text-secondary)] cursor-pointer"
+                  >
+                    <Activity className="w-4 h-4 shrink-0 text-[#C7CEFF]" />
+                    <span>{t("progress.title")}</span>
+                  </Command.Item>
                 </Command.Group>
 
                 <Command.Group

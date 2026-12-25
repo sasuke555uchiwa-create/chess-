@@ -477,7 +477,7 @@ export interface SyncedPreferencesPayload {
   linkedChessComUsername?: string | null;
 }
 
-export type AppSection = "analyze" | "learn" | "puzzles" | "coach";
+export type AppSection = "analyze" | "learn" | "puzzles" | "coach" | "progress";
 
 export type ExternalPlatform = "lichess" | "chesscom";
 
@@ -740,10 +740,29 @@ export interface PuzzleActivityState {
 
 export type PuzzleRushMode = "blitz3" | "survival";
 
+export interface PuzzleRatingPoint {
+  date: string;
+  rating: number;
+  delta?: number;
+  theme?: string;
+}
+
+export interface PuzzleThemeStat {
+  attempts: number;
+  solved: number;
+}
+
+export interface ActivityLogState {
+  days: Record<string, number>;
+  updatedAt: string;
+}
+
 export interface PuzzleRushStats {
   bestBlitz3: number;
   bestSurvival: number;
   totalRuns: number;
+  ratingHistory?: PuzzleRatingPoint[];
+  themeStats?: Record<string, PuzzleThemeStat>;
   updatedAt: string;
 }
 
