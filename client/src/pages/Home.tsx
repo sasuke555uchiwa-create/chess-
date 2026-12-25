@@ -3118,6 +3118,13 @@ export default function Home() {
           setActiveSection("analyze");
           setAnalyzeSubTab("board");
         }}
+        onOpenPlayVsBot={() => {
+          setBotLaunch({
+            startFen: STANDARD_START_FEN,
+            defaultSide: "w",
+            title: t("playBot.sidebarBtn"),
+          });
+        }}
         onOpenImport={() => setActiveModal("import")}
         onOpenHistory={() => setActiveModal("history")}
         onOpenSettings={() => setActiveModal("settings")}
@@ -3312,6 +3319,13 @@ export default function Home() {
               } else {
                 setPuzzles(localMerged);
               }
+            }}
+            onPlayPositionVsBot={(fen, title) => {
+              setBotLaunch({
+                startFen: fen,
+                defaultSide: "current",
+                title,
+              });
             }}
           />
         ) : activeSection === "coach" ? (

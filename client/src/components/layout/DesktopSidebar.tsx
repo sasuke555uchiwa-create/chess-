@@ -13,6 +13,7 @@ import {
   Puzzle,
   Search,
   Settings,
+  Swords,
   User as UserIcon,
   Volume2,
   VolumeX,
@@ -39,6 +40,7 @@ interface DesktopSidebarProps {
   onSelectAnalyzeBoard: () => void;
   onOpenLinkedGames: () => void;
   onLogoClick: () => void;
+  onOpenPlayVsBot?: () => void;
   onOpenImport: () => void;
   onOpenHistory: () => void;
   onOpenSettings: () => void;
@@ -66,6 +68,7 @@ export function DesktopSidebar({
   onSelectAnalyzeBoard,
   onOpenLinkedGames,
   onLogoClick,
+  onOpenPlayVsBot,
   onOpenImport,
   onOpenHistory,
   onOpenSettings,
@@ -177,56 +180,68 @@ export function DesktopSidebar({
                 : activeSection === item.id;
 
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  if (item.id === "analyze") {
-                    onSelectAnalyzeBoard();
-                  } else {
-                    onSelectSection(item.id);
-                  }
-                }}
-                aria-current={active ? "page" : undefined}
-                data-testid={`sidebar-nav-${item.id}`}
-                className={`relative w-full px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 text-start interactive-surface ${
-                  active
-                    ? "text-[#141711] font-bold"
-                    : "text-[var(--text-secondary)] hover:text-white hover:bg-white/[0.04]"
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="desktopSidebarActivePill"
-                    transition={{
-                      type: "spring",
-                      stiffness: 460,
-                      damping: 36,
-                    }}
-                    className={`absolute inset-0 rounded-lg shadow-xs ${item.accentBgClass}`}
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="relative z-10 flex items-center gap-2 min-w-0">
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${
-                      active ? "text-[#141711]" : item.accentTextClass
-                    }`}
-                  />
-                  <span className="truncate">{t(item.labelKey)}</span>
-                </span>
-                {item.id === "puzzles" && puzzlesCount > 0 && (
-                  <span
-                    className={`relative z-10 font-mono tabular-nums text-[10px] px-1.5 py-0.5 rounded ${
-                      active
-                        ? "bg-black/15 text-[#141711] font-bold"
-                        : "bg-white/[0.06] text-[#5EEAD4]"
-                    }`}
-                  >
-                    {puzzlesCount}
+              <React.Fragment key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (item.id === "analyze") {
+                      onSelectAnalyzeBoard();
+                    } else {
+                      onSelectSection(item.id);
+                    }
+                  }}
+                  aria-current={active ? "page" : undefined}
+                  data-testid={`sidebar-nav-${item.id}`}
+                  className={`relative w-full px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 text-start interactive-surface ${
+                    active
+                      ? "text-[#141711] font-bold"
+                      : "text-[var(--text-secondary)] hover:text-white hover:bg-white/[0.04]"
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="desktopSidebarActivePill"
+                      transition={{
+                        type: "spring",
+                        stiffness: 460,
+                        damping: 36,
+                      }}
+                      className={`absolute inset-0 rounded-lg shadow-xs ${item.accentBgClass}`}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10 flex items-center gap-2 min-w-0">
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? "text-[#141711]" : item.accentTextClass
+                      }`}
+                    />
+                    <span className="truncate">{t(item.labelKey)}</span>
                   </span>
+                  {item.id === "puzzles" && puzzlesCount > 0 && (
+                    <span
+                      className={`relative z-10 font-mono tabular-nums text-[10px] px-1.5 py-0.5 rounded ${
+                        active
+                          ? "bg-black/15 text-[#141711] font-bold"
+                          : "bg-white/[0.06] text-[#5EEAD4]"
+                      }`}
+                    >
+                      {puzzlesCount}
+                    </span>
+                  )}
+                </button>
+                {item.id === "learn" && onOpenPlayVsBot && (
+                  <button
+                    type="button"
+                    onClick={onOpenPlayVsBot}
+                    data-testid="sidebar-play-bot-button"
+                    className="w-full px-2.5 py-2 rounded-lg text-xs font-semibold text-[#B9EA85] hover:text-white hover:bg-[#81B64C]/18 border border-[#81B64C]/25 bg-[#81B64C]/10 flex items-center gap-2 text-start interactive-surface"
+                  >
+                    <Swords className="w-4 h-4 shrink-0 text-[#95BB4A]" />
+                    <span className="truncate">{t("playBot.sidebarBtn")}</span>
+                  </button>
                 )}
-              </button>
+              </React.Fragment>
             );
           })}
 

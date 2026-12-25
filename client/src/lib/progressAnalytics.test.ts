@@ -16,6 +16,7 @@ import {
   computeProgressMetrics,
   formatUtcDateKey,
   incrementActivityDay,
+  matchGameUserSide,
   matchOpeningToCourseId,
   mergeActivityLogs,
   sanitizeActivityLog,
@@ -371,5 +372,111 @@ describe("progressAnalytics", () => {
     expect(matchOpeningToCourseId("B90", "Sicilian Najdorf")).toBe("sicilian_defense");
     expect(matchOpeningToCourseId("D37", "Queen's Gambit Declined")).toBe("queens_gambit");
     expect(matchOpeningToCourseId("E60", "King's Indian Defense")).toBeNull();
+  });
+
+  it("filters accuracy KPI, Phase Radar, and trend strictly to the user's matched side by default, excluding famous games until toggled to 'all'", () => {
+    const morphyGame = makeDummyGame(
+      "opera",
+      "2026-12-20T10:00:00Z",
+      "Paul Morphy",
+      "Duke Karl",
+      98,
+      62,
+      "Philidor Defense"
+    );
+    const friendGame = makeDummyGame(
+      "friend",
+      "2026-12-21T10:00:00Z",
+      "Salim",
+      "Karim",
+      91,
+      89,
+      "Caro-Kann"
+    );
+    const userAsWhite: GameReviewResult = {
+      ...makeDummyGame("u1", "2026-12-22T10:00:00Z", "Ali", "OpponentW", 74, 96, "Italian"),
+      white: {
+        name: "Ali",
+        accuracy: 74,
+        estimatedElo: 1450,
+        counts: emptyCounts(),
+        phaseAccuracy: { opening: 80, middlegame: 70, endgame: 60 },
+      },
+      black: {
+        name: "OpponentW",
+        accuracy: 96,
+        estimatedElo: 1900,
+        counts: emptyCounts(),
+        phaseAccuracy: { opening: 98, middlegame: 95, endgame: 94 },
+      },
+    };
+    const userAsBlack: GameReviewResult = {
+      ...makeDummyGame("u2", "2026-12-24T10:00:00Z", "OpponentB", "ali", 92, 82, "Sicilian"),
+      white: {
+        name: "OpponentB",
+        accuracy: 92,
+        estimatedElo: 1850,
+        counts: emptyCounts(),
+        phaseAccuracy: { opening: 95, middlegame: 90, endgame: 88 },
+      },
+      black: {
+        name: "ali",
+        accuracy: 82,
+        estimatedElo: 1550,
+        counts: emptyCounts(),
+        phaseAccuracy: { opening: 86, middlegame: 78, endgame: 74 },
+      },
+    };
+
+    const games = [morphyGame, friendGame, userAsWhite, userAsBlack];
+
+    // Token-safe matching: "ali" must NOT match "Salim"
+    expect(matchGameUserSide(morphyGame, ["ali"])).toBeNull();
+    expect(matchGameUserSide(friendGame, ["ali"])).toBeNull();
+    expect(matchGameUserSide(userAsWhite, ["ali"])).toBe("w");
+    expect(matchGameUserSide(userAsBlack, ["ali"])).toBe("b");
+
+    const baseInput = {
+      coachProfile: null,
+      savedGames: games,
+      puzzleActivity: {
+        id: "progress",
+        rating: 1240,
+        solvedIds: [],
+        attemptedIds: [],
+        dailyStatus: null,
+        updatedAt: "2026-12-25T00:00:00.000Z",
+      },
+      rushStats: {
+        bestBlitz3: 0,
+        bestSurvival: 0,
+        totalRuns: 0,
+        updatedAt: "2026-12-25T00:00:00.000Z",
+      },
+      learningProgressMap: {},
+      repertoireOverrides: {},
+      activityLog: { days: {}, updatedAt: "2026-12-25T00:00:00.000Z" },
+      linkedHandles: ["Ali"],
+      today: new Date("2026-12-25T12:00:00.000Z"),
+    };
+
+    // Default scope = "mine": only u1 (white=74) and u2 (black=82) -> avg 78%
+    const mine = computeProgressMetrics(baseInput);
+    expect(mine.hasLinkedAccounts).toBe(true);
+    expect(mine.gamesScope).toBe("mine");
+    expect(mine.myGamesCount).toBe(2);
+    expect(mine.allGamesCount).toBe(4);
+    expect(mine.overallAccuracyPct).toBe(78);
+    expect(mine.accuracyTrend.map((p) => p.value)).toEqual([74, 82]);
+    expect(mine.radarAxes.find((a) => a.key === "opening")?.score).toBe(83); // (80 + 86)/2
+    expect(mine.radarAxes.find((a) => a.key === "middlegame")?.score).toBe(74); // (70 + 78)/2
+    expect(mine.radarAxes.find((a) => a.key === "endgame")?.score).toBe(67); // (60 + 74)/2
+
+    // Explicit scope = "all": includes Morphy and friend games too
+    const all = computeProgressMetrics({ ...baseInput, gamesScope: "all" });
+    expect(all.gamesScope).toBe("all");
+    expect(all.accuracyTrend).toHaveLength(4);
+    expect(all.accuracyTrend.map((p) => p.value)).toEqual([80, 90, 74, 82]);
+    expect(all.overallAccuracyPct).toBe(82); // round((80+90+74+82)/4) = round(81.5) = 82
   });
 });

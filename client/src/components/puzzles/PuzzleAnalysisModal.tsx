@@ -11,8 +11,9 @@ import {
   Cpu,
   Loader2,
   RotateCcw,
+  Swords,
 } from "lucide-react";
-import type { UnifiedPuzzle } from "@shared/chess";
+import type { EvalScore, UnifiedPuzzle } from "@shared/chess";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
   formatEvalDisplay,
@@ -26,6 +27,7 @@ import {
   type SoundPackKey,
 } from "@/lib/preferences";
 import { ChessBoard } from "@/components/ChessBoard";
+import { EvalBar } from "@/components/review/EvalBar";
 
 interface AnalysisStep {
   fen: string;
@@ -46,6 +48,7 @@ interface PuzzleAnalysisModalProps {
   animationsEnabled: boolean;
   showCoordinates: boolean;
   onClose: () => void;
+  onPlayFromFen?: (fen: string, title?: string) => void;
 }
 
 const MULTIPV_TARGET_DEPTH = 16;
@@ -98,6 +101,7 @@ export function PuzzleAnalysisModal({
   animationsEnabled,
   showCoordinates,
   onClose,
+  onPlayFromFen,
 }: PuzzleAnalysisModalProps) {
   const { t, isRtl } = useLanguage();
   const [orientation, setOrientation] = useState<"w" | "b">(initialOrientation);
@@ -311,6 +315,19 @@ export function PuzzleAnalysisModal({
     return arrows;
   }, [lines]);
 
+  const topEvalScore: EvalScore = useMemo(() => {
+    if (boardState.isCheckmate) {
+      // Side to move is checkmated; whitePct should favor the winning side 100%
+      return boardState.turn === "w"
+        ? { cp: -10000, mate: -1 }
+        : { cp: 10000, mate: 1 };
+    }
+    if (boardState.isDraw || boardState.isStalemate) {
+      return { cp: 0, mate: null };
+    }
+    return lines[0]?.evalScore ?? { cp: 0, mate: null };
+  }, [boardState.isCheckmate, boardState.isDraw, boardState.isStalemate, boardState.turn, lines]);
+
   const BackIcon = isRtl ? ArrowRight : ArrowLeft;
   const sourceLabel =
     puzzle.sourceTag === "lichess" || puzzle.source.startsWith("lichess")
@@ -373,26 +390,34 @@ export function PuzzleAnalysisModal({
 
         {/* Main Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start">
-          {/* Interactive Board + Transport Controls */}
+          {/* Interactive Board + Live EvalBar + Transport Controls */}
           <div className="flex flex-col items-center gap-2.5 w-full">
-            <div className="w-full max-w-[580px]">
-              <ChessBoard
-                fen={currentFen}
+            <div className="flex items-stretch gap-1.5 sm:gap-2 w-full max-w-[612px]">
+              <EvalBar
+                evalScore={topEvalScore}
                 orientation={orientation}
-                themeKey={themeKey}
-                pieceStyle={pieceStyle}
-                lastMove={currentStep.lastMove}
-                secondaryArrows={multiPvArrows}
-                showCoordinates={showCoordinates}
-                animationsEnabled={animationsEnabled}
-                animationKey={`${puzzle.id}-an-${cursor}`}
-                onMoveAttempt={handleMoveAttempt}
+                isCheckmate={boardState.isCheckmate}
+                isDraw={boardState.isDraw || boardState.isStalemate}
               />
+              <div className="flex-1 min-w-0">
+                <ChessBoard
+                  fen={currentFen}
+                  orientation={orientation}
+                  themeKey={themeKey}
+                  pieceStyle={pieceStyle}
+                  lastMove={currentStep.lastMove}
+                  secondaryArrows={multiPvArrows}
+                  showCoordinates={showCoordinates}
+                  animationsEnabled={animationsEnabled}
+                  animationKey={`${puzzle.id}-an-${cursor}`}
+                  onMoveAttempt={handleMoveAttempt}
+                />
+              </div>
             </div>
 
             {/* |<< < > >>| + Flip + Reset */}
             <div
-              className="w-full max-w-[580px] flex items-center justify-between gap-2 bg-[var(--surface-1)] border border-[var(--border-subtle)] rounded-xl px-2.5 py-2"
+              className="w-full max-w-[612px] flex items-center justify-between gap-2 bg-[var(--surface-1)] border border-[var(--border-subtle)] rounded-xl px-2.5 py-2"
               dir="ltr"
             >
               <div className="flex items-center gap-1.5">
@@ -469,7 +494,7 @@ export function PuzzleAnalysisModal({
           <aside className="flex flex-col gap-3 w-full">
             {/* Turn & Status strip */}
             <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-3.5 py-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`w-3 h-3 rounded-sm border shrink-0 ${
                     boardState.turn === "w"
@@ -477,7 +502,7 @@ export function PuzzleAnalysisModal({
                       : "bg-[#141311] border-white/50"
                   }`}
                 />
-                <span className="text-xs font-bold text-white">
+                <span className="text-xs font-bold text-white truncate">
                   {boardState.isCheckmate
                     ? t("puzzles.analysis.checkmate")
                     : boardState.isDraw || boardState.isStalemate
@@ -487,10 +512,29 @@ export function PuzzleAnalysisModal({
                         : t("puzzles.analysis.blackToMove")}
                 </span>
               </div>
-              <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]" dir="ltr">
+              <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)] shrink-0" dir="ltr">
                 MultiPV 3
               </span>
             </div>
+
+            {/* Play From Here vs Bot */}
+            {onPlayFromFen && (
+              <button
+                type="button"
+                data-testid="puzzle-analysis-play-bot-btn"
+                onClick={() => {
+                  const titleLabel = puzzle.sourceTag === "lichess"
+                    ? `Lichess #${puzzle.rating}`
+                    : t("puzzles.analysis.title");
+                  onClose();
+                  onPlayFromFen(currentFen, titleLabel);
+                }}
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#81B64C]/18 hover:bg-[#81B64C]/28 border border-[#81B64C]/45 text-[#B9EA85] text-xs sm:text-[13px] font-extrabold flex items-center justify-center gap-2 transition-colors"
+              >
+                <Swords className="w-4 h-4 text-[#A7E16C] shrink-0" />
+                <span>{t("puzzles.analysis.playFromHere")}</span>
+              </button>
+            )}
 
             {/* Top 3 Stockfish Candidate Lines */}
             <section

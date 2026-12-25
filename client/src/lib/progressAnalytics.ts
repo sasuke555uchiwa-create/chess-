@@ -342,6 +342,10 @@ export interface ProgressMetrics {
   weakestThemes: WeakestThemeItem[];
   heatmapWeeks: HeatmapCell[][];
   heatmapTotalActions: number;
+  gamesScope: "mine" | "all";
+  hasLinkedAccounts: boolean;
+  myGamesCount: number;
+  allGamesCount: number;
 }
 
 /** Maps an ECO code or opening name to a curated Learn course ID when possible. */
@@ -394,17 +398,41 @@ function avgOrNull(values: number[]): number | null {
   return Math.max(0, Math.min(100, Math.round(sum / values.length)));
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchesPlayerHandle(playerName: string, handle: string): boolean {
+  const cleanName = playerName.trim().toLowerCase();
+  const cleanHandle = handle.trim().toLowerCase();
+  if (!cleanName || !cleanHandle) return false;
+  if (cleanName === cleanHandle) return true;
+  // Token-safe boundary match so "ali" never matches "Salim", while still matching "GM ali" or "ali (1650)"
+  const pattern = new RegExp(`(^|[^a-z0-9_-])${escapeRegExp(cleanHandle)}($|[^a-z0-9_-])`);
+  return pattern.test(cleanName);
+}
+
+/** Returns "w" or "b" if the game unambiguously matches one of the user's linked usernames. */
+export function matchGameUserSide(
+  game: GameReviewResult,
+  knownHandles: string[]
+): "w" | "b" | null {
+  const wName = game.white?.name || "";
+  const bName = game.black?.name || "";
+  const matchesWhite = knownHandles.some((h) => matchesPlayerHandle(wName, h));
+  const matchesBlack = knownHandles.some((h) => matchesPlayerHandle(bName, h));
+  if (matchesWhite && !matchesBlack) return "w";
+  if (matchesBlack && !matchesWhite) return "b";
+  return null;
+}
+
 function getGamePlayerSide(
   game: GameReviewResult,
   knownHandles: string[]
 ): { accuracy: number; opponent: string; opening: string; phase?: GameReviewResult["white"]["phaseAccuracy"] } {
-  const wName = (game.white?.name || "").toLowerCase();
-  const bName = (game.black?.name || "").toLowerCase();
+  const side = matchGameUserSide(game, knownHandles);
 
-  const matchesWhite = knownHandles.some((h) => h && wName.includes(h));
-  const matchesBlack = knownHandles.some((h) => h && bName.includes(h));
-
-  if (matchesBlack && !matchesWhite) {
+  if (side === "b") {
     return {
       accuracy: game.black.accuracy,
       opponent: game.white.name || "White",
@@ -412,7 +440,7 @@ function getGamePlayerSide(
       phase: game.black.phaseAccuracy,
     };
   }
-  if (matchesWhite && !matchesBlack) {
+  if (side === "w") {
     return {
       accuracy: game.white.accuracy,
       opponent: game.black.name || "Black",
@@ -455,6 +483,7 @@ export interface ComputeProgressMetricsInput {
   repertoireOverrides: Record<string, RepertoireCourseOverrides>;
   activityLog: ActivityLogState;
   linkedHandles?: Array<string | null | undefined>;
+  gamesScope?: "mine" | "all";
   today?: Date;
 }
 
@@ -470,18 +499,24 @@ export function computeProgressMetrics(
     repertoireOverrides,
     activityLog,
     linkedHandles = [],
+    gamesScope,
     today = new Date(),
   } = input;
 
-  const knownHandles = [
-    coachProfile?.lichessUsername,
-    coachProfile?.chessComUsername,
-    ...linkedHandles,
-  ]
-    .filter((h): h is string => typeof h === "string" && h.trim().length > 0)
-    .map((h) => h.trim().toLowerCase());
+  const knownHandles = Array.from(
+    new Set(
+      [
+        coachProfile?.lichessUsername,
+        coachProfile?.chessComUsername,
+        ...linkedHandles,
+      ]
+        .filter((h): h is string => typeof h === "string" && h.trim().length > 0)
+        .map((h) => h.trim().toLowerCase())
+    )
+  );
+  const hasLinkedAccounts = knownHandles.length > 0;
 
-  const validGames = (savedGames || [])
+  const allValidGames = (savedGames || [])
     .filter(
       (g) =>
         g &&
@@ -494,7 +529,24 @@ export function computeProgressMetrics(
     )
     .sort((a, b) => (a.analyzedAt || "").localeCompare(b.analyzedAt || ""));
 
-  const accuracyTrend: AccuracyTrendPoint[] = validGames.slice(-30).map((game) => {
+  const myGames = hasLinkedAccounts
+    ? allValidGames.filter((g) => matchGameUserSide(g, knownHandles) !== null)
+    : [];
+
+  const effectiveScope: "mine" | "all" =
+    gamesScope === "all"
+      ? "all"
+      : gamesScope === "mine"
+        ? hasLinkedAccounts
+          ? "mine"
+          : "all"
+        : hasLinkedAccounts
+          ? "mine"
+          : "all";
+
+  const scopedGames = effectiveScope === "mine" ? myGames : allValidGames;
+
+  const accuracyTrend: AccuracyTrendPoint[] = scopedGames.slice(-30).map((game) => {
     const side = getGamePlayerSide(game, knownHandles);
     return {
       date: (game.analyzedAt || "").slice(0, 10) || formatUtcDateKey(today),
@@ -506,12 +558,12 @@ export function computeProgressMetrics(
 
   const overallAccuracyPct = avgOrNull(accuracyTrend.map((p) => p.value));
 
-  // Phase accuracy strictly from coachProfile or saved games
+  // Phase accuracy strictly from coachProfile (for "mine") or scoped saved games
   const openingSamples: number[] = [];
   const middlegameSamples: number[] = [];
   const endgameSamples: number[] = [];
 
-  for (const game of validGames) {
+  for (const game of scopedGames) {
     const side = getGamePlayerSide(game, knownHandles);
     if (typeof side.phase?.opening === "number" && Number.isFinite(side.phase.opening)) {
       openingSamples.push(side.phase.opening);
@@ -524,19 +576,24 @@ export function computeProgressMetrics(
     }
   }
 
+  const useCoachPhase = effectiveScope === "mine";
+
   const openingScore =
+    useCoachPhase &&
     typeof coachProfile?.phaseAccuracy?.opening === "number" &&
     Number.isFinite(coachProfile.phaseAccuracy.opening)
       ? Math.max(0, Math.min(100, Math.round(coachProfile.phaseAccuracy.opening)))
       : avgOrNull(openingSamples);
 
   const middlegameScore =
+    useCoachPhase &&
     typeof coachProfile?.phaseAccuracy?.middlegame === "number" &&
     Number.isFinite(coachProfile.phaseAccuracy.middlegame)
       ? Math.max(0, Math.min(100, Math.round(coachProfile.phaseAccuracy.middlegame)))
       : avgOrNull(middlegameSamples);
 
   const endgameScore =
+    useCoachPhase &&
     typeof coachProfile?.phaseAccuracy?.endgame === "number" &&
     Number.isFinite(coachProfile.phaseAccuracy.endgame)
       ? Math.max(0, Math.min(100, Math.round(coachProfile.phaseAccuracy.endgame)))
@@ -678,5 +735,9 @@ export function computeProgressMetrics(
     weakestThemes,
     heatmapWeeks,
     heatmapTotalActions,
+    gamesScope: effectiveScope,
+    hasLinkedAccounts,
+    myGamesCount: myGames.length,
+    allGamesCount: allValidGames.length,
   };
 }

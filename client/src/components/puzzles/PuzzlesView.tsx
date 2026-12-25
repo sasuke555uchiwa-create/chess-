@@ -160,6 +160,7 @@ interface PuzzlesViewProps {
   onUpdatePuzzle: (updated: TacticalPuzzle) => void;
   onDeletePuzzle: (puzzleId: string) => void;
   onHarvestedPuzzles?: (extracted: TacticalPuzzle[]) => void | Promise<void>;
+  onPlayPositionVsBot?: (fen: string, title?: string) => void;
 }
 
 const LEGACY_PREVIEW_MAP: Partial<Record<UnifiedPuzzleThemeId, string>> = {
@@ -300,6 +301,7 @@ export function PuzzlesView({
   onUpdatePuzzle,
   onDeletePuzzle,
   onHarvestedPuzzles,
+  onPlayPositionVsBot,
 }: PuzzlesViewProps) {
   const { language, isRtl, t } = useLanguage();
   const [mode, setMode] = useState<PuzzlesHubMode>("themes");
@@ -2196,6 +2198,7 @@ export function PuzzlesView({
             animationsEnabled={animationsEnabled}
             showCoordinates={showCoordinates}
             onClose={() => setAnalysisOpen(false)}
+            onPlayFromFen={onPlayPositionVsBot}
           />
         )}
       </div>

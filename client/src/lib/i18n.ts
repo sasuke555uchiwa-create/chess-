@@ -834,6 +834,7 @@ const EN = {
   "playBot.confirm": "Confirm?",
   "playBot.startPlaying": "Start Playing",
   "playBot.settings": "Settings",
+  "playBot.sidebarBtn": "Play vs Bot",
 
   // Rich Multi-Theme Puzzles Hub
   "puzzles.hub.goalLabel": "Goal",
@@ -902,6 +903,7 @@ const EN = {
   "puzzles.analysis.whiteToMove": "White to move",
   "puzzles.analysis.blackToMove": "Black to move",
   "puzzles.analysis.solutionLabel": "Solution",
+  "puzzles.analysis.playFromHere": "Play From Here",
   "puzzles.difficulty.easier": "Easier",
   "puzzles.difficulty.normal": "Standard",
   "puzzles.difficulty.harder": "Harder",
@@ -1016,6 +1018,11 @@ const EN = {
   "progress.heatmap.subtitle": "{count} total reviews, puzzles, and lessons",
   "progress.heatmap.less": "Less",
   "progress.heatmap.more": "More",
+  "progress.scope.mine": "My Games",
+  "progress.scope.all": "All",
+  "progress.scope.label": "Accuracy scope",
+  "progress.trend.emptyMyGames": "No reviewed games match your linked usernames yet.",
+  "progress.trend.showAllBtn": "Show all games",
 } as const;
 
 export type TranslationKey = keyof typeof EN;
@@ -1842,6 +1849,7 @@ const FR: Record<TranslationKey, string> = {
   "playBot.confirm": "Confirmer ?",
   "playBot.startPlaying": "Commencer",
   "playBot.settings": "Réglages",
+  "playBot.sidebarBtn": "Jouer contre l'IA",
 
   // Rich Multi-Theme Puzzles Hub
   "puzzles.hub.goalLabel": "Objectif",
@@ -1910,6 +1918,7 @@ const FR: Record<TranslationKey, string> = {
   "puzzles.analysis.whiteToMove": "Trait aux Blancs",
   "puzzles.analysis.blackToMove": "Trait aux Noirs",
   "puzzles.analysis.solutionLabel": "Solution",
+  "puzzles.analysis.playFromHere": "Jouer d'ici",
   "puzzles.difficulty.easier": "Accessible",
   "puzzles.difficulty.normal": "Standard",
   "puzzles.difficulty.harder": "Difficile",
@@ -2024,6 +2033,11 @@ const FR: Record<TranslationKey, string> = {
   "progress.heatmap.subtitle": "{count} analyses, problèmes et leçons au total",
   "progress.heatmap.less": "Moins",
   "progress.heatmap.more": "Plus",
+  "progress.scope.mine": "Mes parties",
+  "progress.scope.all": "Toutes",
+  "progress.scope.label": "Filtre de précision",
+  "progress.trend.emptyMyGames": "Aucune partie analysée ne correspond à vos comptes liés.",
+  "progress.trend.showAllBtn": "Voir toutes",
 };
 
 const AR: Record<TranslationKey, string> = {
@@ -2848,6 +2862,7 @@ const AR: Record<TranslationKey, string> = {
   "playBot.confirm": "تأكيد؟",
   "playBot.startPlaying": "ابدأ اللعب",
   "playBot.settings": "الإعدادات",
+  "playBot.sidebarBtn": "العب ضد المحرك",
 
   // Rich Multi-Theme Puzzles Hub
   "puzzles.hub.goalLabel": "الهدف",
@@ -2916,6 +2931,7 @@ const AR: Record<TranslationKey, string> = {
   "puzzles.analysis.whiteToMove": "دور الأبيض",
   "puzzles.analysis.blackToMove": "دور الأسود",
   "puzzles.analysis.solutionLabel": "الحل",
+  "puzzles.analysis.playFromHere": "أكمل اللعب ضد المحرك",
   "puzzles.difficulty.easier": "أسهل",
   "puzzles.difficulty.normal": "متوازن",
   "puzzles.difficulty.harder": "أصعب",
@@ -3030,6 +3046,11 @@ const AR: Record<TranslationKey, string> = {
   "progress.heatmap.subtitle": "إجمالي {count} مراجعة ولغز ودرس",
   "progress.heatmap.less": "أقل",
   "progress.heatmap.more": "أكثر",
+  "progress.scope.mine": "مبارياتي",
+  "progress.scope.all": "الكل",
+  "progress.scope.label": "نطاق الدقة",
+  "progress.trend.emptyMyGames": "لا توجد مباريات مراجَعة تطابق حساباتك المرتبطة بعد.",
+  "progress.trend.showAllBtn": "عرض الكل",
 };
 
 export const TRANSLATIONS: Record<AppLanguage, Record<TranslationKey, string>> = {

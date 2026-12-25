@@ -106,6 +106,7 @@ export function ProgressDashboard({
 }: ProgressDashboardProps) {
   const prefersReducedMotion = useReducedMotion();
   const [trendMode, setTrendMode] = useState<"accuracy" | "rating">("accuracy");
+  const [gamesScope, setGamesScope] = useState<"mine" | "all">("mine");
 
   const metrics = useMemo(
     () =>
@@ -118,6 +119,7 @@ export function ProgressDashboard({
         repertoireOverrides,
         activityLog,
         linkedHandles,
+        gamesScope,
       }),
     [
       coachProfile,
@@ -128,6 +130,7 @@ export function ProgressDashboard({
       repertoireOverrides,
       activityLog,
       linkedHandles,
+      gamesScope,
     ]
   );
 
@@ -185,7 +188,42 @@ export function ProgressDashboard({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {metrics.hasLinkedAccounts && (
+            <div
+              role="group"
+              aria-label={t("progress.scope.label")}
+              data-testid="progress-scope-toggle"
+              className="inline-flex items-center rounded-lg border border-white/[0.09] bg-[#1A1916] p-0.5"
+            >
+              <button
+                type="button"
+                aria-pressed={metrics.gamesScope === "mine"}
+                data-testid="progress-scope-mine"
+                onClick={() => setGamesScope("mine")}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  metrics.gamesScope === "mine"
+                    ? "bg-[#81B64C] text-[#141711]"
+                    : "text-[var(--text-muted)] hover:text-white"
+                }`}
+              >
+                {t("progress.scope.mine")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={metrics.gamesScope === "all"}
+                data-testid="progress-scope-all"
+                onClick={() => setGamesScope("all")}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  metrics.gamesScope === "all"
+                    ? "bg-[#8B95F6] text-[#141711]"
+                    : "text-[var(--text-muted)] hover:text-white"
+                }`}
+              >
+                {t("progress.scope.all")}
+              </button>
+            </div>
+          )}
           <button
             type="button"
             onClick={onNavigateAnalyze}
@@ -516,11 +554,22 @@ export function ProgressDashboard({
 
           {trendMode === "accuracy" ? (
             metrics.accuracyTrend.length === 0 ? (
-              <div className="flex-1 min-h-[260px] flex flex-col items-center justify-center text-center gap-2 px-4">
+              <div className="flex-1 min-h-[260px] flex flex-col items-center justify-center text-center gap-2.5 px-4">
                 <Target className="w-7 h-7 text-[#81B64C]/50" />
-                <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-[300px]">
-                  {t("progress.trend.emptyAccuracy")}
+                <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-[320px]">
+                  {metrics.gamesScope === "mine" && metrics.allGamesCount > 0
+                    ? t("progress.trend.emptyMyGames")
+                    : t("progress.trend.emptyAccuracy")}
                 </p>
+                {metrics.gamesScope === "mine" && metrics.allGamesCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setGamesScope("all")}
+                    className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-white transition-colors"
+                  >
+                    {t("progress.trend.showAllBtn")}
+                  </button>
+                )}
               </div>
             ) : (
               <div className="w-full h-[268px]" dir="ltr">
