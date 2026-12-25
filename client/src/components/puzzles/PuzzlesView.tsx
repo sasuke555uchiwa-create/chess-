@@ -55,16 +55,20 @@ import {
   enqueuePrefetchPuzzle,
   fetchDailyPuzzle,
   fetchNextRatedPuzzle,
+  fetchPuzzleBatch,
   getDailyFallbackPuzzle,
   getDifficultyFromRating,
   getPrefetchQueueKey,
   getRecommendedOpeningTagsFromProfile,
   getRecommendedUnifiedThemes,
+  getShardForTheme,
   getUtcDateKey,
+  loadAllPuzzleShards,
   loadExtraSeedPuzzles,
   loadLocalPuzzleActivity,
   loadLocalSeenPuzzleIds,
   loadLocalThemeDecks,
+  loadPuzzleShard,
   mergePuzzlePools,
   mergeSeenPuzzleIds,
   saveLocalPuzzleActivity,
@@ -76,6 +80,15 @@ import {
   type ThemeDeckMap,
   type UnifiedPuzzleThemeId,
 } from "@/lib/puzzleSources";
+import {
+  vaultGetAllPuzzles,
+  vaultGetScannedGameIds,
+  vaultGetSeenIds,
+  vaultMarkGamesScanned,
+  vaultMarkSeenIds,
+  vaultPutPuzzles,
+  vaultRemoveSeenIds,
+} from "@/lib/puzzleVault";
 import { getLocalizedCopy } from "@/lib/openingCourses";
 import {
   playChessSound,
@@ -83,7 +96,17 @@ import {
   type PieceStyleKey,
   type SoundPackKey,
 } from "@/lib/preferences";
-import { isPuzzleDue } from "@/lib/puzzleExtractor";
+import {
+  convertTacticalToUnifiedPuzzle,
+  extractHighImpactBlunderPuzzles,
+  isPuzzleDue,
+} from "@/lib/puzzleExtractor";
+import { analyzeGameWithStockfish, getSharedStockfishEngine } from "@/lib/chessEngine";
+import {
+  fetchChessComLinkedGames,
+  fetchLichessUserGames,
+  loadCachedLinkedGames,
+} from "@/lib/externalChessApi";
 import { ChessBoard } from "@/components/ChessBoard";
 import {
   MiniChessBoard,
@@ -104,6 +127,8 @@ type SolverStatus = "playing" | "wrong" | "solved" | "revealed";
 interface PuzzlesViewProps {
   puzzles: TacticalPuzzle[];
   coachProfile: CoachPlayerProfile | null;
+  linkedLichessUsername?: string | null;
+  linkedChessComUsername?: string | null;
   themeKey: BoardThemeKey;
   pieceStyle: PieceStyleKey;
   soundPack: SoundPackKey;
@@ -118,6 +143,7 @@ interface PuzzlesViewProps {
   onRushFocusChange?: (focused: boolean) => void;
   onUpdatePuzzle: (updated: TacticalPuzzle) => void;
   onDeletePuzzle: (puzzleId: string) => void;
+  onHarvestedPuzzles?: (extracted: TacticalPuzzle[]) => void | Promise<void>;
 }
 
 const LEGACY_PREVIEW_MAP: Partial<Record<UnifiedPuzzleThemeId, string>> = {
@@ -238,6 +264,8 @@ function getThemeCardPreview(
 export function PuzzlesView({
   puzzles,
   coachProfile,
+  linkedLichessUsername,
+  linkedChessComUsername,
   themeKey,
   pieceStyle,
   soundPack,
@@ -252,6 +280,7 @@ export function PuzzlesView({
   onRushFocusChange,
   onUpdatePuzzle,
   onDeletePuzzle,
+  onHarvestedPuzzles,
 }: PuzzlesViewProps) {
   const { language, isRtl, t } = useLanguage();
   const [mode, setMode] = useState<PuzzlesHubMode>("themes");
@@ -328,22 +357,43 @@ export function PuzzlesView({
   const solvedSet = useMemo(() => new Set(solvedIds), [solvedIds]);
   const [ratingDelta, setRatingDelta] = useState<number | null>(null);
 
-  // Lazy-loaded extra verified seed pool (/data/puzzles-extra.json)
+  // Lazy-loaded verified seed banks (/data/puzzles-extra.json + 4 shards) + IndexedDB Vault
   const [extraSeedPuzzles, setExtraSeedPuzzles] = useState<UnifiedPuzzle[]>([]);
+  const [shardSeedPuzzles, setShardSeedPuzzles] = useState<UnifiedPuzzle[]>([]);
+  const [vaultPuzzles, setVaultPuzzles] = useState<UnifiedPuzzle[]>([]);
+  const [vaultSeenVersion, setVaultSeenVersion] = useState(0);
+  const batchTopUpInFlightRef = useRef<Set<string>>(new Set());
+  const [harvesting, setHarvesting] = useState(false);
+  const [harvestProgress, setHarvestProgress] = useState<{ current: number; total: number } | null>(null);
+
   useEffect(() => {
     let active = true;
     void loadExtraSeedPuzzles().then((loaded) => {
       if (active && loaded.length > 0) setExtraSeedPuzzles(loaded);
+    });
+    void loadAllPuzzleShards().then((loaded) => {
+      if (active && loaded.length > 0) setShardSeedPuzzles(loaded);
+    });
+    void vaultGetAllPuzzles().then((stored) => {
+      if (active && stored.length > 0) setVaultPuzzles(stored);
+    });
+    void vaultGetSeenIds().then((storedSeen) => {
+      if (!active || storedSeen.length === 0) return;
+      const merged = mergeSeenPuzzleIds(storedSeen, seenIdsRef.current);
+      seenIdsRef.current = merged;
+      saveLocalSeenPuzzleIds(merged);
+      setVaultSeenVersion((v) => v + 1);
     });
     return () => {
       active = false;
     };
   }, []);
 
-  const allSeedPuzzles = useMemo(
-    () => mergePuzzlePools(SEED_PUZZLES, extraSeedPuzzles),
-    [extraSeedPuzzles]
-  );
+  const allSeedPuzzles = useMemo(() => {
+    const withExtra = mergePuzzlePools(SEED_PUZZLES, extraSeedPuzzles);
+    const withShards = mergePuzzlePools(withExtra, shardSeedPuzzles);
+    return mergePuzzlePools(withShards, vaultPuzzles);
+  }, [extraSeedPuzzles, shardSeedPuzzles, vaultPuzzles]);
 
   // Persistent zero-repeat seenPuzzleIds & per-theme shuffled unseen decks
   const seenIdsRef = useRef<string[]>(
@@ -361,6 +411,9 @@ export function PuzzlesView({
     );
     seenIdsRef.current = merged;
     saveLocalSeenPuzzleIds(merged);
+    if (merged.length > 0) {
+      void vaultMarkSeenIds(merged.slice(-50));
+    }
   }, [activity.seenPuzzleIds, activity.attemptedIds]);
 
   const markPuzzleSeen = useCallback(
@@ -369,9 +422,165 @@ export function PuzzlesView({
       const merged = mergeSeenPuzzleIds([puzzleId], seenIdsRef.current);
       seenIdsRef.current = merged;
       saveLocalSeenPuzzleIds(merged);
+      void vaultMarkSeenIds([puzzleId]);
+      setVaultSeenVersion((v) => v + 1);
     },
     []
   );
+
+  // Silent background batch top-up when unseen count drops below 5 for a theme
+  const maybeTopUpThemeBatch = useCallback(
+    (themeId: UnifiedPuzzleThemeId | null, currentPool: readonly UnifiedPuzzle[]) => {
+      const key = themeId ?? "mix";
+      if (batchTopUpInFlightRef.current.has(key)) return;
+      const seenSet = new Set(seenIdsRef.current);
+      const unseenCount = currentPool.filter((p) => !seenSet.has(p.id)).length;
+      if (unseenCount >= 5) return;
+
+      batchTopUpInFlightRef.current.add(key);
+      const curRating = ratingRef.current;
+      void fetchPuzzleBatch({
+        theme: key,
+        minRating: Math.max(600, curRating - 350),
+        maxRating: Math.min(3200, curRating + 350),
+        count: 20,
+        excludeIds: [...seenIdsRef.current, ...solvedIdsRef.current],
+        timeoutMs: PUZZLE_FETCH_TIMEOUT_MS,
+      })
+        .then(async (batch) => {
+          if (batch.puzzles.length > 0) {
+            await vaultPutPuzzles(batch.puzzles);
+            if (isMountedRef.current) {
+              setVaultPuzzles((prev) => mergePuzzlePools(prev, batch.puzzles));
+            }
+          }
+        })
+        .catch(() => {
+          // strictly silent background refill
+        })
+        .finally(() => {
+          batchTopUpInFlightRef.current.delete(key);
+        });
+    },
+    []
+  );
+
+  const handleHarvestFromMyGames = useCallback(async () => {
+    if (harvesting) return;
+    const liUser = linkedLichessUsername?.trim() || "";
+    const ccUser = linkedChessComUsername?.trim() || "";
+    if (!liUser && !ccUser) {
+      toast.info(t("puzzles.harvest.noneLinked"));
+      return;
+    }
+
+    setHarvesting(true);
+    setHarvestProgress(null);
+    try {
+      const scannedIds = await vaultGetScannedGameIds();
+      const fetchedGames = [];
+
+      // Reuse cached games first so harvesting works immediately when offline or rate-limited
+      const cachedLi = liUser ? loadCachedLinkedGames("lichess", liUser) : [];
+      const cachedCc = ccUser ? loadCachedLinkedGames("chesscom", ccUser) : [];
+      for (const g of [...cachedLi, ...cachedCc]) {
+        if (g.id && !scannedIds.has(g.id)) fetchedGames.push(g);
+      }
+
+      if (liUser) {
+        try {
+          const liGames = await fetchLichessUserGames(liUser, 15);
+          for (const g of liGames) {
+            if (g.id && !scannedIds.has(g.id) && !fetchedGames.some((x) => x.id === g.id)) {
+              fetchedGames.push(g);
+            }
+          }
+        } catch {
+          // continue with Chess.com or cached games
+        }
+      }
+      if (ccUser) {
+        try {
+          const ccGames = await fetchChessComLinkedGames(ccUser, 15);
+          for (const g of ccGames) {
+            if (g.id && !scannedIds.has(g.id) && !fetchedGames.some((x) => x.id === g.id)) {
+              fetchedGames.push(g);
+            }
+          }
+        } catch {
+          // continue with available games
+        }
+      }
+
+      const toScan = fetchedGames.filter((g) => g.pgn && g.pgn.trim().length > 20).slice(0, 3);
+      if (toScan.length === 0) {
+        toast.info(t("puzzles.harvest.noNew"));
+        return;
+      }
+
+      const engine = getSharedStockfishEngine();
+      const allExtracted: TacticalPuzzle[] = [];
+      const scannedNow: string[] = [];
+
+      for (let i = 0; i < toScan.length; i++) {
+        if (!isMountedRef.current) break;
+        const game = toScan[i];
+        setHarvestProgress({ current: i + 1, total: toScan.length });
+        try {
+          const review = await analyzeGameWithStockfish(game.pgn, {
+            depth: 9,
+            mode: "standard",
+            language,
+            engine,
+          });
+          const extracted = extractHighImpactBlunderPuzzles(review, {
+            playerColor: game.userColor,
+            minWinDrop: 15,
+            maxPuzzles: 4,
+          });
+          allExtracted.push(...extracted);
+          scannedNow.push(game.id);
+        } catch {
+          // skip unreadable game safely
+        }
+      }
+
+      if (scannedNow.length > 0) {
+        await vaultMarkGamesScanned(
+          scannedNow,
+          toScan[0]?.platform === "chesscom" ? "chesscom" : "lichess"
+        );
+      }
+
+      if (allExtracted.length > 0) {
+        const unified = allExtracted.map(convertTacticalToUnifiedPuzzle);
+        await vaultPutPuzzles(unified);
+        if (isMountedRef.current) {
+          setVaultPuzzles((prev) => mergePuzzlePools(prev, unified));
+        }
+        await onHarvestedPuzzles?.(allExtracted);
+        toast.success(
+          t("puzzles.harvest.done")
+            .replace("{count}", String(allExtracted.length))
+            .replace("{games}", String(scannedNow.length))
+        );
+      } else {
+        toast.info(t("puzzles.harvest.noNew"));
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setHarvesting(false);
+        setHarvestProgress(null);
+      }
+    }
+  }, [
+    harvesting,
+    linkedLichessUsername,
+    linkedChessComUsername,
+    language,
+    onHarvestedPuzzles,
+    t,
+  ]);
 
   // Daily puzzle state
   const todayKey = useMemo(() => getUtcDateKey(), []);
@@ -699,12 +908,14 @@ export function PuzzlesView({
   const drawFromSeedDeck = useCallback(
     (
       deckKey: string,
-      pool: readonly UnifiedPuzzle[]
+      pool: readonly UnifiedPuzzle[],
+      themeIdForTopUp?: UnifiedPuzzleThemeId | null
     ): UnifiedPuzzle | null => {
       if (pool.length === 0) return null;
+      const poolIds = pool.map((p) => p.id);
       const res = drawNextFromThemeDeck({
         themeKey: deckKey,
-        poolIds: pool.map((p) => p.id),
+        poolIds,
         seenIds: seenIdsRef.current,
         decks: themeDecksRef.current,
         markDrawnAsSeen: true,
@@ -714,19 +925,30 @@ export function PuzzlesView({
       seenIdsRef.current = res.nextSeenIds;
       saveLocalSeenPuzzleIds(res.nextSeenIds);
       if (res.recycled) {
+        void vaultRemoveSeenIds(poolIds);
         toast.info(t("puzzles.hub.themeRecycled"));
+      } else if (res.puzzleId) {
+        void vaultMarkSeenIds([res.puzzleId]);
       }
+      setVaultSeenVersion((v) => v + 1);
+      maybeTopUpThemeBatch(themeIdForTopUp ?? null, pool);
       if (!res.puzzleId) return null;
       return pool.find((p) => p.id === res.puzzleId) ?? pool[0] ?? null;
     },
-    [t]
+    [t, maybeTopUpThemeBatch]
   );
 
   const openThemeQueue = useCallback(
     (themeId: UnifiedPuzzleThemeId) => {
+      // Ensure this theme's shard is requested eagerly if not warmed yet
+      void loadPuzzleShard(getShardForTheme(themeId)).then((loaded) => {
+        if (isMountedRef.current && loaded.length > 0) {
+          setShardSeedPuzzles((prev) => mergePuzzlePools(prev, loaded));
+        }
+      });
       const pool = seedByTheme.get(themeId) ?? [];
       if (pool.length === 0) return;
-      const picked = drawFromSeedDeck(`theme:${themeId}`, pool);
+      const picked = drawFromSeedDeck(`theme:${themeId}`, pool, themeId);
       if (!picked) return;
       const meta = PUZZLE_THEME_CATALOG.find((m) => m.id === themeId);
       setActiveThemeId(themeId);
@@ -740,8 +962,16 @@ export function PuzzlesView({
       setRatingDelta(null);
       loadUnifiedPuzzle(picked);
       schedulePrefetch(themeId);
+      maybeTopUpThemeBatch(themeId, pool);
     },
-    [seedByTheme, drawFromSeedDeck, language, loadUnifiedPuzzle, schedulePrefetch]
+    [
+      seedByTheme,
+      drawFromSeedDeck,
+      language,
+      loadUnifiedPuzzle,
+      schedulePrefetch,
+      maybeTopUpThemeBatch,
+    ]
   );
 
   const openOpeningQueue = useCallback(
@@ -1184,7 +1414,7 @@ export function PuzzlesView({
           ? activeQueue
           : allSeedPuzzles;
       const picked =
-        drawFromSeedDeck(deckKey, pool) ??
+        drawFromSeedDeck(deckKey, pool, activeThemeId) ??
         selectLocalSeedPuzzles({
           theme: activeThemeId,
           excludeIds: excludeSet,
@@ -1199,6 +1429,7 @@ export function PuzzlesView({
         loadUnifiedPuzzle(picked);
       }
       schedulePrefetch(activeThemeId);
+      maybeTopUpThemeBatch(activeThemeId, pool);
     } finally {
       setLoadingNextLive(false);
     }
@@ -1218,6 +1449,7 @@ export function PuzzlesView({
     rating,
     loadUnifiedPuzzle,
     schedulePrefetch,
+    maybeTopUpThemeBatch,
   ]);
 
   const handleRetryCurrent = useCallback(() => {
@@ -1239,6 +1471,12 @@ export function PuzzlesView({
     () => allSeedPuzzles.filter((p) => solvedSet.has(p.id)).length,
     [allSeedPuzzles, solvedSet]
   );
+
+  const localVaultAvailableCount = useMemo(() => {
+    void vaultSeenVersion;
+    const seenSet = new Set(seenIdsRef.current);
+    return allSeedPuzzles.filter((p) => !seenSet.has(p.id)).length;
+  }, [allSeedPuzzles, vaultSeenVersion]);
 
   // =================== PUZZLE RUSH / SURVIVAL MODE ===================
   if (rushMode !== null) {
@@ -1761,11 +1999,31 @@ export function PuzzlesView({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0" dir="ltr">
-            <Target className="w-4 h-4 text-[var(--text-muted)] hidden sm:block" />
-            <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
-              {rating} / {milestone.nextMilestone}
-            </span>
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            <div className="flex items-center gap-1.5" dir="ltr">
+              <Target className="w-4 h-4 text-[var(--text-muted)] hidden sm:block" />
+              <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
+                {rating} / {milestone.nextMilestone}
+              </span>
+            </div>
+            <div
+              data-testid="puzzle-vault-counter"
+              className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]"
+            >
+              <span className="font-medium text-[#A7E16C]">
+                {t("puzzles.vault.inventory").replace(
+                  "{count}",
+                  String(localVaultAvailableCount)
+                )}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">
+                {t("puzzles.vault.solved").replace(
+                  "{count}",
+                  String(solvedSet.size)
+                )}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -1948,21 +2206,45 @@ export function PuzzlesView({
 
       {/* Mode Content */}
       {mode === "blunders" ? (
-        <PuzzleTrainerModal
-          open={true}
-          embedded={true}
-          puzzles={puzzles}
-          themeKey={themeKey}
-          pieceStyle={pieceStyle}
-          soundPack={soundPack}
-          soundEnabled={soundEnabled}
-          animationsEnabled={animationsEnabled}
-          showCoordinates={showCoordinates}
-          isSignedIn={isSignedIn}
-          onClose={() => setMode("themes")}
-          onUpdatePuzzle={handleWrappedUpdatePuzzle}
-          onDeletePuzzle={onDeletePuzzle}
-        />
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              data-testid="harvest-my-games-btn"
+              disabled={harvesting}
+              onClick={() => void handleHarvestFromMyGames()}
+              className="px-3.5 py-2 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-60 text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors shadow-sm"
+            >
+              {harvesting ? (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              ) : (
+                <Sparkles className="w-4 h-4 shrink-0" />
+              )}
+              <span>
+                {harvesting && harvestProgress
+                  ? t("puzzles.harvest.loading")
+                      .replace("{current}", String(harvestProgress.current))
+                      .replace("{total}", String(harvestProgress.total))
+                  : t("puzzles.harvest.btn")}
+              </span>
+            </button>
+          </div>
+          <PuzzleTrainerModal
+            open={true}
+            embedded={true}
+            puzzles={puzzles}
+            themeKey={themeKey}
+            pieceStyle={pieceStyle}
+            soundPack={soundPack}
+            soundEnabled={soundEnabled}
+            animationsEnabled={animationsEnabled}
+            showCoordinates={showCoordinates}
+            isSignedIn={isSignedIn}
+            onClose={() => setMode("themes")}
+            onUpdatePuzzle={handleWrappedUpdatePuzzle}
+            onDeletePuzzle={onDeletePuzzle}
+          />
+        </div>
       ) : mode === "openings" ? (
         <>
           <div className="flex items-center justify-between px-0.5">

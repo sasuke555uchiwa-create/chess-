@@ -244,6 +244,92 @@ export function getCachedExtraSeedPuzzles(): UnifiedPuzzle[] {
   return extraPuzzlesCache ?? [];
 }
 
+export type PuzzleShardName = "tactics" | "mates" | "endgames" | "openings";
+
+export const ALL_PUZZLE_SHARDS: readonly PuzzleShardName[] = [
+  "tactics",
+  "mates",
+  "endgames",
+  "openings",
+];
+
+const shardPromises = new Map<PuzzleShardName, Promise<UnifiedPuzzle[]>>();
+const shardCaches = new Map<PuzzleShardName, UnifiedPuzzle[]>();
+
+export function getShardForTheme(themeId: string | null | undefined): PuzzleShardName {
+  if (!themeId) return "tactics";
+  if (
+    themeId === "mateIn1" ||
+    themeId === "mateIn2" ||
+    themeId === "mateIn3" ||
+    themeId === "backRankMate" ||
+    themeId === "smotheredMate"
+  ) {
+    return "mates";
+  }
+  if (
+    themeId === "passedPawn" ||
+    themeId === "bishopEndgame" ||
+    themeId === "rookEndgame" ||
+    themeId === "zugzwang"
+  ) {
+    return "endgames";
+  }
+  if (themeId === "attackingF2F7") {
+    return "openings";
+  }
+  return "tactics";
+}
+
+/**
+ * Lazy-load a single verified JSON shard from `/data/puzzles/{shard}.json`.
+ * Never inflates the initial JS bundle.
+ */
+export async function loadPuzzleShard(shard: PuzzleShardName): Promise<UnifiedPuzzle[]> {
+  const cached = shardCaches.get(shard);
+  if (cached) return cached;
+  if (typeof fetch !== "function" || typeof window === "undefined") {
+    return [];
+  }
+  let promise = shardPromises.get(shard);
+  if (!promise) {
+    promise = fetch(`/data/puzzles/${shard}.json`, {
+      cache: "force-cache",
+    })
+      .then(async (res) => {
+        if (!res.ok) return [];
+        const data = (await res.json()) as unknown;
+        if (!Array.isArray(data)) return [];
+        const valid = data.filter(isValidUnifiedPuzzleShape);
+        shardCaches.set(shard, valid);
+        return valid;
+      })
+      .catch(() => {
+        shardPromises.delete(shard);
+        return [];
+      });
+    shardPromises.set(shard, promise);
+  }
+  return promise;
+}
+
+/**
+ * Lazy-load all 4 verified JSON shards in parallel (non-blocking background warm-up).
+ */
+export async function loadAllPuzzleShards(): Promise<UnifiedPuzzle[]> {
+  const results = await Promise.all(ALL_PUZZLE_SHARDS.map((s) => loadPuzzleShard(s)));
+  return results.flat();
+}
+
+export function getCachedShardPuzzles(): UnifiedPuzzle[] {
+  const out: UnifiedPuzzle[] = [];
+  for (const s of ALL_PUZZLE_SHARDS) {
+    const cached = shardCaches.get(s);
+    if (cached) out.push(...cached);
+  }
+  return out;
+}
+
 /**
  * Merge base SEED_PUZZLES and extra seed puzzles without duplicate IDs.
  */

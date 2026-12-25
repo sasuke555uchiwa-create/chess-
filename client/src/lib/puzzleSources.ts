@@ -5,6 +5,8 @@ import type {
   DailyPuzzleStatus,
   PuzzleActivityState,
   PuzzleApiResponse,
+  PuzzleBatchRequest,
+  PuzzleBatchResponse,
   PuzzleDifficulty,
   UnifiedPuzzle,
 } from "@shared/chess";
@@ -12,20 +14,26 @@ import { SEED_PUZZLES } from "@/data/seedPuzzles";
 import type { LocalizedCopy } from "./openingCourses";
 import {
   getCachedExtraSeedPuzzles,
+  getCachedShardPuzzles,
   mergePuzzlePools,
   mergeSeenPuzzleIds,
   sanitizeSeenPuzzleIds,
 } from "./puzzleDeck";
 
 export {
+  ALL_PUZZLE_SHARDS,
   MAX_SEEN_PUZZLE_IDS,
   SEEN_PUZZLES_STORAGE_KEY,
   THEME_DECK_STORAGE_KEY,
   drawNextFromThemeDeck,
   getCachedExtraSeedPuzzles,
+  getCachedShardPuzzles,
+  getShardForTheme,
+  loadAllPuzzleShards,
   loadExtraSeedPuzzles,
   loadLocalSeenPuzzleIds,
   loadLocalThemeDecks,
+  loadPuzzleShard,
   mergePuzzlePools,
   mergeSeenPuzzleIds,
   sanitizeSeenPuzzleIds,
@@ -33,7 +41,7 @@ export {
   saveLocalThemeDecks,
   shuffleArray,
 } from "./puzzleDeck";
-export type { DrawFromDeckResult, ThemeDeckMap } from "./puzzleDeck";
+export type { DrawFromDeckResult, PuzzleShardName, ThemeDeckMap } from "./puzzleDeck";
 
 export type UnifiedPuzzleThemeId =
   | "fork"
@@ -558,7 +566,12 @@ export function applyPuzzleSetupMove(puzzle: UnifiedPuzzle): PuzzleSetupResult {
 export function getCombinedSeedPuzzles(
   extraPool?: readonly UnifiedPuzzle[]
 ): UnifiedPuzzle[] {
-  return mergePuzzlePools(SEED_PUZZLES, extraPool ?? getCachedExtraSeedPuzzles());
+  const basePlusExtra = mergePuzzlePools(
+    SEED_PUZZLES,
+    extraPool ?? getCachedExtraSeedPuzzles()
+  );
+  if (extraPool) return basePlusExtra;
+  return mergePuzzlePools(basePlusExtra, getCachedShardPuzzles());
 }
 
 export function selectLocalSeedPuzzles(options: {
@@ -609,6 +622,7 @@ export function getSeedPuzzleById(id: string): UnifiedPuzzle | null {
   return (
     SEED_PUZZLES.find((p) => p.id === id) ??
     getCachedExtraSeedPuzzles().find((p) => p.id === id) ??
+    getCachedShardPuzzles().find((p) => p.id === id) ??
     null
   );
 }
@@ -832,6 +846,88 @@ export async function fetchNextRatedPuzzle(options: {
   return {
     puzzle: fallback ?? SEED_PUZZLES[0],
     live: false,
+  };
+}
+
+/**
+ * Fetch a batch of up to 25 fresh, unseen puzzles from `POST /api/puzzles/batch`.
+ * Uses a strict 4s timeout budget and returns an empty array gracefully on failure.
+ */
+export async function fetchPuzzleBatch(options: {
+  theme?: UnifiedPuzzleThemeId | "mix" | string | null;
+  minRating?: number;
+  maxRating?: number;
+  count?: number;
+  excludeIds?: readonly string[];
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}): Promise<PuzzleBatchResponse> {
+  const {
+    theme = "mix",
+    minRating = 600,
+    maxRating = 3200,
+    count = 20,
+    excludeIds = [],
+    signal,
+    timeoutMs = PUZZLE_FETCH_TIMEOUT_MS,
+  } = options;
+
+  const themeMeta =
+    theme && theme !== "mix"
+      ? PUZZLE_THEME_CATALOG.find((t) => t.id === theme)
+      : undefined;
+  const payload: PuzzleBatchRequest = {
+    theme: theme ?? themeMeta?.id ?? "mix",
+    minRating: Math.max(600, Math.min(3200, Math.round(minRating))),
+    maxRating: Math.max(600, Math.min(3200, Math.round(maxRating))),
+    count: Math.max(1, Math.min(25, Math.round(count))),
+    excludeIds: excludeIds.slice(-1500),
+  };
+
+  const combined = createCombinedTimeoutSignal(signal, timeoutMs);
+  try {
+    const res = await fetch("/api/puzzles/batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: combined.signal,
+    });
+    if (res.ok) {
+      const json = (await res.json()) as Partial<PuzzleBatchResponse>;
+      const puzzles = Array.isArray(json.puzzles)
+        ? json.puzzles.filter(
+            (p): p is UnifiedPuzzle =>
+              Boolean(p && typeof p.id === "string" && p.fen && Array.isArray(p.moves) && p.moves.length >= 2)
+          )
+        : [];
+      return {
+        puzzles,
+        theme: typeof json.theme === "string" ? json.theme : payload.theme ?? "mix",
+        mixFallback: Boolean(json.mixFallback),
+        poolSize: typeof json.poolSize === "number" ? json.poolSize : puzzles.length,
+        rateLimited: Boolean(json.rateLimited),
+        sources: json.sources ?? {},
+      };
+    }
+  } catch (err) {
+    if (
+      !combined.didTimeout() &&
+      signal?.aborted &&
+      err instanceof Error &&
+      err.name === "AbortError"
+    ) {
+      throw err;
+    }
+  } finally {
+    combined.cleanup();
+  }
+
+  return {
+    puzzles: [],
+    theme: payload.theme ?? "mix",
+    mixFallback: false,
+    poolSize: 0,
+    sources: {},
   };
 }
 

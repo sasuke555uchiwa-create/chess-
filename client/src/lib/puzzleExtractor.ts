@@ -456,3 +456,95 @@ export function deleteLocalPuzzle(puzzleId: string): TacticalPuzzle[] {
   return next;
 }
 
+/**
+ * Extract only high-impact personal blunder/miss puzzles (`winDrop >= minWinDrop`, default 15%).
+ * Optionally filters to a single player color so harvested batches train the user's own mistakes.
+ */
+export function extractHighImpactBlunderPuzzles(
+  review: GameReviewResult,
+  options?: {
+    playerColor?: "w" | "b" | null;
+    minWinDrop?: number;
+    maxPuzzles?: number;
+  }
+): TacticalPuzzle[] {
+  if (!review || !Array.isArray(review.moves)) return [];
+  const minWinDrop = options?.minWinDrop ?? 15;
+  const maxPuzzles = options?.maxPuzzles ?? 4;
+  const colorFilter = options?.playerColor ?? null;
+  if (maxPuzzles <= 0) return [];
+
+  const gameTitle = `${review.white.name || "White"} × ${review.black.name || "Black"}`.slice(
+    0,
+    240
+  );
+  const createdAt = review.analyzedAt || new Date().toISOString();
+  const candidates: Array<{ puzzle: TacticalPuzzle; winDrop: number }> = [];
+  const seenIds = new Set<string>();
+
+  for (const move of review.moves) {
+    if (colorFilter && move.color !== colorFilter) continue;
+    if (move.classification !== "blunder" && move.classification !== "miss") continue;
+    if (!move.bestMoveUci || !move.bestMoveSan) continue;
+    if (move.bestMoveUci.length < 4 || move.bestMoveUci === move.uci) continue;
+    if (!move.fenBefore || move.fenBefore.length < 10) continue;
+
+    const { winDrop, cpSwing } = computePlayerWinDropAndCpSwing(move);
+    if (winDrop < minWinDrop) continue;
+
+    const id = computePuzzleId(move.fenBefore, move.bestMoveUci, move.san);
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    candidates.push({
+      winDrop,
+      puzzle: {
+        id,
+        fenBefore: move.fenBefore.slice(0, 120),
+        bestMoveUci: move.bestMoveUci.slice(0, 10),
+        bestMoveSan: move.bestMoveSan.slice(0, 24),
+        playedSan: move.san.slice(0, 24),
+        classification: move.classification,
+        evalSwing: Math.min(
+          10000,
+          Math.max(0, Math.round(cpSwing > 0 ? cpSwing : winDrop * 10))
+        ),
+        gameTitle,
+        createdAt: createdAt.slice(0, 64),
+        attempts: 0,
+        solved: false,
+        nextReviewAt: createdAt.slice(0, 64),
+        ply: move.ply,
+        color: move.color,
+        pvLine:
+          Array.isArray(move.pvSan) && move.pvSan.length > 0
+            ? move.pvSan.slice(0, 4).map((s) => s.slice(0, 24))
+            : undefined,
+      },
+    });
+  }
+
+  candidates.sort((a, b) => b.winDrop - a.winDrop);
+  return candidates.slice(0, maxPuzzles).map((c) => c.puzzle);
+}
+
+/**
+ * Convert a personal TacticalPuzzle into a UnifiedPuzzle tagged `my_games` for vault storage.
+ */
+export function convertTacticalToUnifiedPuzzle(
+  puzzle: TacticalPuzzle
+): import("@shared/chess").UnifiedPuzzle {
+  return {
+    id: `mg_${puzzle.id}`,
+    fen: puzzle.fenBefore,
+    moves: ["", puzzle.bestMoveUci.toLowerCase()],
+    rating: Math.max(900, Math.min(2200, Math.round(1150 + puzzle.evalSwing / 6))),
+    themes: ["advantage", "defensiveMove"],
+    openingTags: [],
+    title: puzzle.gameTitle,
+    source: "my_games",
+    sourceTag: "my_games",
+  };
+}
+
+

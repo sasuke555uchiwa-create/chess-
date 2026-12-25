@@ -22,6 +22,7 @@ import {
   type MoveClassification,
   type PlayerProfileInfo,
   type PuzzleApiResponse,
+  type PuzzleBatchResponse,
   type TablebaseMove,
   type TablebaseResponse,
   type TacticalMotifSummary,
@@ -62,6 +63,7 @@ import {
   sanitizePuzzleDifficulty,
   SerializedApiQueue,
 } from "../lichessProxyHelper";
+import { ServerPuzzlePool } from "../puzzlePool";
 import { createRateLimiter } from "../rateLimiter";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -83,6 +85,11 @@ const playerProfileCache = new Map<string, PlayerProfileInfo>();
 // Shared serialized outbound queues to respect Lichess API rate limits
 const lichessExplorerQueue = new SerializedApiQueue(180);
 const lichessPuzzleQueue = new SerializedApiQueue(220);
+const serverPuzzlePool = new ServerPuzzlePool({
+  projectRoot,
+  queue: lichessPuzzleQueue,
+  userAgent: USER_AGENT,
+});
 
 function setBoundedCache<K, V>(map: Map<K, V>, key: K, val: V, limit: number) {
   if (map.has(key)) map.delete(key);
@@ -1424,6 +1431,56 @@ export function createApp() {
       fallback: true,
       rateLimited,
     } satisfies PuzzleApiResponse);
+  });
+
+  const puzzleBatchBodySchema = z.object({
+    theme: z.string().trim().max(64).optional(),
+    minRating: z.number().finite().min(600).max(3200).optional(),
+    maxRating: z.number().finite().min(600).max(3200).optional(),
+    count: z.number().int().min(1).max(25).optional(),
+    excludeIds: z.array(z.string().trim().min(1).max(128)).max(2000).optional(),
+  });
+
+  // Batch Puzzle Pool (shared rotating cache: disk shards + Lichess Live + Chess.com Public)
+  app.post("/api/puzzles/batch", puzzleProxyLimiter, async (req, res) => {
+    const parsed = puzzleBatchBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: "Invalid puzzle batch request",
+        puzzles: [],
+        theme: "mix",
+        mixFallback: false,
+        poolSize: serverPuzzlePool.getSize(),
+        sources: {},
+      });
+    }
+
+    try {
+      const { theme, minRating, maxRating, count, excludeIds } = parsed.data;
+      const safeTheme = theme ? sanitizeLichessPuzzleAngle(theme) : "mix";
+      const batch = await serverPuzzlePool.getBatch(
+        {
+          theme: theme === "removingDefender" || theme === "doubleCheck" || theme === "passedPawn"
+            ? theme
+            : safeTheme,
+          minRating,
+          maxRating,
+          count: count ?? 20,
+          excludeIds: excludeIds ?? [],
+        },
+        { waitForRefill: true, timeoutMs: 1200 }
+      );
+      return res.json(batch satisfies PuzzleBatchResponse);
+    } catch {
+      return res.json({
+        puzzles: [],
+        theme: "mix",
+        mixFallback: false,
+        poolSize: serverPuzzlePool.getSize(),
+        rateLimited: lichessPuzzleQueue.isRateLimited(),
+        sources: {},
+      } satisfies PuzzleBatchResponse);
+    }
   });
 
   async function fetchLichessExplorerSource(

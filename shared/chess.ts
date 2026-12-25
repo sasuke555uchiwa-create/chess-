@@ -651,7 +651,29 @@ export type UnifiedPuzzleSource =
   | "lichess-live"
   | "chesscom-daily"
   | "chesscom-random"
-  | "seed";
+  | "seed"
+  | "my_games";
+
+export type PuzzleSourceTag = "lichess" | "chesscom" | "seed" | "my_games";
+
+export function normalizePuzzleSourceTag(
+  source: UnifiedPuzzleSource | string | undefined
+): PuzzleSourceTag {
+  if (source === "lichess-daily" || source === "lichess-live" || source === "lichess") {
+    return "lichess";
+  }
+  if (
+    source === "chesscom-daily" ||
+    source === "chesscom-random" ||
+    source === "chesscom"
+  ) {
+    return "chesscom";
+  }
+  if (source === "my_games") {
+    return "my_games";
+  }
+  return "seed";
+}
 
 /**
  * Lichess-schema puzzle format:
@@ -670,6 +692,7 @@ export interface UnifiedPuzzle {
   gameUrl?: string;
   title?: string;
   source: UnifiedPuzzleSource;
+  sourceTag?: PuzzleSourceTag;
 }
 
 export interface PuzzleApiResponse {
@@ -678,6 +701,23 @@ export interface PuzzleApiResponse {
   rateLimited?: boolean;
   cached?: boolean;
   error?: string;
+}
+
+export interface PuzzleBatchRequest {
+  theme?: string;
+  minRating?: number;
+  maxRating?: number;
+  count?: number;
+  excludeIds?: string[];
+}
+
+export interface PuzzleBatchResponse {
+  puzzles: UnifiedPuzzle[];
+  theme: string;
+  mixFallback: boolean;
+  poolSize: number;
+  rateLimited?: boolean;
+  sources: Partial<Record<PuzzleSourceTag, number>>;
 }
 
 export interface DailyPuzzleStatus {

@@ -3174,6 +3174,8 @@ export default function Home() {
           <PuzzlesView
             puzzles={puzzles}
             coachProfile={coachProfile}
+            linkedLichessUsername={prefs.linkedLichessUsername ?? null}
+            linkedChessComUsername={prefs.linkedChessComUsername ?? null}
             themeKey={prefs.boardTheme}
             pieceStyle={prefs.pieceStyle}
             soundPack={prefs.soundPack}
@@ -3188,6 +3190,22 @@ export default function Home() {
             onRushFocusChange={setPuzzleRushFocused}
             onUpdatePuzzle={handleUpdatePuzzle}
             onDeletePuzzle={handleDeletePuzzle}
+            onHarvestedPuzzles={async (extracted) => {
+              if (!extracted.length) return;
+              const existingIds = new Set(puzzlesRef.current.map((p) => p.id));
+              const { puzzles: localMerged } = saveLocalPuzzles(extracted);
+              setPuzzles((prev) => mergeExtractedPuzzles(prev, extracted));
+              const currentUser = userRef.current;
+              if (currentUser) {
+                await saveCloudPuzzles(
+                  currentUser.uid,
+                  extracted,
+                  existingIds
+                ).catch(() => {});
+              } else {
+                setPuzzles(localMerged);
+              }
+            }}
           />
         ) : activeSection === "coach" ? (
           <div
