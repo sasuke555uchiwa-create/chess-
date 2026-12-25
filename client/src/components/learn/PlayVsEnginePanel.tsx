@@ -74,7 +74,10 @@ export function PlayVsEnginePanel({
   const [evalPawns, setEvalPawns] = useState<number>(() =>
     estimatePositionEvalPawns(startFen)
   );
+  const [confirmingReset, setConfirmingReset] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const moveStripRef = useRef<HTMLDivElement | null>(null);
+  const resetConfirmTimerRef = useRef<number | null>(null);
 
   const currentFen = fenHistory[fenHistory.length - 1] ?? startFen;
 
@@ -238,7 +241,36 @@ export function PlayVsEnginePanel({
     setLastMove(null);
   }, [startFen]);
 
+  const clearResetConfirm = useCallback(() => {
+    if (resetConfirmTimerRef.current !== null) {
+      window.clearTimeout(resetConfirmTimerRef.current);
+      resetConfirmTimerRef.current = null;
+    }
+    setConfirmingReset(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (resetConfirmTimerRef.current !== null) {
+        window.clearTimeout(resetConfirmTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (sanHistory.length === 0) {
+      clearResetConfirm();
+    }
+  }, [clearResetConfirm, sanHistory.length]);
+
+  useEffect(() => {
+    const el = moveStripRef.current;
+    if (!el) return;
+    el.scrollLeft = el.scrollWidth;
+  }, [sanHistory.length]);
+
   const handleReset = useCallback(() => {
+    clearResetConfirm();
     abortRef.current?.abort();
     setThinking(false);
     setFenHistory([startFen]);
@@ -253,7 +285,24 @@ export function PlayVsEnginePanel({
     } catch {
       // ignore
     }
-  }, [playerColor, runEngineReply, startFen]);
+  }, [clearResetConfirm, playerColor, runEngineReply, startFen]);
+
+  const handleResetClick = useCallback(() => {
+    if (sanHistory.length > 0 && boardStatus === "playing") {
+      if (confirmingReset) {
+        handleReset();
+      } else {
+        clearResetConfirm();
+        setConfirmingReset(true);
+        resetConfirmTimerRef.current = window.setTimeout(() => {
+          resetConfirmTimerRef.current = null;
+          setConfirmingReset(false);
+        }, 3000);
+      }
+      return;
+    }
+    handleReset();
+  }, [boardStatus, clearResetConfirm, confirmingReset, handleReset, sanHistory.length]);
 
   const BackIcon = isRtl ? ArrowRight : ArrowLeft;
   const formattedEval = formatEvalPawns(evalPawns);
@@ -349,30 +398,38 @@ export function PlayVsEnginePanel({
             </button>
             <button
               type="button"
-              onClick={handleReset}
-              className="btn-chess-secondary flex-1 h-10 text-xs font-semibold flex items-center justify-center gap-1.5"
+              onClick={handleResetClick}
+              data-testid="learn-engine-reset-btn"
+              className={`flex-1 h-10 text-xs font-semibold flex items-center justify-center gap-1.5 rounded-lg border transition-colors ${
+                confirmingReset
+                  ? "bg-[#EF4444]/20 border-[#EF4444]/70 text-[#FECACA] hover:bg-[#EF4444]/30"
+                  : "btn-chess-secondary border-transparent"
+              }`}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>{t("learn.engine.reset")}</span>
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {confirmingReset ? t("playBot.confirm") : t("learn.engine.reset")}
+              </span>
             </button>
           </div>
         </div>
 
         <aside
-          className={`rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-4 space-y-3 ${
+          className={`rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3 md:p-4 space-y-2 md:space-y-3 min-w-0 ${
             sanHistory.length === 0 ? "hidden md:block" : ""
           }`}
         >
-          <div className="text-xs font-bold text-white">{title}</div>
+          <div className="hidden md:block text-xs font-bold text-white">{title}</div>
           {sanHistory.length > 0 ? (
             <div
+              ref={moveStripRef}
               dir="ltr"
-              className="flex flex-wrap gap-1.5 font-mono text-xs text-[var(--text-secondary)]"
+              className="flex flex-nowrap overflow-x-auto md:flex-wrap md:overflow-x-visible gap-1.5 font-mono text-xs text-[var(--text-secondary)] scrollbar-thin pb-0.5"
             >
               {sanHistory.map((san, i) => (
                 <span
                   key={`${i}-${san}`}
-                  className="px-2 py-0.5 rounded bg-[var(--surface-2)] text-white tabular-nums"
+                  className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded bg-[var(--surface-2)] text-white tabular-nums"
                 >
                   {i % 2 === 0 ? `${Math.floor(i / 2) + 1}. ` : ""}
                   {san}

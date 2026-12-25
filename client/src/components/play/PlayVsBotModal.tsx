@@ -5,10 +5,12 @@ import {
   Bot,
   Flag,
   FlipVertical2,
+  Handshake,
   Lightbulb,
   Loader2,
   Play,
   RotateCcw,
+  Settings,
   Swords,
   Trophy,
   Undo2,
@@ -291,10 +293,19 @@ export function PlayVsBotModal({
   const [resigned, setResigned] = useState(false);
   const [coachCls, setCoachCls] = useState<MoveClassification | null>(null);
   const [coachTrigger, setCoachTrigger] = useState<string | number | null>(null);
+  const [gameStarted, setGameStarted] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 1024 : true
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [confirmingAction, setConfirmingAction] = useState<
+    "resign" | "restart" | null
+  >(null);
 
   const botAbortRef = useRef<AbortController | null>(null);
   const hintAbortRef = useRef<AbortController | null>(null);
-  const moveListEndRef = useRef<HTMLDivElement | null>(null);
+  const mobileMoveStripRef = useRef<HTMLDivElement | null>(null);
+  const desktopMoveListRef = useRef<HTMLDivElement | null>(null);
+  const confirmTimerRef = useRef<number | null>(null);
   const prevOpenRef = useRef(false);
 
   const playerColor: "w" | "b" = useMemo(() => {
@@ -374,6 +385,25 @@ export function PlayVsBotModal({
   const isPlayerTurn =
     gameOutcome.status === "playing" &&
     getTurnFromFen(currentFen) === playerColor;
+
+  const clearConfirm = useCallback(() => {
+    if (confirmTimerRef.current !== null) {
+      window.clearTimeout(confirmTimerRef.current);
+      confirmTimerRef.current = null;
+    }
+    setConfirmingAction(null);
+  }, []);
+
+  const requestConfirm = useCallback((action: "resign" | "restart") => {
+    if (confirmTimerRef.current !== null) {
+      window.clearTimeout(confirmTimerRef.current);
+    }
+    setConfirmingAction(action);
+    confirmTimerRef.current = window.setTimeout(() => {
+      confirmTimerRef.current = null;
+      setConfirmingAction(null);
+    }, 3000);
+  }, []);
 
   const cancelPendingEngine = useCallback(() => {
     botAbortRef.current?.abort();
@@ -477,7 +507,12 @@ export function PlayVsBotModal({
   );
 
   const resetGame = useCallback(
-    (nextSide: BotSideChoice = sideChoice, nextPreset: BotPreset = activePreset) => {
+    (
+      nextSide: BotSideChoice = sideChoice,
+      nextPreset: BotPreset = activePreset,
+      autoStartBot = true
+    ) => {
+      clearConfirm();
       cancelPendingEngine();
       const resolvedPlayerColor =
         nextSide === "current" ? getTurnFromFen(safeStartFen) : nextSide;
@@ -491,49 +526,85 @@ export function PlayVsBotModal({
       setCoachTrigger(`reset-${Date.now()}`);
       setEvalScore(normalizeFenEval(safeStartFen));
 
-      try {
-        const c = new Chess(safeStartFen);
-        if (!c.isGameOver() && c.turn() !== resolvedPlayerColor) {
-          void runBotMove(safeStartFen, nextPreset, resolvedPlayerColor);
+      if (autoStartBot) {
+        try {
+          const c = new Chess(safeStartFen);
+          if (!c.isGameOver() && c.turn() !== resolvedPlayerColor) {
+            void runBotMove(safeStartFen, nextPreset, resolvedPlayerColor);
+          }
+        } catch {
+          // ignore
         }
-      } catch {
-        // ignore
       }
     },
-    [activePreset, cancelPendingEngine, runBotMove, safeStartFen, sideChoice]
+    [
+      activePreset,
+      cancelPendingEngine,
+      clearConfirm,
+      runBotMove,
+      safeStartFen,
+      sideChoice,
+    ]
   );
 
   // Initialize cleanly whenever modal opens or starting FEN changes
   useEffect(() => {
     if (open && !prevOpenRef.current) {
+      const isDesktop =
+        typeof window !== "undefined" ? window.innerWidth >= 1024 : true;
       setSideChoice(defaultSide);
-      resetGame(defaultSide, activePreset);
+      setSettingsOpen(false);
+      setGameStarted(isDesktop);
+      resetGame(defaultSide, activePreset, isDesktop);
     } else if (!open && prevOpenRef.current) {
+      clearConfirm();
+      setSettingsOpen(false);
       cancelPendingEngine();
     }
     prevOpenRef.current = open;
-  }, [open, defaultSide, activePreset, resetGame, cancelPendingEngine]);
+  }, [open, defaultSide, activePreset, resetGame, cancelPendingEngine, clearConfirm]);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (settingsOpen) {
+          setSettingsOpen(false);
+          return;
+        }
+        clearConfirm();
         cancelPendingEngine();
         onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, cancelPendingEngine, onClose]);
+  }, [open, settingsOpen, cancelPendingEngine, clearConfirm, onClose]);
 
   useEffect(() => {
     return () => {
+      clearConfirm();
       cancelPendingEngine();
     };
-  }, [cancelPendingEngine]);
+  }, [cancelPendingEngine, clearConfirm]);
 
+  // Clear any pending confirmation once the game finishes
   useEffect(() => {
-    moveListEndRef.current?.scrollIntoView({ block: "nearest" });
+    if (gameOutcome.status !== "playing") {
+      clearConfirm();
+    }
+  }, [clearConfirm, gameOutcome.status]);
+
+  // Strictly container-only scrolling so outer page/modal never jumps
+  useEffect(() => {
+    const mobileStrip = mobileMoveStripRef.current;
+    if (mobileStrip) {
+      mobileStrip.scrollLeft = mobileStrip.scrollWidth;
+    }
+    const desktopList = desktopMoveListRef.current;
+    if (desktopList) {
+      desktopList.scrollTop = desktopList.scrollHeight;
+    }
   }, [sanHistory.length]);
 
   const handlePlayerMove = useCallback(
@@ -602,6 +673,7 @@ export function PlayVsBotModal({
 
   const handleTakeback = useCallback(() => {
     if (fenHistory.length <= 1) return;
+    clearConfirm();
     cancelPendingEngine();
     setResigned(false);
     setHintArrow(null);
@@ -613,7 +685,7 @@ export function PlayVsBotModal({
     setLastMove(null);
     const targetFen = nextFens[nextFens.length - 1] ?? safeStartFen;
     setEvalScore(normalizeFenEval(targetFen));
-  }, [cancelPendingEngine, fenHistory, isPlayerTurn, safeStartFen, sanHistory]);
+  }, [cancelPendingEngine, clearConfirm, fenHistory, isPlayerTurn, safeStartFen, sanHistory]);
 
   const handleHint = useCallback(async () => {
     if (!isPlayerTurn || thinking || hintLoading) return;
@@ -693,158 +765,511 @@ export function PlayVsBotModal({
         ? t("playBot.hintLoading")
         : t("playBot.yourTurn");
 
+  const handleStartPlaying = () => {
+    setSettingsOpen(false);
+    setGameStarted(true);
+    resetGame(sideChoice, activePreset, true);
+  };
+
+  const handleRestartClick = () => {
+    if (sanHistory.length > 0 && !isFinished) {
+      if (confirmingAction === "restart") {
+        resetGame(sideChoice, activePreset, true);
+      } else {
+        requestConfirm("restart");
+      }
+      return;
+    }
+    resetGame(sideChoice, activePreset, true);
+  };
+
+  const handleResignClick = () => {
+    if (isFinished) return;
+    if (confirmingAction === "resign") {
+      clearConfirm();
+      cancelPendingEngine();
+      setResigned(true);
+    } else {
+      requestConfirm("resign");
+    }
+  };
+
+  const renderStrengthGrid = (compact = false) => (
+    <div className="space-y-2">
+      <div className="text-[11px] font-bold text-[var(--text-secondary)]">
+        {t("playBot.difficultyLabel")}
+      </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        {BOT_PRESETS.map((preset) => {
+          const selected = preset.elo === difficultyElo;
+          return (
+            <button
+              key={preset.elo}
+              type="button"
+              data-testid={
+                compact
+                  ? `play-bot-settings-elo-${preset.elo}`
+                  : `play-bot-elo-${preset.elo}`
+              }
+              onClick={() => setDifficultyElo(preset.elo)}
+              className={`px-2 ${compact ? "py-1.5" : "py-2"} rounded-lg border text-center transition-colors ${
+                selected
+                  ? "bg-[#81B64C]/20 border-[#81B64C] text-white"
+                  : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white"
+              }`}
+            >
+              <div
+                dir="ltr"
+                className="font-mono tabular-nums text-xs font-extrabold leading-tight"
+              >
+                {preset.elo}
+              </div>
+              <div className="text-[10px] truncate mt-0.5 opacity-85">
+                {t(preset.labelKey)}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const renderSidePicker = (compact = false, closeAfterPick = false) => (
+    <div className="space-y-2">
+      <div className="text-[11px] font-bold text-[var(--text-secondary)]">
+        {t("playBot.sideLabel")}
+      </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        {(
+          [
+            { id: "w", labelKey: "playBot.sideWhite" },
+            { id: "b", labelKey: "playBot.sideBlack" },
+            { id: "current", labelKey: "playBot.sideCurrent" },
+          ] as const
+        ).map(({ id, labelKey }) => {
+          const active = sideChoice === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              data-testid={
+                compact ? `play-bot-settings-side-${id}` : `play-bot-side-${id}`
+              }
+              onClick={() => {
+                setSideChoice(id);
+                resetGame(id, activePreset, gameStarted);
+                if (closeAfterPick) setSettingsOpen(false);
+              }}
+              className={`${compact ? "h-8" : "h-9"} px-2 rounded-lg border text-xs font-bold transition-colors truncate ${
+                active
+                  ? "bg-[#81B64C] border-[#81B64C] text-[#141711]"
+                  : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white"
+              }`}
+            >
+              {t(labelKey)}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const renderOutcomeIcon = (size: "sm" | "md") => {
+    const iconSize = size === "sm" ? "w-4 h-4" : "w-5 h-5";
+    const boxSize = size === "sm" ? "w-8 h-8 rounded-lg" : "w-10 h-10 rounded-xl";
+    if (gameOutcome.status === "win") {
+      return (
+        <div
+          data-testid="play-bot-outcome-icon-win"
+          className={`${boxSize} bg-[#81B64C]/20 flex items-center justify-center shrink-0`}
+        >
+          <Trophy className={`${iconSize} text-[#F7C631]`} />
+        </div>
+      );
+    }
+    if (gameOutcome.status === "draw") {
+      return (
+        <div
+          data-testid="play-bot-outcome-icon-draw"
+          className={`${boxSize} bg-[var(--surface-2)] flex items-center justify-center shrink-0`}
+        >
+          <Handshake className={`${iconSize} text-[var(--text-secondary)]`} />
+        </div>
+      );
+    }
+    if (gameOutcome.status === "loss") {
+      return (
+        <div
+          data-testid="play-bot-outcome-icon-loss"
+          className={`${boxSize} bg-[#EF4444]/15 flex items-center justify-center shrink-0`}
+        >
+          <Flag className={`${iconSize} text-[#FCA5A5]`} />
+        </div>
+      );
+    }
+    return (
+      <div
+        data-testid="play-bot-outcome-icon-resigned"
+        className={`${boxSize} bg-[var(--surface-2)] flex items-center justify-center shrink-0`}
+      >
+        <Flag className={`${iconSize} text-[var(--text-secondary)]`} />
+      </div>
+    );
+  };
+
+  const outcomeCardTone =
+    gameOutcome.status === "win"
+      ? "bg-[#222B1E] border-[#81B64C]/50"
+      : gameOutcome.status === "loss"
+        ? "bg-[#261A1A] border-[#EF4444]/40"
+        : "bg-[var(--surface-1)] border-[var(--border-subtle)]";
+
+  const outcomeLabelTone =
+    gameOutcome.status === "win"
+      ? "text-[#A7E16C]"
+      : gameOutcome.status === "loss"
+        ? "text-[#FCA5A5]"
+        : "text-[var(--text-secondary)]";
+
+  const showMobilePreGame = !gameStarted && sanHistory.length === 0 && !isFinished;
+
   return (
     <div
       data-testid="play-vs-bot-modal"
       role="dialog"
       aria-modal="true"
       aria-label={t("playBot.title")}
-      className="fixed inset-0 z-50 bg-[#141311]/95 md:bg-black/80 md:backdrop-blur-xs flex flex-col md:items-center md:justify-center md:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-[#141311]/95 lg:bg-black/80 lg:backdrop-blur-xs flex flex-col lg:items-center lg:justify-center lg:p-4 overflow-hidden"
     >
-      <div className="w-full min-h-[100dvh] md:min-h-0 md:max-h-[94dvh] md:max-w-[1040px] bg-[#1B1A17] md:rounded-2xl md:border md:border-white/15 md:shadow-2xl flex flex-col overflow-hidden">
+      <div
+        data-testid="play-vs-bot-shell"
+        className="w-full h-[100dvh] lg:h-auto lg:max-h-[94dvh] lg:max-w-[1040px] bg-[#1B1A17] lg:rounded-2xl lg:border lg:border-white/15 lg:shadow-2xl flex flex-col overflow-hidden"
+      >
         {/* Top Header */}
-        <header className="px-3 py-2.5 sm:px-4 border-b border-[var(--border-subtle)] bg-[#21201C] flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#81B64C]/20 border border-[#81B64C]/40 flex items-center justify-center shrink-0">
-              <Swords className="w-4 h-4 text-[#A7E16C]" />
+        <div className="relative shrink-0">
+          <header className="px-2.5 py-2 sm:px-4 sm:py-2.5 border-b border-[var(--border-subtle)] bg-[#21201C] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  clearConfirm();
+                  setSettingsOpen(false);
+                  cancelPendingEngine();
+                  onClose();
+                }}
+                data-testid="play-bot-exit-btn"
+                aria-label={t("playBot.exit")}
+                className="lg:hidden p-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-white flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <div className="hidden lg:flex w-8 h-8 rounded-lg bg-[#81B64C]/20 border border-[#81B64C]/40 items-center justify-center shrink-0">
+                <Swords className="w-4 h-4 text-[#A7E16C]" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h2 className="text-xs sm:text-sm font-extrabold text-white truncate">
+                    {t("playBot.title")}
+                  </h2>
+                  <span
+                    dir="ltr"
+                    className="lg:hidden px-1.5 py-0.5 rounded bg-[#203324] border border-[#81B64C]/35 text-[#A7E16C] font-mono tabular-nums text-[10px] font-bold shrink-0 inline-flex items-center gap-1"
+                  >
+                    <Bot className="w-2.5 h-2.5" />
+                    {activePreset.elo}
+                  </span>
+                </div>
+                <p className="hidden lg:block text-[11px] text-[var(--text-muted)] truncate">
+                  {title || "Stockfish"}
+                  {eco ? (
+                    <>
+                      {" "}
+                      · <span dir="ltr" className="font-mono">{eco}</span>
+                    </>
+                  ) : null}{" "}
+                  ·{" "}
+                  <span dir="ltr" className="font-mono tabular-nums text-[#A7E16C]">
+                    {activePreset.elo}
+                  </span>
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h2 className="text-xs sm:text-sm font-extrabold text-white truncate">
-                {t("playBot.title")}
-              </h2>
-              <p className="text-[11px] text-[var(--text-muted)] truncate">
-                {title || "Stockfish"}
-                {eco ? (
-                  <>
-                    {" "}
-                    · <span dir="ltr" className="font-mono">{eco}</span>
-                  </>
-                ) : null}
-                {" "}
-                · <span dir="ltr" className="font-mono text-[#A7E16C]">{activePreset.elo}</span>
-              </p>
-            </div>
-          </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowEvalBar((v) => !v)}
-              aria-pressed={showEvalBar}
-              data-testid="play-bot-eval-toggle"
-              title={t("playBot.evalToggle")}
-              className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 transition-colors ${
-                showEvalBar
-                  ? "bg-[#81B64C]/18 border-[#81B64C]/45 text-[#A7E16C]"
-                  : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-white"
-              }`}
-            >
-              <BarChart2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t("playBot.evalToggle")}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setBoardOrientation((o) => (o === "w" ? "b" : "w"))
-              }
-              title={t("playBot.flip")}
-              className="p-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white"
-            >
-              <FlipVertical2 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                cancelPendingEngine();
-                onClose();
-              }}
-              data-testid="play-bot-exit-btn"
-              className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-xs font-semibold text-white flex items-center gap-1"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t("playBot.exit")}</span>
-            </button>
-          </div>
-        </header>
-
-        {/* Main Workspace Grid */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] grid grid-cols-1 lg:grid-cols-[minmax(0,520px)_minmax(300px,1fr)] gap-3 sm:gap-5 items-start justify-center">
-          {/* Board Column */}
-          <div className="w-full max-w-[520px] mx-auto space-y-2.5">
-            <div className="flex items-stretch gap-1.5 sm:gap-2 w-full">
-              {showEvalBar && (
-                <EvalBar
-                  evalScore={evalScore}
-                  orientation={boardOrientation}
-                  isCheckmate={gameOutcome.isCheckmate}
-                  isDraw={gameOutcome.isDraw}
-                />
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowEvalBar((v) => !v)}
+                aria-pressed={showEvalBar}
+                data-testid="play-bot-eval-toggle"
+                title={t("playBot.evalToggle")}
+                className={`p-1.5 lg:px-2 lg:py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 transition-colors ${
+                  showEvalBar
+                    ? "bg-[#81B64C]/18 border-[#81B64C]/45 text-[#A7E16C]"
+                    : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-white"
+                }`}
+              >
+                <BarChart2 className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
+                <span className="hidden lg:inline">{t("playBot.evalToggle")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setBoardOrientation((o) => (o === "w" ? "b" : "w"))
+                }
+                title={t("playBot.flip")}
+                className="p-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white"
+              >
+                <FlipVertical2 className="w-4 h-4" />
+              </button>
+              {!showMobilePreGame && (
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen((v) => !v)}
+                  aria-expanded={settingsOpen}
+                  aria-label={t("playBot.settings")}
+                  title={t("playBot.settings")}
+                  data-testid="play-bot-settings-toggle"
+                  className={`lg:hidden p-1.5 rounded-lg border transition-colors ${
+                    settingsOpen
+                      ? "bg-[#81B64C]/20 border-[#81B64C]/55 text-[#A7E16C]"
+                      : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white"
+                  }`}
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
               )}
-              <div className="flex-1 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  clearConfirm();
+                  setSettingsOpen(false);
+                  cancelPendingEngine();
+                  onClose();
+                }}
+                className="hidden lg:flex px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-xs font-semibold text-white items-center gap-1"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>{t("playBot.exit")}</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Mobile Settings Popover (never pushes layout vertically) */}
+          {settingsOpen && (
+            <>
+              <button
+                type="button"
+                aria-label={t("playBot.exit")}
+                onClick={() => setSettingsOpen(false)}
+                className="lg:hidden fixed inset-0 top-[49px] z-20 bg-black/50"
+              />
+              <div
+                data-testid="play-bot-settings-popover"
+                className="lg:hidden absolute inset-x-2 top-[calc(100%+6px)] z-30 rounded-xl bg-[#21201C] border border-white/15 shadow-2xl p-3 space-y-3"
+              >
+                {renderStrengthGrid(true)}
+                {renderSidePicker(true, true)}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Mobile Pre-Game Setup View (< lg before starting) */}
+        {showMobilePreGame && (
+          <div
+            data-testid="play-bot-mobile-setup"
+            className="lg:hidden flex-1 min-h-0 flex flex-col justify-between p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] gap-3 overflow-hidden"
+          >
+            <div className="space-y-2.5 flex-1 min-h-0 flex flex-col justify-center">
+              <div className="w-full max-w-[min(240px,calc(100dvh-460px))] mx-auto opacity-95 pointer-events-none">
                 <ChessBoard
                   fen={currentFen}
                   orientation={boardOrientation}
                   themeKey={themeKey}
                   pieceStyle={pieceStyle}
                   lastMove={lastMove}
-                  bestMoveArrow={
-                    hintArrow
-                      ? { from: hintArrow.from, to: hintArrow.to, color: "#81B64C" }
-                      : null
-                  }
                   animationsEnabled={animationsEnabled}
-                  showCoordinates={showCoordinates}
-                  animationKey={`bot-${fenHistory.length}`}
-                  gameEndResult={
-                    gameOutcome.pgnResult === "*" ? null : gameOutcome.pgnResult
-                  }
-                  onMoveAttempt={handlePlayerMove}
+                  showCoordinates={false}
+                  animationKey={`bot-preview-${boardOrientation}`}
                 />
+              </div>
+
+              <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3 space-y-3">
+                {renderStrengthGrid(true)}
+                {renderSidePicker(true, false)}
               </div>
             </div>
 
-            {/* Live Status & Reaction Row */}
-            <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-3 py-2 flex items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <CoachAvatar
-                  coachId={selectedCoachId}
-                  classification={coachCls}
-                  event={coachEvent}
-                  isThinking={thinking || hintLoading}
-                  useGif={coachUseGif}
-                  variant="portrait"
-                  sizeClass="w-9 h-9"
-                  triggerKey={coachTrigger}
-                />
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                    {(thinking || hintLoading) && (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A7E16C] shrink-0" />
-                    )}
-                    <span className="truncate">{statusText}</span>
-                  </div>
-                  {hintArrow && !isFinished && (
-                    <div className="text-[11px] text-[#A7E16C] font-semibold truncate">
-                      {t("playBot.hintArrow", { san: hintArrow.san })}
-                    </div>
-                  )}
+            <button
+              type="button"
+              onClick={handleStartPlaying}
+              data-testid="play-bot-start-btn"
+              className="btn-chess-primary w-full h-12 px-4 text-sm font-extrabold flex items-center justify-center gap-2 shrink-0"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>{t("playBot.startPlaying")}</span>
+            </button>
+          </div>
+        )}
+
+        {/* Active Gameplay Grid (zero vertical scroll on mobile < lg) */}
+        <div
+          className={`${
+            showMobilePreGame ? "hidden lg:grid" : "flex flex-col lg:grid"
+          } flex-1 min-h-0 overflow-hidden lg:overflow-y-auto p-2 sm:p-3 lg:p-4 pb-[calc(0.5rem+env(safe-area-inset-bottom))] lg:pb-4 lg:grid-cols-[minmax(0,520px)_minmax(300px,1fr)] gap-2 lg:gap-5 items-stretch lg:items-start justify-start lg:justify-center`}
+        >
+          {/* Board + Mobile Status / Move Strip / Action Row */}
+          <div className="w-full max-w-[520px] mx-auto flex flex-col gap-2.5 flex-1 min-h-0 justify-start">
+            <div className="flex flex-col gap-2 lg:gap-2.5 min-h-0">
+              {/* Board + EvalBar */}
+              <div className="flex items-stretch gap-1.5 sm:gap-2 w-full max-w-[min(100%,calc(100dvh-250px))] lg:max-w-none mx-auto">
+                {showEvalBar && (
+                  <EvalBar
+                    evalScore={evalScore}
+                    orientation={boardOrientation}
+                    isCheckmate={gameOutcome.isCheckmate}
+                    isDraw={gameOutcome.isDraw}
+                  />
+                )}
+                <div className="flex-1 min-w-0">
+                  <ChessBoard
+                    fen={currentFen}
+                    orientation={boardOrientation}
+                    themeKey={themeKey}
+                    pieceStyle={pieceStyle}
+                    lastMove={lastMove}
+                    bestMoveArrow={
+                      hintArrow
+                        ? {
+                            from: hintArrow.from,
+                            to: hintArrow.to,
+                            color: "#81B64C",
+                          }
+                        : null
+                    }
+                    animationsEnabled={animationsEnabled}
+                    showCoordinates={showCoordinates}
+                    animationKey={`bot-${fenHistory.length}`}
+                    gameEndResult={
+                      resigned || gameOutcome.pgnResult === "*"
+                        ? null
+                        : gameOutcome.pgnResult
+                    }
+                    onMoveAttempt={handlePlayerMove}
+                  />
                 </div>
               </div>
 
-              <span className="px-2 py-0.5 rounded bg-[#203324] border border-[#81B64C]/35 text-[#A7E16C] font-mono tabular-nums text-[11px] font-bold shrink-0 inline-flex items-center gap-1">
-                <Bot className="w-3 h-3" />
-                {activePreset.elo}
-              </span>
+              {/* Compact Coach Status / Mobile Inline Game Over */}
+              {isFinished ? (
+                <div
+                  data-testid="play-bot-game-over-card-mobile"
+                  className={`lg:hidden rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${outcomeCardTone}`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    {renderOutcomeIcon("sm")}
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-white truncate">
+                        {gameOutcome.reasonKey ? t(gameOutcome.reasonKey) : ""}
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)] truncate">
+                        {t("playBot.movesPlayed", {
+                          count: String(sanHistory.length),
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                  {onReviewPlayedGame && sanHistory.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleReviewGame}
+                      data-testid="play-bot-review-btn-mobile"
+                      className="btn-chess-primary h-8 px-2.5 text-[11px] font-extrabold flex items-center gap-1 shrink-0"
+                    >
+                      <Play className="w-3 h-3 fill-current" />
+                      <span>{t("playBot.reviewGame")}</span>
+                    </button>
+                  )}
+                </div>
+              ) : null}
+
+              <div
+                className={`${
+                  isFinished ? "hidden lg:flex" : "flex"
+                } rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-2.5 py-1.5 lg:px-3 lg:py-2 items-center justify-between gap-2`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <CoachAvatar
+                    coachId={selectedCoachId}
+                    classification={coachCls}
+                    event={coachEvent}
+                    isThinking={thinking || hintLoading}
+                    useGif={coachUseGif}
+                    variant="portrait"
+                    sizeClass="w-8 h-8 lg:w-9 lg:h-9"
+                    triggerKey={coachTrigger}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                      {(thinking || hintLoading) && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A7E16C] shrink-0" />
+                      )}
+                      <span className="truncate">{statusText}</span>
+                    </div>
+                    {hintArrow && !isFinished && (
+                      <div className="text-[11px] text-[#A7E16C] font-semibold truncate">
+                        {t("playBot.hintArrow", { san: hintArrow.san })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <span
+                  dir="ltr"
+                  className="px-2 py-0.5 rounded bg-[#203324] border border-[#81B64C]/35 text-[#A7E16C] font-mono tabular-nums text-[11px] font-bold shrink-0 inline-flex items-center gap-1"
+                >
+                  <Bot className="w-3 h-3" />
+                  {activePreset.elo}
+                </span>
+              </div>
+
+              {/* Single Horizontal Move Strip (Mobile < lg only; container-only scrollLeft) */}
+              <div
+                ref={mobileMoveStripRef}
+                dir="ltr"
+                data-testid="play-bot-mobile-move-strip"
+                className="lg:hidden h-8 rounded-lg bg-[var(--surface-1)] border border-[var(--border-subtle)] px-2 flex flex-nowrap items-center gap-1 overflow-x-auto overflow-y-hidden font-mono text-[11px] shrink-0"
+              >
+                {sanHistory.length > 0 ? (
+                  sanHistory.map((san, idx) => (
+                    <span
+                      key={`${idx}-${san}`}
+                      className="shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded bg-[var(--surface-2)] text-white tabular-nums"
+                    >
+                      {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}.` : ""}
+                      {san}
+                    </span>
+                  ))
+                ) : (
+                  <span
+                    dir="auto"
+                    className="text-[11px] font-sans text-[var(--text-muted)] truncate"
+                  >
+                    {t("playBot.movesTitle")} ·{" "}
+                    <span dir="ltr" className="font-mono">0</span>
+                  </span>
+                )}
+              </div>
             </div>
 
-            {/* Live Gameplay Controls */}
-            <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+            {/* Live Gameplay Action Row */}
+            <div className="grid grid-cols-4 gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 disabled={fenHistory.length <= 1}
                 onClick={handleTakeback}
                 data-testid="play-bot-takeback-btn"
-                className="btn-chess-secondary h-10 px-2 text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-40"
+                className="btn-chess-secondary h-11 lg:h-10 px-1.5 sm:px-2 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-40"
               >
                 <Undo2 className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{t("playBot.takeback")}</span>
@@ -854,49 +1279,64 @@ export function PlayVsBotModal({
                 disabled={!isPlayerTurn || thinking || hintLoading || isFinished}
                 onClick={() => void handleHint()}
                 data-testid="play-bot-hint-btn"
-                className="btn-chess-secondary h-10 px-2 text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-40"
+                className="btn-chess-secondary h-11 lg:h-10 px-1.5 sm:px-2 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-40"
               >
                 <Lightbulb className="w-3.5 h-3.5 text-[#F7C631] shrink-0" />
                 <span className="truncate">{t("playBot.hint")}</span>
               </button>
               <button
                 type="button"
-                onClick={() => resetGame(sideChoice, activePreset)}
+                onClick={handleRestartClick}
                 data-testid="play-bot-restart-btn"
-                className="btn-chess-secondary h-10 px-2 text-xs font-semibold flex items-center justify-center gap-1"
+                data-confirming={confirmingAction === "restart" ? "true" : "false"}
+                className={`h-11 lg:h-10 px-1.5 sm:px-2 text-[11px] sm:text-xs font-semibold rounded-lg border flex items-center justify-center gap-1 transition-colors ${
+                  confirmingAction === "restart"
+                    ? "bg-[#EF4444]/25 border-[#EF4444]/75 text-[#FECACA] hover:bg-[#EF4444]/35"
+                    : "btn-chess-secondary border-transparent"
+                }`}
               >
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{t("playBot.restart")}</span>
+                <span className="truncate">
+                  {confirmingAction === "restart"
+                    ? t("playBot.confirm")
+                    : t("playBot.restart")}
+                </span>
               </button>
               <button
                 type="button"
                 disabled={isFinished}
-                onClick={() => {
-                  cancelPendingEngine();
-                  setResigned(true);
-                }}
+                onClick={handleResignClick}
                 data-testid="play-bot-resign-btn"
-                className="btn-chess-secondary h-10 px-2 text-xs font-semibold text-[#FCA5A5] flex items-center justify-center gap-1 disabled:opacity-40"
+                data-confirming={confirmingAction === "resign" ? "true" : "false"}
+                className={`h-11 lg:h-10 px-1.5 sm:px-2 text-[11px] sm:text-xs font-semibold rounded-lg border flex items-center justify-center gap-1 disabled:opacity-40 transition-colors ${
+                  confirmingAction === "resign"
+                    ? "bg-[#EF4444]/25 border-[#EF4444]/75 text-[#FECACA] hover:bg-[#EF4444]/35"
+                    : "btn-chess-secondary border-transparent text-[#FCA5A5]"
+                }`}
               >
                 <Flag className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{t("playBot.resign")}</span>
+                <span className="truncate">
+                  {confirmingAction === "resign"
+                    ? t("playBot.confirm")
+                    : t("playBot.resign")}
+                </span>
               </button>
             </div>
           </div>
 
-          {/* Right Panel: Game Over / Setup / Moves */}
-          <aside className="space-y-3 min-w-0">
+          {/* Desktop Right Panel: Game Over / Setup / Moves */}
+          <aside className="hidden lg:block space-y-3 min-w-0">
             {isFinished && (
               <div
                 data-testid="play-bot-game-over-card"
-                className="rounded-xl bg-[#222B1E] border border-[#81B64C]/50 p-4 space-y-3 shadow-lg"
+                className={`rounded-xl border p-4 space-y-3 shadow-lg ${outcomeCardTone}`}
               >
                 <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-[#81B64C]/20 flex items-center justify-center shrink-0">
-                    <Trophy className="w-5 h-5 text-[#F7C631]" />
-                  </div>
+                  {renderOutcomeIcon("md")}
                   <div className="min-w-0">
-                    <div className="text-[11px] font-bold uppercase tracking-wide text-[#A7E16C]">
+                    <div
+                      className={`text-[11px] font-bold uppercase tracking-wide ${outcomeLabelTone}`}
+                    >
                       {t("playBot.gameOverTitle")}
                     </div>
                     <div className="text-sm font-extrabold text-white">
@@ -922,7 +1362,7 @@ export function PlayVsBotModal({
                   )}
                   <button
                     type="button"
-                    onClick={() => resetGame(sideChoice, activePreset)}
+                    onClick={() => resetGame(sideChoice, activePreset, true)}
                     className="btn-chess-secondary flex-1 h-10 px-3 text-xs font-bold flex items-center justify-center gap-1.5"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
@@ -933,90 +1373,33 @@ export function PlayVsBotModal({
             )}
 
             {/* Bot Strength Selector */}
-            <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3 space-y-2">
-              <div className="text-[11px] font-bold text-[var(--text-secondary)]">
-                {t("playBot.difficultyLabel")}
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {BOT_PRESETS.map((preset) => {
-                  const selected = preset.elo === difficultyElo;
-                  return (
-                    <button
-                      key={preset.elo}
-                      type="button"
-                      data-testid={`play-bot-elo-${preset.elo}`}
-                      onClick={() => setDifficultyElo(preset.elo)}
-                      className={`px-2 py-2 rounded-lg border text-center transition-colors ${
-                        selected
-                          ? "bg-[#81B64C]/20 border-[#81B64C] text-white"
-                          : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white"
-                      }`}
-                    >
-                      <div
-                        dir="ltr"
-                        className="font-mono text-xs font-extrabold leading-tight"
-                      >
-                        {preset.elo}
-                      </div>
-                      <div className="text-[10px] truncate mt-0.5 opacity-85">
-                        {t(preset.labelKey)}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3">
+              {renderStrengthGrid(false)}
             </div>
 
             {/* Side Picker */}
-            <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3 space-y-2">
-              <div className="text-[11px] font-bold text-[var(--text-secondary)]">
-                {t("playBot.sideLabel")}
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(
-                  [
-                    { id: "w", labelKey: "playBot.sideWhite" },
-                    { id: "b", labelKey: "playBot.sideBlack" },
-                    { id: "current", labelKey: "playBot.sideCurrent" },
-                  ] as const
-                ).map(({ id, labelKey }) => {
-                  const active = sideChoice === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      data-testid={`play-bot-side-${id}`}
-                      onClick={() => {
-                        setSideChoice(id);
-                        resetGame(id, activePreset);
-                      }}
-                      className={`h-9 px-2 rounded-lg border text-xs font-bold transition-colors truncate ${
-                        active
-                          ? "bg-[#81B64C] border-[#81B64C] text-[#141711]"
-                          : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white"
-                      }`}
-                    >
-                      {t(labelKey)}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3">
+              {renderSidePicker(false, false)}
             </div>
 
-            {/* Moves List */}
+            {/* Moves List (Desktop vertical container-only scroll) */}
             <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold text-[var(--text-secondary)]">
                   {t("playBot.movesTitle")}
                 </span>
-                <span dir="ltr" className="text-[11px] font-mono text-[var(--text-muted)]">
+                <span
+                  dir="ltr"
+                  className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]"
+                >
                   {sanHistory.length}
                 </span>
               </div>
               {sanHistory.length > 0 ? (
                 <div
+                  ref={desktopMoveListRef}
                   dir="ltr"
-                  className="max-h-[160px] lg:max-h-[220px] overflow-y-auto flex flex-wrap gap-1 font-mono text-xs"
+                  className="max-h-[220px] overflow-y-auto flex flex-wrap gap-1 font-mono text-xs"
                 >
                   {sanHistory.map((san, idx) => (
                     <span
@@ -1027,7 +1410,6 @@ export function PlayVsBotModal({
                       {san}
                     </span>
                   ))}
-                  <div ref={moveListEndRef} />
                 </div>
               ) : (
                 <p className="text-xs text-[var(--text-muted)]">

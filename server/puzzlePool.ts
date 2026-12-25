@@ -136,7 +136,7 @@ export class ServerPuzzlePool {
       const parsed = JSON.parse(raw) as unknown;
       if (!Array.isArray(parsed)) return;
       for (const item of parsed) {
-        if (isValidPuzzleEntry(item)) {
+        if (isValidPuzzleEntry(item) && item.moves.length % 2 === 0) {
           this.addPuzzle({
             ...item,
             source: item.source || "seed",

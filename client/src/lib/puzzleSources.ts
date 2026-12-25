@@ -609,6 +609,9 @@ export function selectLocalSeedPuzzles(options: {
   const active = unseen.length > 0 ? unseen : pool;
 
   active.sort((a, b) => {
+    const aReal = a.sourceTag === "lichess" || a.sourceTag === "chesscom" || a.source?.startsWith("lichess") || a.source?.startsWith("chesscom") ? 0 : 1;
+    const bReal = b.sourceTag === "lichess" || b.sourceTag === "chesscom" || b.source?.startsWith("lichess") || b.source?.startsWith("chesscom") ? 0 : 1;
+    if (aReal !== bReal) return aReal - bReal;
     const da = Math.abs(a.rating - targetRating);
     const db = Math.abs(b.rating - targetRating);
     if (da !== db) return da - db;
@@ -637,7 +640,7 @@ export function getDailyFallbackPuzzle(dateKey = getUtcDateKey()): UnifiedPuzzle
 }
 
 export const PUZZLE_FETCH_TIMEOUT_MS = 4000;
-export const MAX_PREFETCH_PER_THEME = 2;
+export const MAX_PREFETCH_PER_THEME = 6;
 
 export function getPrefetchQueueKey(
   themeId: UnifiedPuzzleThemeId | null | undefined

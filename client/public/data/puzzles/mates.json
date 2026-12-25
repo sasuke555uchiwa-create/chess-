@@ -1,1 +1,2768 @@
-[{"id":"sh_mat_m1_r1_a","fen":"5k2/5ppp/8/8/8/8/5PPP/R5K1 b - - 0 1","moves":["f8g8","a1a8"],"rating":850,"themes":["mateIn1","backRankMate"],"openingTags":["London_System"],"source":"seed"},{"id":"sh_mat_m1_r1_b","fen":"r5k1/5ppp/8/8/8/8/5PPP/5K2 w - - 0 1","moves":["f1g1","a8a1"],"rating":870,"themes":["mateIn1","backRankMate"],"openingTags":["London_System"],"source":"seed"},{"id":"sh_mat_m1_r1_c","fen":"2k5/ppp5/8/8/8/8/PPP5/1K5R b - - 0 1","moves":["c8b8","h1h8"],"rating":885,"themes":["mateIn1","backRankMate"],"openingTags":["London_System"],"source":"seed"},{"id":"sh_mat_m1_r1_d","fen":"1k5r/ppp5/8/8/8/8/PPP5/2K5 w - - 0 1","moves":["c1b1","h8h1"],"rating":900,"themes":["mateIn1","backRankMate"],"openingTags":["London_System"],"source":"seed"},{"id":"sh_mat_m1_r2_a","fen":"5k2/5ppp/8/8/8/8/5PPP/1R4K1 b - - 0 1","moves":["f8g8","b1b8"],"rating":860,"themes":["mateIn1","backRankMate"],"openingTags":["Scotch_Game"],"source":"seed"},{"id":"sh_mat_m1_r2_b","fen":"1r4k1/5ppp/8/8/8/8/5PPP/5K2 w - - 0 1","moves":["f1g1","b8b1"],"rating":880,"themes":["mateIn1","backRankMate"],"openingTags":["Scotch_Game"],"source":"seed"},{"id":"sh_mat_m1_r2_c","fen":"2k5/ppp5/8/8/8/8/PPP5/1K4R1 b - - 0 1","moves":["c8b8","g1g8"],"rating":895,"themes":["mateIn1","backRankMate"],"openingTags":["Scotch_Game"],"source":"seed"},{"id":"sh_mat_m1_r2_d","fen":"1k4r1/ppp5/8/8/8/8/PPP5/2K5 w - - 0 1","moves":["c1b1","g8g1"],"rating":910,"themes":["mateIn1","backRankMate"],"openingTags":["Scotch_Game"],"source":"seed"},{"id":"sh_mat_m1_r2_sm1a","fen":"4k3/4ppp1/8/8/8/8/4PPP1/R4K2 b - - 0 1","moves":["e8f8","a1a8"],"rating":885,"themes":["mateIn1","backRankMate"],"openingTags":["Scotch_Game"],"source":"seed"},{"id":"sh_mat_m1_r2_sm1b","fen":"r4k2/4ppp1/8/8/8/8/4PPP1/4K3 w - - 0 1","moves":["e1f1","a8a1"],"rating":900,"themes":["mateIn1","backRankMate"],"openingTags":["Scotch_Game"],"source":"seed"},{"id":"sh_mat_m1_r3_a","fen":"5k2/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1","moves":["f8g8","d1d8"],"rating":840,"themes":["mateIn1","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_mat_m1_r3_b","fen":"3r2k1/5ppp/8/8/8/8/5PPP/5K2 w - - 0 1","moves":["f1g1","d8d1"],"rating":860,"themes":["mateIn1","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_mat_m1_r3_c","fen":"2k5/ppp5/8/8/8/8/PPP5/1K2R3 b - - 0 1","moves":["c8b8","e1e8"],"rating":875,"themes":["mateIn1","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_mat_m1_r3_d","fen":"1k2r3/ppp5/8/8/8/8/PPP5/2K5 w - - 0 1","moves":["c1b1","e8e1"],"rating":890,"themes":["mateIn1","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_mat_m1_r3_sm1a","fen":"4k3/4ppp1/8/8/8/8/4PPP1/2R2K2 b - - 0 1","moves":["e8f8","c1c8"],"rating":865,"themes":["mateIn1","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_mat_m1_r3_sm1b","fen":"2r2k2/4ppp1/8/8/8/8/4PPP1/4K3 w - - 0 1","moves":["e1f1","c8c1"],"rating":880,"themes":["mateIn1","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_mat_m1_r3_sm2a","fen":"3k4/3ppp2/8/8/8/8/3PPP2/1R2K3 b - - 0 1","moves":["d8e8","b1b8"],"rating":880,"themes":["mateIn1","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_mat_m1_r3_sm2b","fen":"1r2k3/3ppp2/8/8/8/8/3PPP2/3K4 w - - 0 1","moves":["d1e1","b8b1"],"rating":895,"themes":["mateIn1","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_mat_m1_r4_a","fen":"5k2/5ppp/8/8/8/8/5PPP/4R1K1 b - - 0 1","moves":["f8g8","e1e8"],"rating":830,"themes":["mateIn1","backRankMate"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_mat_m1_r4_b","fen":"4r1k1/5ppp/8/8/8/8/5PPP/5K2 w - - 0 1","moves":["f1g1","e8e1"],"rating":850,"themes":["mateIn1","backRankMate"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_mat_m1_r4_c","fen":"2k5/ppp5/8/8/8/8/PPP5/1K1R4 b - - 0 1","moves":["c8b8","d1d8"],"rating":865,"themes":["mateIn1","backRankMate"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_mat_m1_r4_d","fen":"1k1r4/ppp5/8/8/8/8/PPP5/2K5 w - - 0 1","moves":["c1b1","d8d1"],"rating":880,"themes":["mateIn1","backRankMate"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_mat_m1_r4_sm1a","fen":"4k3/4ppp1/8/8/8/8/4PPP1/3R1K2 b - - 0 1","moves":["e8f8","d1d8"],"rating":855,"themes":["mateIn1","backRankMate"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_mat_m1_r4_sm1b","fen":"3r1k2/4ppp1/8/8/8/8/4PPP1/4K3 w - - 0 1","moves":["e1f1","d8d1"],"rating":870,"themes":["mateIn1","backRankMate"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_mat_m1_r4_sm2a","fen":"3k4/3ppp2/8/8/8/8/3PPP2/2R1K3 b - - 0 1","moves":["d8e8","c1c8"],"rating":870,"themes":["mateIn1","backRankMate"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_mat_m1_r4_sm2b","fen":"2r1k3/3ppp2/8/8/8/8/3PPP2/3K4 w - - 0 1","moves":["d1e1","c8c1"],"rating":885,"themes":["mateIn1","backRankMate"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_mat_m1_sm5_a","fen":"5r1k/5ppp/8/6N1/8/8/5PPP/6K1 b - - 0 1","moves":["f8g8","g5f7"],"rating":970,"themes":["mateIn1","smotheredMate"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_mat_m1_sm5_b","fen":"6k1/5ppp/8/8/6n1/8/5PPP/5R1K w - - 0 1","moves":["f1g1","g4f2"],"rating":990,"themes":["mateIn1","smotheredMate"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_mat_m1_sm5_c","fen":"k1r5/ppp5/8/1N6/8/8/PPP5/1K6 b - - 0 1","moves":["c8b8","b5c7"],"rating":1005,"themes":["mateIn1","smotheredMate"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_mat_m1_sm5_d","fen":"1k6/ppp5/8/8/1n6/8/PPP5/K1R5 w - - 0 1","moves":["c1b1","b4c2"],"rating":1020,"themes":["mateIn1","smotheredMate"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_mat_m2_2_a","fen":"2r3k1/5ppp/8/8/8/3Q4/5PPP/3R2K1 b - - 0 1","moves":["c8e8","d3d8","e8d8","d1d8"],"rating":1260,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_mat_m2_2_b","fen":"3r2k1/5ppp/3q4/8/8/8/5PPP/2R3K1 w - - 0 1","moves":["c1e1","d6d1","e1d1","d8d1"],"rating":1280,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_mat_m2_2_c","fen":"1k3r2/ppp5/8/8/8/4Q3/PPP5/1K2R3 b - - 0 1","moves":["f8d8","e3e8","d8e8","e1e8"],"rating":1295,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_mat_m2_2_d","fen":"1k2r3/ppp5/4q3/8/8/8/PPP5/1K3R2 w - - 0 1","moves":["f1d1","e6e1","d1e1","e8e1"],"rating":1310,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_mat_m2_2_sm1a","fen":"1r3k2/4ppp1/8/8/8/2Q5/4PPP1/2R2K2 b - - 0 1","moves":["b8d8","c3c8","d8c8","c1c8"],"rating":1285,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_mat_m2_2_sm1b","fen":"2r2k2/4ppp1/2q5/8/8/8/4PPP1/1R3K2 w - - 0 1","moves":["b1d1","c6c1","d1c1","c8c1"],"rating":1300,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_mat_m2_2_sm2a","fen":"r3k3/3ppp2/8/8/8/1Q6/3PPP2/1R2K3 b - - 0 1","moves":["a8c8","b3b8","c8b8","b1b8"],"rating":1300,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_mat_m2_2_sm2b","fen":"1r2k3/3ppp2/1q6/8/8/8/3PPP2/R3K3 w - - 0 1","moves":["a1c1","b6b1","c1b1","b8b1"],"rating":1315,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_mat_m2_3_a","fen":"5rk1/5ppp/8/8/8/2Q5/5PPP/2R3K1 b - - 0 1","moves":["f8e8","c3c8","e8c8","c1c8"],"rating":1270,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_mat_m2_3_b","fen":"2r3k1/5ppp/2q5/8/8/8/5PPP/5RK1 w - - 0 1","moves":["f1e1","c6c1","e1c1","c8c1"],"rating":1290,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_mat_m2_3_c","fen":"1kr5/ppp5/8/8/8/5Q2/PPP5/1K3R2 b - - 0 1","moves":["c8d8","f3f8","d8f8","f1f8"],"rating":1305,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_mat_m2_3_d","fen":"1k3r2/ppp5/5q2/8/8/8/PPP5/1KR5 w - - 0 1","moves":["c1d1","f6f1","d1f1","f8f1"],"rating":1320,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_mat_m2_3_sm1a","fen":"4rk2/4ppp1/8/8/8/1Q6/4PPP1/1R3K2 b - - 0 1","moves":["e8d8","b3b8","d8b8","b1b8"],"rating":1295,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_mat_m2_3_sm1b","fen":"1r3k2/4ppp1/1q6/8/8/8/4PPP1/4RK2 w - - 0 1","moves":["e1d1","b6b1","d1b1","b8b1"],"rating":1310,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_mat_m2_3_sm2a","fen":"3rk3/3ppp2/8/8/8/Q7/3PPP2/R3K3 b - - 0 1","moves":["d8c8","a3a8","c8a8","a1a8"],"rating":1310,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_mat_m2_3_sm2b","fen":"r3k3/3ppp2/q7/8/8/8/3PPP2/3RK3 w - - 0 1","moves":["d1c1","a6a1","c1a1","a8a1"],"rating":1325,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_mat_m2_4_a","fen":"4r1k1/5ppp/8/8/8/4Q3/5PPP/4R1K1 b - - 0 1","moves":["e8f8","e3e8","f8e8","e1e8"],"rating":1250,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_mat_m2_4_b","fen":"4r1k1/5ppp/4q3/8/8/8/5PPP/4R1K1 w - - 0 1","moves":["e1f1","e6e1","f1e1","e8e1"],"rating":1270,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_mat_m2_4_c","fen":"1k1r4/ppp5/8/8/8/3Q4/PPP5/1K1R4 b - - 0 1","moves":["d8c8","d3d8","c8d8","d1d8"],"rating":1285,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_mat_m2_4_d","fen":"1k1r4/ppp5/3q4/8/8/8/PPP5/1K1R4 w - - 0 1","moves":["d1c1","d6d1","c1d1","d8d1"],"rating":1300,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_mat_m2_4_sm1a","fen":"3r1k2/4ppp1/8/8/8/3Q4/4PPP1/3R1K2 b - - 0 1","moves":["d8e8","d3d8","e8d8","d1d8"],"rating":1275,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_mat_m2_4_sm1b","fen":"3r1k2/4ppp1/3q4/8/8/8/4PPP1/3R1K2 w - - 0 1","moves":["d1e1","d6d1","e1d1","d8d1"],"rating":1290,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_mat_m2_4_sm2a","fen":"2r1k3/3ppp2/8/8/8/2Q5/3PPP2/2R1K3 b - - 0 1","moves":["c8d8","c3c8","d8c8","c1c8"],"rating":1290,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_mat_m2_4_sm2b","fen":"2r1k3/3ppp2/2q5/8/8/8/3PPP2/2R1K3 w - - 0 1","moves":["c1d1","c6c1","d1c1","c8c1"],"rating":1305,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_mat_m2_6_a","fen":"1r4k1/5ppp/8/8/8/1Q6/5PPP/1R4K1 b - - 0 1","moves":["b8e8","b3b8","e8b8","b1b8"],"rating":1290,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_mat_m2_6_b","fen":"1r4k1/5ppp/1q6/8/8/8/5PPP/1R4K1 w - - 0 1","moves":["b1e1","b6b1","e1b1","b8b1"],"rating":1310,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_mat_m2_6_c","fen":"1k4r1/ppp5/8/8/8/6Q1/PPP5/1K4R1 b - - 0 1","moves":["g8d8","g3g8","d8g8","g1g8"],"rating":1325,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_mat_m2_6_d","fen":"1k4r1/ppp5/6q1/8/8/8/PPP5/1K4R1 w - - 0 1","moves":["g1d1","g6g1","d1g1","g8g1"],"rating":1340,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_mat_m2_6_sm1a","fen":"r4k2/4ppp1/8/8/8/Q7/4PPP1/R4K2 b - - 0 1","moves":["a8d8","a3a8","d8a8","a1a8"],"rating":1315,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_mat_m2_6_sm1b","fen":"r4k2/4ppp1/q7/8/8/8/4PPP1/R4K2 w - - 0 1","moves":["a1d1","a6a1","d1a1","a8a1"],"rating":1330,"themes":["mateIn2","backRankMate","deflection"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_mat_m2_9_a","fen":"6k1/5ppp/8/8/8/5Q2/R4PPP/6K1 b - - 0 1","moves":["g8f8","a2a8","f8e7","f3b7"],"rating":1340,"themes":["exposedKing","backRankMate"],"openingTags":["Kings_Gambit"],"source":"seed"},{"id":"sh_mat_m2_9_b","fen":"6k1/r4ppp/5q2/8/8/8/5PPP/6K1 w - - 0 1","moves":["g1f1","a7a1","f1e2","f6b2"],"rating":1360,"themes":["exposedKing","backRankMate"],"openingTags":["Kings_Gambit"],"source":"seed"},{"id":"sh_mat_m2_9_c","fen":"1k6/ppp5/8/8/8/2Q5/PPP4R/1K6 b - - 0 1","moves":["b8c8","h2h8","c8d7","c3g7"],"rating":1375,"themes":["exposedKing","backRankMate"],"openingTags":["Kings_Gambit"],"source":"seed"},{"id":"sh_mat_m2_9_d","fen":"1k6/ppp4r/2q5/8/8/8/PPP5/1K6 w - - 0 1","moves":["b1c1","h7h1","c1d2","c6g2"],"rating":1390,"themes":["exposedKing","backRankMate"],"openingTags":["Kings_Gambit"],"source":"seed"},{"id":"sh_mat_m2_11_a","fen":"r4rk1/5ppp/8/8/8/4Q3/5PPP/4R1K1 b - - 0 1","moves":["a8e8","e3e8","f8e8","e1e8"],"rating":1310,"themes":["mateIn2","backRankMate","sacrifice"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_mat_m2_11_b","fen":"4r1k1/5ppp/4q3/8/8/8/5PPP/R4RK1 w - - 0 1","moves":["a1e1","e6e1","f1e1","e8e1"],"rating":1330,"themes":["mateIn2","backRankMate","sacrifice"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_mat_m2_11_c","fen":"1kr4r/ppp5/8/8/8/3Q4/PPP5/1K1R4 b - - 0 1","moves":["h8d8","d3d8","c8d8","d1d8"],"rating":1345,"themes":["mateIn2","backRankMate","sacrifice"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_mat_m2_11_d","fen":"1k1r4/ppp5/3q4/8/8/8/PPP5/1KR4R w - - 0 1","moves":["h1d1","d6d1","c1d1","d8d1"],"rating":1360,"themes":["mateIn2","backRankMate","sacrifice"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_mat_m3_6_a","fen":"5r1k/6pp/8/6N1/8/1Q6/5PPP/4R1K1 b - - 0 1","moves":["f8e8","b3g8","e8g8","g5f7"],"rating":1470,"themes":["smotheredMate","sacrifice","mateIn2"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_mat_m3_6_b","fen":"4r1k1/5ppp/1q6/8/6n1/8/6PP/5R1K w - - 0 1","moves":["f1e1","b6g1","e1g1","g4f2"],"rating":1490,"themes":["smotheredMate","sacrifice","mateIn2"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_mat_m3_6_c","fen":"k1r5/pp6/8/1N6/8/6Q1/PPP5/1K1R4 b - - 0 1","moves":["c8d8","g3b8","d8b8","b5c7"],"rating":1505,"themes":["smotheredMate","sacrifice","mateIn2"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_mat_m3_6_d","fen":"1k1r4/ppp5/6q1/8/1n6/8/PP6/K1R5 w - - 0 1","moves":["c1d1","g6b1","d1b1","b4c2"],"rating":1520,"themes":["smotheredMate","sacrifice","mateIn2"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_xm_xm1_1_a","fen":"6k1/5ppp/8/8/8/8/Q4PPP/6K1 b - - 0 1","moves":["g8h8","a2a8"],"rating":810,"themes":["mateIn1","backRankMate"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xm1_1_b","fen":"6k1/q4ppp/8/8/8/8/5PPP/6K1 w - - 0 1","moves":["g1h1","a7a1"],"rating":830,"themes":["mateIn1","backRankMate"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xm1_1_c","fen":"1k6/ppp5/8/8/8/8/PPP4Q/1K6 b - - 0 1","moves":["b8a8","h2h8"],"rating":845,"themes":["mateIn1","backRankMate"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xm1_1_d","fen":"1k6/ppp4q/8/8/8/8/PPP5/1K6 w - - 0 1","moves":["b1a1","h7h1"],"rating":860,"themes":["mateIn1","backRankMate"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xm1_2_a","fen":"6k1/5ppp/8/8/8/8/1Q3PPP/6K1 b - - 0 1","moves":["g8h8","b2b8"],"rating":820,"themes":["mateIn1","backRankMate"],"openingTags":["Italian_Game"],"source":"seed"},{"id":"sh_xm_xm1_2_b","fen":"6k1/1q3ppp/8/8/8/8/5PPP/6K1 w - - 0 1","moves":["g1h1","b7b1"],"rating":840,"themes":["mateIn1","backRankMate"],"openingTags":["Italian_Game"],"source":"seed"},{"id":"sh_xm_xm1_2_c","fen":"1k6/ppp5/8/8/8/8/PPP3Q1/1K6 b - - 0 1","moves":["b8a8","g2g8"],"rating":855,"themes":["mateIn1","backRankMate"],"openingTags":["Italian_Game"],"source":"seed"},{"id":"sh_xm_xm1_2_d","fen":"1k6/ppp3q1/8/8/8/8/PPP5/1K6 w - - 0 1","moves":["b1a1","g7g1"],"rating":870,"themes":["mateIn1","backRankMate"],"openingTags":["Italian_Game"],"source":"seed"},{"id":"sh_xm_xm1_3_a","fen":"6k1/5ppp/8/8/8/8/2Q2PPP/6K1 b - - 0 1","moves":["g8h8","c2c8"],"rating":830,"themes":["mateIn1","backRankMate"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_xm_xm1_3_b","fen":"6k1/2q2ppp/8/8/8/8/5PPP/6K1 w - - 0 1","moves":["g1h1","c7c1"],"rating":850,"themes":["mateIn1","backRankMate"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_xm_xm1_3_c","fen":"1k6/ppp5/8/8/8/8/PPP2Q2/1K6 b - - 0 1","moves":["b8a8","f2f8"],"rating":865,"themes":["mateIn1","backRankMate"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_xm_xm1_3_d","fen":"1k6/ppp2q2/8/8/8/8/PPP5/1K6 w - - 0 1","moves":["b1a1","f7f1"],"rating":880,"themes":["mateIn1","backRankMate"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_xm_xm1_4_a","fen":"6k1/5ppp/8/8/8/8/3Q1PPP/6K1 b - - 0 1","moves":["g8h8","d2d8"],"rating":820,"themes":["mateIn1","backRankMate"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_xm_xm1_4_b","fen":"6k1/3q1ppp/8/8/8/8/5PPP/6K1 w - - 0 1","moves":["g1h1","d7d1"],"rating":840,"themes":["mateIn1","backRankMate"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_xm_xm1_4_c","fen":"1k6/ppp5/8/8/8/8/PPP1Q3/1K6 b - - 0 1","moves":["b8a8","e2e8"],"rating":855,"themes":["mateIn1","backRankMate"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_xm_xm1_4_d","fen":"1k6/ppp1q3/8/8/8/8/PPP5/1K6 w - - 0 1","moves":["b1a1","e7e1"],"rating":870,"themes":["mateIn1","backRankMate"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_xm_xm1_5_a","fen":"6k1/5ppp/8/8/8/8/4QPPP/6K1 b - - 0 1","moves":["g8h8","e2e8"],"rating":810,"themes":["mateIn1","backRankMate"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_xm_xm1_5_b","fen":"6k1/4qppp/8/8/8/8/5PPP/6K1 w - - 0 1","moves":["g1h1","e7e1"],"rating":830,"themes":["mateIn1","backRankMate"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_xm_xm1_5_c","fen":"1k6/ppp5/8/8/8/8/PPPQ4/1K6 b - - 0 1","moves":["b8a8","d2d8"],"rating":845,"themes":["mateIn1","backRankMate"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_xm_xm1_5_d","fen":"1k6/pppq4/8/8/8/8/PPP5/1K6 w - - 0 1","moves":["b1a1","d7d1"],"rating":860,"themes":["mateIn1","backRankMate"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_xm_xm1_6_a","fen":"6k1/5ppp/8/8/8/8/R4PPP/6K1 b - - 0 1","moves":["g8h8","a2a8"],"rating":840,"themes":["mateIn1","backRankMate"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_xm_xm1_6_b","fen":"6k1/r4ppp/8/8/8/8/5PPP/6K1 w - - 0 1","moves":["g1h1","a7a1"],"rating":860,"themes":["mateIn1","backRankMate"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_xm_xm1_6_c","fen":"1k6/ppp5/8/8/8/8/PPP4R/1K6 b - - 0 1","moves":["b8a8","h2h8"],"rating":875,"themes":["mateIn1","backRankMate"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_xm_xm1_6_d","fen":"1k6/ppp4r/8/8/8/8/PPP5/1K6 w - - 0 1","moves":["b1a1","h7h1"],"rating":890,"themes":["mateIn1","backRankMate"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_xm_xm1_7_a","fen":"6k1/5ppp/8/8/8/8/1R3PPP/6K1 b - - 0 1","moves":["g8h8","b2b8"],"rating":850,"themes":["mateIn1","backRankMate"],"openingTags":["London_System"],"source":"seed"},{"id":"sh_xm_xm1_7_b","fen":"6k1/1r3ppp/8/8/8/8/5PPP/6K1 w - - 0 1","moves":["g1h1","b7b1"],"rating":870,"themes":["mateIn1","backRankMate"],"openingTags":["London_System"],"source":"seed"},{"id":"sh_xm_xm1_7_c","fen":"1k6/ppp5/8/8/8/8/PPP3R1/1K6 b - - 0 1","moves":["b8a8","g2g8"],"rating":885,"themes":["mateIn1","backRankMate"],"openingTags":["London_System"],"source":"seed"},{"id":"sh_xm_xm1_7_d","fen":"1k6/ppp3r1/8/8/8/8/PPP5/1K6 w - - 0 1","moves":["b1a1","g7g1"],"rating":900,"themes":["mateIn1","backRankMate"],"openingTags":["London_System"],"source":"seed"},{"id":"sh_xm_xm1_8_a","fen":"6k1/5ppp/8/8/8/8/3R1PPP/6K1 b - - 0 1","moves":["g8h8","d2d8"],"rating":860,"themes":["mateIn1","backRankMate"],"openingTags":["Scotch_Game"],"source":"seed"},{"id":"sh_xm_xm1_8_b","fen":"6k1/3r1ppp/8/8/8/8/5PPP/6K1 w - - 0 1","moves":["g1h1","d7d1"],"rating":880,"themes":["mateIn1","backRankMate"],"openingTags":["Scotch_Game"],"source":"seed"},{"id":"sh_xm_xm1_8_c","fen":"1k6/ppp5/8/8/8/8/PPP1R3/1K6 b - - 0 1","moves":["b8a8","e2e8"],"rating":895,"themes":["mateIn1","backRankMate"],"openingTags":["Scotch_Game"],"source":"seed"},{"id":"sh_xm_xm1_8_d","fen":"1k6/ppp1r3/8/8/8/8/PPP5/1K6 w - - 0 1","moves":["b1a1","e7e1"],"rating":910,"themes":["mateIn1","backRankMate"],"openingTags":["Scotch_Game"],"source":"seed"},{"id":"sh_xm_xm1_9_a","fen":"6k1/5ppp/8/8/8/8/4RPPP/6K1 b - - 0 1","moves":["g8h8","e2e8"],"rating":850,"themes":["mateIn1","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_xm_xm1_9_b","fen":"6k1/4rppp/8/8/8/8/5PPP/6K1 w - - 0 1","moves":["g1h1","e7e1"],"rating":870,"themes":["mateIn1","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_xm_xm1_9_c","fen":"1k6/ppp5/8/8/8/8/PPPR4/1K6 b - - 0 1","moves":["b8a8","d2d8"],"rating":885,"themes":["mateIn1","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_xm_xm1_9_d","fen":"1k6/pppr4/8/8/8/8/PPP5/1K6 w - - 0 1","moves":["b1a1","d7d1"],"rating":900,"themes":["mateIn1","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_xm_xsm_1_a","fen":"5rrk/6pp/8/6N1/8/8/5PPP/6K1 b - - 0 1","moves":["f8d8","g5f7"],"rating":1120,"themes":["mateIn1","smotheredMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_xm_xsm_1_b","fen":"6k1/5ppp/8/8/6n1/8/6PP/5RRK w - - 0 1","moves":["f1d1","g4f2"],"rating":1140,"themes":["mateIn1","smotheredMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_xm_xsm_1_c","fen":"krr5/pp6/8/1N6/8/8/PPP5/1K6 b - - 0 1","moves":["c8e8","b5c7"],"rating":1155,"themes":["mateIn1","smotheredMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_xm_xsm_1_d","fen":"1k6/ppp5/8/8/1n6/8/PP6/KRR5 w - - 0 1","moves":["c1e1","b4c2"],"rating":1170,"themes":["mateIn1","smotheredMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_xm_xsm_4_a","fen":"6rk/6pp/8/4N3/8/8/5PPP/6K1 b - - 0 1","moves":["g7g6","e5f7"],"rating":1090,"themes":["smotheredMate","fork"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xsm_4_b","fen":"6k1/5ppp/8/8/4n3/8/6PP/6RK w - - 0 1","moves":["g2g3","e4f2"],"rating":1110,"themes":["smotheredMate","fork"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xsm_4_c","fen":"kr6/pp6/8/3N4/8/8/PPP5/1K6 b - - 0 1","moves":["b7b6","d5c7"],"rating":1125,"themes":["smotheredMate","fork"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xsm_4_d","fen":"1k6/ppp5/8/8/3n4/8/PP6/KR6 w - - 0 1","moves":["b2b3","d4c2"],"rating":1140,"themes":["smotheredMate","fork"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xsm_4_sm1a","fen":"5rk1/5pp1/8/3N4/8/8/4PPP1/5K2 b - - 0 1","moves":["f7f6","d5e7"],"rating":1105,"themes":["smotheredMate","fork"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xsm_4_sm1b","fen":"5k2/4ppp1/8/8/3n4/8/5PP1/5RK1 w - - 0 1","moves":["f2f3","d4e2"],"rating":1120,"themes":["smotheredMate","fork"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xsm_4_sm2a","fen":"4rk2/4pp2/8/2N5/8/8/3PPP2/4K3 b - - 0 1","moves":["e7e6","c5d7"],"rating":1105,"themes":["smotheredMate","fork"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xsm_4_sm2b","fen":"4k3/3ppp2/8/8/2n5/8/4PP2/4RK2 w - - 0 1","moves":["e2e3","c4d2"],"rating":1120,"themes":["smotheredMate","fork"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xsm_4_sm3a","fen":"3rk3/3pp3/8/1N6/8/8/2PPP3/3K4 b - - 0 1","moves":["d7d6","b5c7"],"rating":1105,"themes":["smotheredMate","fork"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xsm_4_sm3b","fen":"3k4/2ppp3/8/8/1n6/8/3PP3/3RK3 w - - 0 1","moves":["d2d3","b4c2"],"rating":1120,"themes":["smotheredMate","fork"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xsm_5_a","fen":"3r2rk/6pp/8/6N1/8/8/5PPP/6K1 b - - 0 1","moves":["d8e8","g5f7"],"rating":1150,"themes":["mateIn1","smotheredMate"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_xm_xsm_5_b","fen":"6k1/5ppp/8/8/6n1/8/6PP/3R2RK w - - 0 1","moves":["d1e1","g4f2"],"rating":1170,"themes":["mateIn1","smotheredMate"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_xm_xsm_5_c","fen":"kr2r3/pp6/8/1N6/8/8/PPP5/1K6 b - - 0 1","moves":["e8d8","b5c7"],"rating":1185,"themes":["mateIn1","smotheredMate"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_xm_xsm_5_d","fen":"1k6/ppp5/8/8/1n6/8/PP6/KR2R3 w - - 0 1","moves":["e1d1","b4c2"],"rating":1200,"themes":["mateIn1","smotheredMate"],"openingTags":["Caro_Kann_Defense"],"source":"seed"},{"id":"sh_xm_xsm_7_a","fen":"5brk/6pp/8/6N1/8/8/5PPP/6K1 b - - 0 1","moves":["f8e7","g5f7"],"rating":1160,"themes":["mateIn1","smotheredMate"],"openingTags":["Kings_Gambit"],"source":"seed"},{"id":"sh_xm_xsm_7_b","fen":"6k1/5ppp/8/8/6n1/8/6PP/5BRK w - - 0 1","moves":["f1e2","g4f2"],"rating":1180,"themes":["mateIn1","smotheredMate"],"openingTags":["Kings_Gambit"],"source":"seed"},{"id":"sh_xm_xsm_7_c","fen":"krb5/pp6/8/1N6/8/8/PPP5/1K6 b - - 0 1","moves":["c8d7","b5c7"],"rating":1195,"themes":["mateIn1","smotheredMate"],"openingTags":["Kings_Gambit"],"source":"seed"},{"id":"sh_xm_xsm_7_d","fen":"1k6/ppp5/8/8/1n6/8/PP6/KRB5 w - - 0 1","moves":["c1d2","b4c2"],"rating":1210,"themes":["mateIn1","smotheredMate"],"openingTags":["Kings_Gambit"],"source":"seed"},{"id":"sh_xm_xm3_1_a","fen":"6k1/5ppp/8/8/8/R7/R4PPP/6K1 b - - 0 1","moves":["g8f8","a3a8","f8e7","a2a7","e7d6","a8d8"],"rating":1480,"themes":["backRankMate","rookEndgame"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_xm_xm3_1_b","fen":"6k1/r4ppp/r7/8/8/8/5PPP/6K1 w - - 0 1","moves":["g1f1","a6a1","f1e2","a7a2","e2d3","a1d1"],"rating":1500,"themes":["backRankMate","rookEndgame"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_xm_xm3_1_c","fen":"1k6/ppp5/8/8/8/7R/PPP4R/1K6 b - - 0 1","moves":["b8c8","h3h8","c8d7","h2h7","d7e6","h8e8"],"rating":1515,"themes":["backRankMate","rookEndgame"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_xm_xm3_1_d","fen":"1k6/ppp4r/7r/8/8/8/PPP5/1K6 w - - 0 1","moves":["b1c1","h6h1","c1d2","h7h2","d2e3","h1e1"],"rating":1530,"themes":["backRankMate","rookEndgame"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_xm_xm3_2_a","fen":"7k/5Qpp/8/8/8/8/5PPP/R5K1 b - - 0 1","moves":["h7h6","a1a8","h8h7","f7f5","g7g6","f5f7"],"rating":1510,"themes":["mateIn3","exposedKing"],"openingTags":["Kings_Gambit"],"source":"seed"},{"id":"sh_xm_xm3_2_b","fen":"r5k1/5ppp/8/8/8/8/5qPP/7K w - - 0 1","moves":["h2h3","a8a1","h1h2","f2f4","g2g3","f4f2"],"rating":1530,"themes":["mateIn3","exposedKing"],"openingTags":["Kings_Gambit"],"source":"seed"},{"id":"sh_xm_xm3_2_c","fen":"k7/ppQ5/8/8/8/8/PPP5/1K5R b - - 0 1","moves":["a7a6","h1h8","a8a7","c7c5","b7b6","c5c7"],"rating":1545,"themes":["mateIn3","exposedKing"],"openingTags":["Kings_Gambit"],"source":"seed"},{"id":"sh_xm_xm3_2_d","fen":"1k5r/ppp5/8/8/8/8/PPq5/K7 w - - 0 1","moves":["a2a3","h8h1","a1a2","c2c4","b2b3","c4c2"],"rating":1560,"themes":["mateIn3","exposedKing"],"openingTags":["Kings_Gambit"],"source":"seed"},{"id":"sh_xm_xm3_3_a","fen":"7k/6pp/5Q2/8/8/8/5PPP/R5K1 b - - 0 1","moves":["g7f6","a1a8","h8g7","a8a7","g7g6","a7a6"],"rating":1460,"themes":["backRankMate","sacrifice"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_xm_xm3_3_b","fen":"r5k1/5ppp/8/8/8/5q2/6PP/7K w - - 0 1","moves":["g2f3","a8a1","h1g2","a1a2","g2g3","a2a3"],"rating":1480,"themes":["backRankMate","sacrifice"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_xm_xm3_3_c","fen":"k7/pp6/2Q5/8/8/8/PPP5/1K5R b - - 0 1","moves":["b7c6","h1h8","a8b7","h8h7","b7b6","h7h6"],"rating":1495,"themes":["backRankMate","sacrifice"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_xm_xm3_3_d","fen":"1k5r/ppp5/8/8/8/2q5/PP6/K7 w - - 0 1","moves":["b2c3","h8h1","a1b2","h1h2","b2b3","h2h3"],"rating":1510,"themes":["backRankMate","sacrifice"],"openingTags":["Ruy_Lopez"],"source":"seed"},{"id":"sh_xm_xm3_5_a","fen":"6k1/6pp/8/8/8/5Q2/R4PPP/6K1 b - - 0 1","moves":["h7h6","a2a8","g8h7","f3f5","g7g6","f5f7"],"rating":1520,"themes":["mateIn3","backRankMate","exposedKing"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xm3_5_b","fen":"6k1/r4ppp/5q2/8/8/8/6PP/6K1 w - - 0 1","moves":["h2h3","a7a1","g1h2","f6f4","g2g3","f4f2"],"rating":1540,"themes":["mateIn3","backRankMate","exposedKing"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xm3_5_c","fen":"1k6/pp6/8/8/8/2Q5/PPP4R/1K6 b - - 0 1","moves":["a7a6","h2h8","b8a7","c3c5","b7b6","c5c7"],"rating":1555,"themes":["mateIn3","backRankMate","exposedKing"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xm3_5_d","fen":"1k6/ppp4r/2q5/8/8/8/PP6/1K6 w - - 0 1","moves":["a2a3","h7h1","b1a2","c6c4","b2b3","c4c2"],"rating":1570,"themes":["mateIn3","backRankMate","exposedKing"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xm3_6_a","fen":"6k1/6pp/8/8/8/4Q3/R4PPP/6K1 b - - 0 1","moves":["h7h6","a2a8","g8h7","e3e4","g7g6","e4e7"],"rating":1530,"themes":["mateIn3","backRankMate","exposedKing"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_xm_xm3_6_b","fen":"6k1/r4ppp/4q3/8/8/8/6PP/6K1 w - - 0 1","moves":["h2h3","a7a1","g1h2","e6e5","g2g3","e5e2"],"rating":1550,"themes":["mateIn3","backRankMate","exposedKing"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_xm_xm3_6_c","fen":"1k6/pp6/8/8/8/3Q4/PPP4R/1K6 b - - 0 1","moves":["a7a6","h2h8","b8a7","d3d4","b7b6","d4d7"],"rating":1565,"themes":["mateIn3","backRankMate","exposedKing"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_xm_xm3_6_d","fen":"1k6/ppp4r/3q4/8/8/8/PP6/1K6 w - - 0 1","moves":["a2a3","h7h1","b1a2","d6d5","b2b3","d5d2"],"rating":1580,"themes":["mateIn3","backRankMate","exposedKing"],"openingTags":["French_Defense"],"source":"seed"},{"id":"sh_xm_xm3_8_a","fen":"6k1/6pp/8/8/8/2Q5/R4PPP/6K1 b - - 0 1","moves":["h7h6","a2a8","g8h7","c3d3","g7g6","d3d7"],"rating":1540,"themes":["mateIn3","backRankMate"],"openingTags":["London_System"],"source":"seed"},{"id":"sh_xm_xm3_8_b","fen":"6k1/r4ppp/2q5/8/8/8/6PP/6K1 w - - 0 1","moves":["h2h3","a7a1","g1h2","c6d6","g2g3","d6d2"],"rating":1560,"themes":["mateIn3","backRankMate"],"openingTags":["London_System"],"source":"seed"},{"id":"sh_xm_xm3_8_c","fen":"1k6/pp6/8/8/8/5Q2/PPP4R/1K6 b - - 0 1","moves":["a7a6","h2h8","b8a7","f3e3","b7b6","e3e7"],"rating":1575,"themes":["mateIn3","backRankMate"],"openingTags":["London_System"],"source":"seed"},{"id":"sh_xm_xm3_8_d","fen":"1k6/ppp4r/5q2/8/8/8/PP6/1K6 w - - 0 1","moves":["a2a3","h7h1","b1a2","f6e6","b2b3","e6e2"],"rating":1590,"themes":["mateIn3","backRankMate"],"openingTags":["London_System"],"source":"seed"},{"id":"sh_xm_xm3_10_a","fen":"6k1/6pp/8/8/8/6Q1/R4PPP/6K1 b - - 0 1","moves":["h7h6","a2a8","g8h7","g3d3","g7g6","d3d7"],"rating":1560,"themes":["mateIn3","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_xm_xm3_10_b","fen":"6k1/r4ppp/6q1/8/8/8/6PP/6K1 w - - 0 1","moves":["h2h3","a7a1","g1h2","g6d6","g2g3","d6d2"],"rating":1580,"themes":["mateIn3","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_xm_xm3_10_c","fen":"1k6/pp6/8/8/8/1Q6/PPP4R/1K6 b - - 0 1","moves":["a7a6","h2h8","b8a7","b3e3","b7b6","e3e7"],"rating":1595,"themes":["mateIn3","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_xm_xm3_10_d","fen":"1k6/ppp4r/1q6/8/8/8/PP6/1K6 w - - 0 1","moves":["a2a3","h7h1","b1a2","b6e6","b2b3","e6e2"],"rating":1610,"themes":["mateIn3","backRankMate"],"openingTags":["Philidor_Defense"],"source":"seed"},{"id":"sh_xm_xm3_11_a","fen":"6k1/6pp/8/8/8/5Q2/1R3PPP/6K1 b - - 0 1","moves":["h7h6","b2b8","g8h7","f3f5","g7g6","f5f7"],"rating":1525,"themes":["mateIn3","backRankMate"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_xm_xm3_11_b","fen":"6k1/1r3ppp/5q2/8/8/8/6PP/6K1 w - - 0 1","moves":["h2h3","b7b1","g1h2","f6f4","g2g3","f4f2"],"rating":1545,"themes":["mateIn3","backRankMate"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_xm_xm3_11_c","fen":"1k6/pp6/8/8/8/2Q5/PPP3R1/1K6 b - - 0 1","moves":["a7a6","g2g8","b8a7","c3c5","b7b6","c5c7"],"rating":1560,"themes":["mateIn3","backRankMate"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_xm_xm3_11_d","fen":"1k6/ppp3r1/2q5/8/8/8/PP6/1K6 w - - 0 1","moves":["a2a3","g7g1","b1a2","c6c4","b2b3","c4c2"],"rating":1575,"themes":["mateIn3","backRankMate"],"openingTags":["Three_Knights"],"source":"seed"},{"id":"sh_xm_xm3_12_a","fen":"6k1/6pp/8/8/8/5Q2/2R2PPP/6K1 b - - 0 1","moves":["h7h6","c2c8","g8h7","f3f5","g7g6","f5f7"],"rating":1535,"themes":["mateIn3","backRankMate"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_xm_xm3_12_b","fen":"6k1/2r2ppp/5q2/8/8/8/6PP/6K1 w - - 0 1","moves":["h2h3","c7c1","g1h2","f6f4","g2g3","f4f2"],"rating":1555,"themes":["mateIn3","backRankMate"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_xm_xm3_12_c","fen":"1k6/pp6/8/8/8/2Q5/PPP2R2/1K6 b - - 0 1","moves":["a7a6","f2f8","b8a7","c3c5","b7b6","c5c7"],"rating":1570,"themes":["mateIn3","backRankMate"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_xm_xm3_12_d","fen":"1k6/ppp2r2/2q5/8/8/8/PP6/1K6 w - - 0 1","moves":["a2a3","f7f1","b1a2","c6c4","b2b3","c4c2"],"rating":1585,"themes":["mateIn3","backRankMate"],"openingTags":["Queens_Gambit"],"source":"seed"},{"id":"sh_xm_xm3_13_a","fen":"6k1/6pp/8/8/8/5Q2/3R1PPP/6K1 b - - 0 1","moves":["h7h6","d2d8","g8h7","f3f5","g7g6","f5f7"],"rating":1545,"themes":["mateIn3","backRankMate"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xm3_13_b","fen":"6k1/3r1ppp/5q2/8/8/8/6PP/6K1 w - - 0 1","moves":["h2h3","d7d1","g1h2","f6f4","g2g3","f4f2"],"rating":1565,"themes":["mateIn3","backRankMate"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xm3_13_c","fen":"1k6/pp6/8/8/8/2Q5/PPP1R3/1K6 b - - 0 1","moves":["a7a6","e2e8","b8a7","c3c5","b7b6","c5c7"],"rating":1580,"themes":["mateIn3","backRankMate"],"openingTags":["Sicilian_Defense"],"source":"seed"},{"id":"sh_xm_xm3_13_d","fen":"1k6/ppp1r3/2q5/8/8/8/PP6/1K6 w - - 0 1","moves":["a2a3","e7e1","b1a2","c6c4","b2b3","c4c2"],"rating":1595,"themes":["mateIn3","backRankMate"],"openingTags":["Sicilian_Defense"],"source":"seed"}]
+[
+  {
+    "id": "sh_mat_m1_r1_a",
+    "fen": "5k2/5ppp/8/8/8/8/5PPP/R5K1 b - - 0 1",
+    "moves": [
+      "f8g8",
+      "a1a8"
+    ],
+    "rating": 850,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "London_System"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r1_b",
+    "fen": "r5k1/5ppp/8/8/8/8/5PPP/5K2 w - - 0 1",
+    "moves": [
+      "f1g1",
+      "a8a1"
+    ],
+    "rating": 870,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "London_System"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r1_c",
+    "fen": "2k5/ppp5/8/8/8/8/PPP5/1K5R b - - 0 1",
+    "moves": [
+      "c8b8",
+      "h1h8"
+    ],
+    "rating": 885,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "London_System"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r1_d",
+    "fen": "1k5r/ppp5/8/8/8/8/PPP5/2K5 w - - 0 1",
+    "moves": [
+      "c1b1",
+      "h8h1"
+    ],
+    "rating": 900,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "London_System"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r2_a",
+    "fen": "5k2/5ppp/8/8/8/8/5PPP/1R4K1 b - - 0 1",
+    "moves": [
+      "f8g8",
+      "b1b8"
+    ],
+    "rating": 860,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Scotch_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r2_b",
+    "fen": "1r4k1/5ppp/8/8/8/8/5PPP/5K2 w - - 0 1",
+    "moves": [
+      "f1g1",
+      "b8b1"
+    ],
+    "rating": 880,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Scotch_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r2_c",
+    "fen": "2k5/ppp5/8/8/8/8/PPP5/1K4R1 b - - 0 1",
+    "moves": [
+      "c8b8",
+      "g1g8"
+    ],
+    "rating": 895,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Scotch_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r2_d",
+    "fen": "1k4r1/ppp5/8/8/8/8/PPP5/2K5 w - - 0 1",
+    "moves": [
+      "c1b1",
+      "g8g1"
+    ],
+    "rating": 910,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Scotch_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r2_sm1a",
+    "fen": "4k3/4ppp1/8/8/8/8/4PPP1/R4K2 b - - 0 1",
+    "moves": [
+      "e8f8",
+      "a1a8"
+    ],
+    "rating": 885,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Scotch_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r2_sm1b",
+    "fen": "r4k2/4ppp1/8/8/8/8/4PPP1/4K3 w - - 0 1",
+    "moves": [
+      "e1f1",
+      "a8a1"
+    ],
+    "rating": 900,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Scotch_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r3_a",
+    "fen": "5k2/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1",
+    "moves": [
+      "f8g8",
+      "d1d8"
+    ],
+    "rating": 840,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r3_b",
+    "fen": "3r2k1/5ppp/8/8/8/8/5PPP/5K2 w - - 0 1",
+    "moves": [
+      "f1g1",
+      "d8d1"
+    ],
+    "rating": 860,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r3_c",
+    "fen": "2k5/ppp5/8/8/8/8/PPP5/1K2R3 b - - 0 1",
+    "moves": [
+      "c8b8",
+      "e1e8"
+    ],
+    "rating": 875,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r3_d",
+    "fen": "1k2r3/ppp5/8/8/8/8/PPP5/2K5 w - - 0 1",
+    "moves": [
+      "c1b1",
+      "e8e1"
+    ],
+    "rating": 890,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r3_sm1a",
+    "fen": "4k3/4ppp1/8/8/8/8/4PPP1/2R2K2 b - - 0 1",
+    "moves": [
+      "e8f8",
+      "c1c8"
+    ],
+    "rating": 865,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r3_sm1b",
+    "fen": "2r2k2/4ppp1/8/8/8/8/4PPP1/4K3 w - - 0 1",
+    "moves": [
+      "e1f1",
+      "c8c1"
+    ],
+    "rating": 880,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r3_sm2a",
+    "fen": "3k4/3ppp2/8/8/8/8/3PPP2/1R2K3 b - - 0 1",
+    "moves": [
+      "d8e8",
+      "b1b8"
+    ],
+    "rating": 880,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r3_sm2b",
+    "fen": "1r2k3/3ppp2/8/8/8/8/3PPP2/3K4 w - - 0 1",
+    "moves": [
+      "d1e1",
+      "b8b1"
+    ],
+    "rating": 895,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r4_a",
+    "fen": "5k2/5ppp/8/8/8/8/5PPP/4R1K1 b - - 0 1",
+    "moves": [
+      "f8g8",
+      "e1e8"
+    ],
+    "rating": 830,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r4_b",
+    "fen": "4r1k1/5ppp/8/8/8/8/5PPP/5K2 w - - 0 1",
+    "moves": [
+      "f1g1",
+      "e8e1"
+    ],
+    "rating": 850,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r4_c",
+    "fen": "2k5/ppp5/8/8/8/8/PPP5/1K1R4 b - - 0 1",
+    "moves": [
+      "c8b8",
+      "d1d8"
+    ],
+    "rating": 865,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r4_d",
+    "fen": "1k1r4/ppp5/8/8/8/8/PPP5/2K5 w - - 0 1",
+    "moves": [
+      "c1b1",
+      "d8d1"
+    ],
+    "rating": 880,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r4_sm1a",
+    "fen": "4k3/4ppp1/8/8/8/8/4PPP1/3R1K2 b - - 0 1",
+    "moves": [
+      "e8f8",
+      "d1d8"
+    ],
+    "rating": 855,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r4_sm1b",
+    "fen": "3r1k2/4ppp1/8/8/8/8/4PPP1/4K3 w - - 0 1",
+    "moves": [
+      "e1f1",
+      "d8d1"
+    ],
+    "rating": 870,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r4_sm2a",
+    "fen": "3k4/3ppp2/8/8/8/8/3PPP2/2R1K3 b - - 0 1",
+    "moves": [
+      "d8e8",
+      "c1c8"
+    ],
+    "rating": 870,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_r4_sm2b",
+    "fen": "2r1k3/3ppp2/8/8/8/8/3PPP2/3K4 w - - 0 1",
+    "moves": [
+      "d1e1",
+      "c8c1"
+    ],
+    "rating": 885,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_sm5_a",
+    "fen": "5r1k/5ppp/8/6N1/8/8/5PPP/6K1 b - - 0 1",
+    "moves": [
+      "f8g8",
+      "g5f7"
+    ],
+    "rating": 970,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_sm5_b",
+    "fen": "6k1/5ppp/8/8/6n1/8/5PPP/5R1K w - - 0 1",
+    "moves": [
+      "f1g1",
+      "g4f2"
+    ],
+    "rating": 990,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_sm5_c",
+    "fen": "k1r5/ppp5/8/1N6/8/8/PPP5/1K6 b - - 0 1",
+    "moves": [
+      "c8b8",
+      "b5c7"
+    ],
+    "rating": 1005,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m1_sm5_d",
+    "fen": "1k6/ppp5/8/8/1n6/8/PPP5/K1R5 w - - 0 1",
+    "moves": [
+      "c1b1",
+      "b4c2"
+    ],
+    "rating": 1020,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_2_a",
+    "fen": "2r3k1/5ppp/8/8/8/3Q4/5PPP/3R2K1 b - - 0 1",
+    "moves": [
+      "c8e8",
+      "d3d8",
+      "e8d8",
+      "d1d8"
+    ],
+    "rating": 1260,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_2_b",
+    "fen": "3r2k1/5ppp/3q4/8/8/8/5PPP/2R3K1 w - - 0 1",
+    "moves": [
+      "c1e1",
+      "d6d1",
+      "e1d1",
+      "d8d1"
+    ],
+    "rating": 1280,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_2_c",
+    "fen": "1k3r2/ppp5/8/8/8/4Q3/PPP5/1K2R3 b - - 0 1",
+    "moves": [
+      "f8d8",
+      "e3e8",
+      "d8e8",
+      "e1e8"
+    ],
+    "rating": 1295,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_2_d",
+    "fen": "1k2r3/ppp5/4q3/8/8/8/PPP5/1K3R2 w - - 0 1",
+    "moves": [
+      "f1d1",
+      "e6e1",
+      "d1e1",
+      "e8e1"
+    ],
+    "rating": 1310,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_2_sm1a",
+    "fen": "1r3k2/4ppp1/8/8/8/2Q5/4PPP1/2R2K2 b - - 0 1",
+    "moves": [
+      "b8d8",
+      "c3c8",
+      "d8c8",
+      "c1c8"
+    ],
+    "rating": 1285,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_2_sm1b",
+    "fen": "2r2k2/4ppp1/2q5/8/8/8/4PPP1/1R3K2 w - - 0 1",
+    "moves": [
+      "b1d1",
+      "c6c1",
+      "d1c1",
+      "c8c1"
+    ],
+    "rating": 1300,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_2_sm2a",
+    "fen": "r3k3/3ppp2/8/8/8/1Q6/3PPP2/1R2K3 b - - 0 1",
+    "moves": [
+      "a8c8",
+      "b3b8",
+      "c8b8",
+      "b1b8"
+    ],
+    "rating": 1300,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_2_sm2b",
+    "fen": "1r2k3/3ppp2/1q6/8/8/8/3PPP2/R3K3 w - - 0 1",
+    "moves": [
+      "a1c1",
+      "b6b1",
+      "c1b1",
+      "b8b1"
+    ],
+    "rating": 1315,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_3_a",
+    "fen": "5rk1/5ppp/8/8/8/2Q5/5PPP/2R3K1 b - - 0 1",
+    "moves": [
+      "f8e8",
+      "c3c8",
+      "e8c8",
+      "c1c8"
+    ],
+    "rating": 1270,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_3_b",
+    "fen": "2r3k1/5ppp/2q5/8/8/8/5PPP/5RK1 w - - 0 1",
+    "moves": [
+      "f1e1",
+      "c6c1",
+      "e1c1",
+      "c8c1"
+    ],
+    "rating": 1290,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_3_c",
+    "fen": "1kr5/ppp5/8/8/8/5Q2/PPP5/1K3R2 b - - 0 1",
+    "moves": [
+      "c8d8",
+      "f3f8",
+      "d8f8",
+      "f1f8"
+    ],
+    "rating": 1305,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_3_d",
+    "fen": "1k3r2/ppp5/5q2/8/8/8/PPP5/1KR5 w - - 0 1",
+    "moves": [
+      "c1d1",
+      "f6f1",
+      "d1f1",
+      "f8f1"
+    ],
+    "rating": 1320,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_3_sm1a",
+    "fen": "4rk2/4ppp1/8/8/8/1Q6/4PPP1/1R3K2 b - - 0 1",
+    "moves": [
+      "e8d8",
+      "b3b8",
+      "d8b8",
+      "b1b8"
+    ],
+    "rating": 1295,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_3_sm1b",
+    "fen": "1r3k2/4ppp1/1q6/8/8/8/4PPP1/4RK2 w - - 0 1",
+    "moves": [
+      "e1d1",
+      "b6b1",
+      "d1b1",
+      "b8b1"
+    ],
+    "rating": 1310,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_3_sm2a",
+    "fen": "3rk3/3ppp2/8/8/8/Q7/3PPP2/R3K3 b - - 0 1",
+    "moves": [
+      "d8c8",
+      "a3a8",
+      "c8a8",
+      "a1a8"
+    ],
+    "rating": 1310,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_3_sm2b",
+    "fen": "r3k3/3ppp2/q7/8/8/8/3PPP2/3RK3 w - - 0 1",
+    "moves": [
+      "d1c1",
+      "a6a1",
+      "c1a1",
+      "a8a1"
+    ],
+    "rating": 1325,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_4_a",
+    "fen": "4r1k1/5ppp/8/8/8/4Q3/5PPP/4R1K1 b - - 0 1",
+    "moves": [
+      "e8f8",
+      "e3e8",
+      "f8e8",
+      "e1e8"
+    ],
+    "rating": 1250,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_4_b",
+    "fen": "4r1k1/5ppp/4q3/8/8/8/5PPP/4R1K1 w - - 0 1",
+    "moves": [
+      "e1f1",
+      "e6e1",
+      "f1e1",
+      "e8e1"
+    ],
+    "rating": 1270,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_4_c",
+    "fen": "1k1r4/ppp5/8/8/8/3Q4/PPP5/1K1R4 b - - 0 1",
+    "moves": [
+      "d8c8",
+      "d3d8",
+      "c8d8",
+      "d1d8"
+    ],
+    "rating": 1285,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_4_d",
+    "fen": "1k1r4/ppp5/3q4/8/8/8/PPP5/1K1R4 w - - 0 1",
+    "moves": [
+      "d1c1",
+      "d6d1",
+      "c1d1",
+      "d8d1"
+    ],
+    "rating": 1300,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_4_sm1a",
+    "fen": "3r1k2/4ppp1/8/8/8/3Q4/4PPP1/3R1K2 b - - 0 1",
+    "moves": [
+      "d8e8",
+      "d3d8",
+      "e8d8",
+      "d1d8"
+    ],
+    "rating": 1275,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_4_sm1b",
+    "fen": "3r1k2/4ppp1/3q4/8/8/8/4PPP1/3R1K2 w - - 0 1",
+    "moves": [
+      "d1e1",
+      "d6d1",
+      "e1d1",
+      "d8d1"
+    ],
+    "rating": 1290,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_4_sm2a",
+    "fen": "2r1k3/3ppp2/8/8/8/2Q5/3PPP2/2R1K3 b - - 0 1",
+    "moves": [
+      "c8d8",
+      "c3c8",
+      "d8c8",
+      "c1c8"
+    ],
+    "rating": 1290,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_4_sm2b",
+    "fen": "2r1k3/3ppp2/2q5/8/8/8/3PPP2/2R1K3 w - - 0 1",
+    "moves": [
+      "c1d1",
+      "c6c1",
+      "d1c1",
+      "c8c1"
+    ],
+    "rating": 1305,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_6_a",
+    "fen": "1r4k1/5ppp/8/8/8/1Q6/5PPP/1R4K1 b - - 0 1",
+    "moves": [
+      "b8e8",
+      "b3b8",
+      "e8b8",
+      "b1b8"
+    ],
+    "rating": 1290,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Ruy_Lopez"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_6_b",
+    "fen": "1r4k1/5ppp/1q6/8/8/8/5PPP/1R4K1 w - - 0 1",
+    "moves": [
+      "b1e1",
+      "b6b1",
+      "e1b1",
+      "b8b1"
+    ],
+    "rating": 1310,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Ruy_Lopez"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_6_c",
+    "fen": "1k4r1/ppp5/8/8/8/6Q1/PPP5/1K4R1 b - - 0 1",
+    "moves": [
+      "g8d8",
+      "g3g8",
+      "d8g8",
+      "g1g8"
+    ],
+    "rating": 1325,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Ruy_Lopez"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_6_d",
+    "fen": "1k4r1/ppp5/6q1/8/8/8/PPP5/1K4R1 w - - 0 1",
+    "moves": [
+      "g1d1",
+      "g6g1",
+      "d1g1",
+      "g8g1"
+    ],
+    "rating": 1340,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Ruy_Lopez"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_6_sm1a",
+    "fen": "r4k2/4ppp1/8/8/8/Q7/4PPP1/R4K2 b - - 0 1",
+    "moves": [
+      "a8d8",
+      "a3a8",
+      "d8a8",
+      "a1a8"
+    ],
+    "rating": 1315,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Ruy_Lopez"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_6_sm1b",
+    "fen": "r4k2/4ppp1/q7/8/8/8/4PPP1/R4K2 w - - 0 1",
+    "moves": [
+      "a1d1",
+      "a6a1",
+      "d1a1",
+      "a8a1"
+    ],
+    "rating": 1330,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "deflection"
+    ],
+    "openingTags": [
+      "Ruy_Lopez"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_11_a",
+    "fen": "r4rk1/5ppp/8/8/8/4Q3/5PPP/4R1K1 b - - 0 1",
+    "moves": [
+      "a8e8",
+      "e3e8",
+      "f8e8",
+      "e1e8"
+    ],
+    "rating": 1310,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "sacrifice"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_11_b",
+    "fen": "4r1k1/5ppp/4q3/8/8/8/5PPP/R4RK1 w - - 0 1",
+    "moves": [
+      "a1e1",
+      "e6e1",
+      "f1e1",
+      "e8e1"
+    ],
+    "rating": 1330,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "sacrifice"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_11_c",
+    "fen": "1kr4r/ppp5/8/8/8/3Q4/PPP5/1K1R4 b - - 0 1",
+    "moves": [
+      "h8d8",
+      "d3d8",
+      "c8d8",
+      "d1d8"
+    ],
+    "rating": 1345,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "sacrifice"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m2_11_d",
+    "fen": "1k1r4/ppp5/3q4/8/8/8/PPP5/1KR4R w - - 0 1",
+    "moves": [
+      "h1d1",
+      "d6d1",
+      "c1d1",
+      "d8d1"
+    ],
+    "rating": 1360,
+    "themes": [
+      "mateIn2",
+      "backRankMate",
+      "sacrifice"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m3_6_a",
+    "fen": "5r1k/6pp/8/6N1/8/1Q6/5PPP/4R1K1 b - - 0 1",
+    "moves": [
+      "f8e8",
+      "b3g8",
+      "e8g8",
+      "g5f7"
+    ],
+    "rating": 1470,
+    "themes": [
+      "smotheredMate",
+      "sacrifice",
+      "mateIn2"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m3_6_b",
+    "fen": "4r1k1/5ppp/1q6/8/6n1/8/6PP/5R1K w - - 0 1",
+    "moves": [
+      "f1e1",
+      "b6g1",
+      "e1g1",
+      "g4f2"
+    ],
+    "rating": 1490,
+    "themes": [
+      "smotheredMate",
+      "sacrifice",
+      "mateIn2"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m3_6_c",
+    "fen": "k1r5/pp6/8/1N6/8/6Q1/PPP5/1K1R4 b - - 0 1",
+    "moves": [
+      "c8d8",
+      "g3b8",
+      "d8b8",
+      "b5c7"
+    ],
+    "rating": 1505,
+    "themes": [
+      "smotheredMate",
+      "sacrifice",
+      "mateIn2"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_mat_m3_6_d",
+    "fen": "1k1r4/ppp5/6q1/8/1n6/8/PP6/K1R5 w - - 0 1",
+    "moves": [
+      "c1d1",
+      "g6b1",
+      "d1b1",
+      "b4c2"
+    ],
+    "rating": 1520,
+    "themes": [
+      "smotheredMate",
+      "sacrifice",
+      "mateIn2"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_1_a",
+    "fen": "6k1/5ppp/8/8/8/8/Q4PPP/6K1 b - - 0 1",
+    "moves": [
+      "g8h8",
+      "a2a8"
+    ],
+    "rating": 810,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_1_b",
+    "fen": "6k1/q4ppp/8/8/8/8/5PPP/6K1 w - - 0 1",
+    "moves": [
+      "g1h1",
+      "a7a1"
+    ],
+    "rating": 830,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_1_c",
+    "fen": "1k6/ppp5/8/8/8/8/PPP4Q/1K6 b - - 0 1",
+    "moves": [
+      "b8a8",
+      "h2h8"
+    ],
+    "rating": 845,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_1_d",
+    "fen": "1k6/ppp4q/8/8/8/8/PPP5/1K6 w - - 0 1",
+    "moves": [
+      "b1a1",
+      "h7h1"
+    ],
+    "rating": 860,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_2_a",
+    "fen": "6k1/5ppp/8/8/8/8/1Q3PPP/6K1 b - - 0 1",
+    "moves": [
+      "g8h8",
+      "b2b8"
+    ],
+    "rating": 820,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Italian_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_2_b",
+    "fen": "6k1/1q3ppp/8/8/8/8/5PPP/6K1 w - - 0 1",
+    "moves": [
+      "g1h1",
+      "b7b1"
+    ],
+    "rating": 840,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Italian_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_2_c",
+    "fen": "1k6/ppp5/8/8/8/8/PPP3Q1/1K6 b - - 0 1",
+    "moves": [
+      "b8a8",
+      "g2g8"
+    ],
+    "rating": 855,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Italian_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_2_d",
+    "fen": "1k6/ppp3q1/8/8/8/8/PPP5/1K6 w - - 0 1",
+    "moves": [
+      "b1a1",
+      "g7g1"
+    ],
+    "rating": 870,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Italian_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_3_a",
+    "fen": "6k1/5ppp/8/8/8/8/2Q2PPP/6K1 b - - 0 1",
+    "moves": [
+      "g8h8",
+      "c2c8"
+    ],
+    "rating": 830,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Ruy_Lopez"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_3_b",
+    "fen": "6k1/2q2ppp/8/8/8/8/5PPP/6K1 w - - 0 1",
+    "moves": [
+      "g1h1",
+      "c7c1"
+    ],
+    "rating": 850,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Ruy_Lopez"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_3_c",
+    "fen": "1k6/ppp5/8/8/8/8/PPP2Q2/1K6 b - - 0 1",
+    "moves": [
+      "b8a8",
+      "f2f8"
+    ],
+    "rating": 865,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Ruy_Lopez"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_3_d",
+    "fen": "1k6/ppp2q2/8/8/8/8/PPP5/1K6 w - - 0 1",
+    "moves": [
+      "b1a1",
+      "f7f1"
+    ],
+    "rating": 880,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Ruy_Lopez"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_4_a",
+    "fen": "6k1/5ppp/8/8/8/8/3Q1PPP/6K1 b - - 0 1",
+    "moves": [
+      "g8h8",
+      "d2d8"
+    ],
+    "rating": 820,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_4_b",
+    "fen": "6k1/3q1ppp/8/8/8/8/5PPP/6K1 w - - 0 1",
+    "moves": [
+      "g1h1",
+      "d7d1"
+    ],
+    "rating": 840,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_4_c",
+    "fen": "1k6/ppp5/8/8/8/8/PPP1Q3/1K6 b - - 0 1",
+    "moves": [
+      "b8a8",
+      "e2e8"
+    ],
+    "rating": 855,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_4_d",
+    "fen": "1k6/ppp1q3/8/8/8/8/PPP5/1K6 w - - 0 1",
+    "moves": [
+      "b1a1",
+      "e7e1"
+    ],
+    "rating": 870,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_5_a",
+    "fen": "6k1/5ppp/8/8/8/8/4QPPP/6K1 b - - 0 1",
+    "moves": [
+      "g8h8",
+      "e2e8"
+    ],
+    "rating": 810,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_5_b",
+    "fen": "6k1/4qppp/8/8/8/8/5PPP/6K1 w - - 0 1",
+    "moves": [
+      "g1h1",
+      "e7e1"
+    ],
+    "rating": 830,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_5_c",
+    "fen": "1k6/ppp5/8/8/8/8/PPPQ4/1K6 b - - 0 1",
+    "moves": [
+      "b8a8",
+      "d2d8"
+    ],
+    "rating": 845,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_5_d",
+    "fen": "1k6/pppq4/8/8/8/8/PPP5/1K6 w - - 0 1",
+    "moves": [
+      "b1a1",
+      "d7d1"
+    ],
+    "rating": 860,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_6_a",
+    "fen": "6k1/5ppp/8/8/8/8/R4PPP/6K1 b - - 0 1",
+    "moves": [
+      "g8h8",
+      "a2a8"
+    ],
+    "rating": 840,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_6_b",
+    "fen": "6k1/r4ppp/8/8/8/8/5PPP/6K1 w - - 0 1",
+    "moves": [
+      "g1h1",
+      "a7a1"
+    ],
+    "rating": 860,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_6_c",
+    "fen": "1k6/ppp5/8/8/8/8/PPP4R/1K6 b - - 0 1",
+    "moves": [
+      "b8a8",
+      "h2h8"
+    ],
+    "rating": 875,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_6_d",
+    "fen": "1k6/ppp4r/8/8/8/8/PPP5/1K6 w - - 0 1",
+    "moves": [
+      "b1a1",
+      "h7h1"
+    ],
+    "rating": 890,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_7_a",
+    "fen": "6k1/5ppp/8/8/8/8/1R3PPP/6K1 b - - 0 1",
+    "moves": [
+      "g8h8",
+      "b2b8"
+    ],
+    "rating": 850,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "London_System"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_7_b",
+    "fen": "6k1/1r3ppp/8/8/8/8/5PPP/6K1 w - - 0 1",
+    "moves": [
+      "g1h1",
+      "b7b1"
+    ],
+    "rating": 870,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "London_System"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_7_c",
+    "fen": "1k6/ppp5/8/8/8/8/PPP3R1/1K6 b - - 0 1",
+    "moves": [
+      "b8a8",
+      "g2g8"
+    ],
+    "rating": 885,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "London_System"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_7_d",
+    "fen": "1k6/ppp3r1/8/8/8/8/PPP5/1K6 w - - 0 1",
+    "moves": [
+      "b1a1",
+      "g7g1"
+    ],
+    "rating": 900,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "London_System"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_8_a",
+    "fen": "6k1/5ppp/8/8/8/8/3R1PPP/6K1 b - - 0 1",
+    "moves": [
+      "g8h8",
+      "d2d8"
+    ],
+    "rating": 860,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Scotch_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_8_b",
+    "fen": "6k1/3r1ppp/8/8/8/8/5PPP/6K1 w - - 0 1",
+    "moves": [
+      "g1h1",
+      "d7d1"
+    ],
+    "rating": 880,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Scotch_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_8_c",
+    "fen": "1k6/ppp5/8/8/8/8/PPP1R3/1K6 b - - 0 1",
+    "moves": [
+      "b8a8",
+      "e2e8"
+    ],
+    "rating": 895,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Scotch_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_8_d",
+    "fen": "1k6/ppp1r3/8/8/8/8/PPP5/1K6 w - - 0 1",
+    "moves": [
+      "b1a1",
+      "e7e1"
+    ],
+    "rating": 910,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Scotch_Game"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_9_a",
+    "fen": "6k1/5ppp/8/8/8/8/4RPPP/6K1 b - - 0 1",
+    "moves": [
+      "g8h8",
+      "e2e8"
+    ],
+    "rating": 850,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_9_b",
+    "fen": "6k1/4rppp/8/8/8/8/5PPP/6K1 w - - 0 1",
+    "moves": [
+      "g1h1",
+      "e7e1"
+    ],
+    "rating": 870,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_9_c",
+    "fen": "1k6/ppp5/8/8/8/8/PPPR4/1K6 b - - 0 1",
+    "moves": [
+      "b8a8",
+      "d2d8"
+    ],
+    "rating": 885,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm1_9_d",
+    "fen": "1k6/pppr4/8/8/8/8/PPP5/1K6 w - - 0 1",
+    "moves": [
+      "b1a1",
+      "d7d1"
+    ],
+    "rating": 900,
+    "themes": [
+      "mateIn1",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xsm_1_a",
+    "fen": "5rrk/6pp/8/6N1/8/8/5PPP/6K1 b - - 0 1",
+    "moves": [
+      "f8d8",
+      "g5f7"
+    ],
+    "rating": 1120,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xsm_1_b",
+    "fen": "6k1/5ppp/8/8/6n1/8/6PP/5RRK w - - 0 1",
+    "moves": [
+      "f1d1",
+      "g4f2"
+    ],
+    "rating": 1140,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xsm_1_c",
+    "fen": "krr5/pp6/8/1N6/8/8/PPP5/1K6 b - - 0 1",
+    "moves": [
+      "c8e8",
+      "b5c7"
+    ],
+    "rating": 1155,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xsm_1_d",
+    "fen": "1k6/ppp5/8/8/1n6/8/PP6/KRR5 w - - 0 1",
+    "moves": [
+      "c1e1",
+      "b4c2"
+    ],
+    "rating": 1170,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xsm_5_a",
+    "fen": "3r2rk/6pp/8/6N1/8/8/5PPP/6K1 b - - 0 1",
+    "moves": [
+      "d8e8",
+      "g5f7"
+    ],
+    "rating": 1150,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xsm_5_b",
+    "fen": "6k1/5ppp/8/8/6n1/8/6PP/3R2RK w - - 0 1",
+    "moves": [
+      "d1e1",
+      "g4f2"
+    ],
+    "rating": 1170,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xsm_5_c",
+    "fen": "kr2r3/pp6/8/1N6/8/8/PPP5/1K6 b - - 0 1",
+    "moves": [
+      "e8d8",
+      "b5c7"
+    ],
+    "rating": 1185,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xsm_5_d",
+    "fen": "1k6/ppp5/8/8/1n6/8/PP6/KR2R3 w - - 0 1",
+    "moves": [
+      "e1d1",
+      "b4c2"
+    ],
+    "rating": 1200,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Caro_Kann_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xsm_7_a",
+    "fen": "5brk/6pp/8/6N1/8/8/5PPP/6K1 b - - 0 1",
+    "moves": [
+      "f8e7",
+      "g5f7"
+    ],
+    "rating": 1160,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Kings_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xsm_7_b",
+    "fen": "6k1/5ppp/8/8/6n1/8/6PP/5BRK w - - 0 1",
+    "moves": [
+      "f1e2",
+      "g4f2"
+    ],
+    "rating": 1180,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Kings_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xsm_7_c",
+    "fen": "krb5/pp6/8/1N6/8/8/PPP5/1K6 b - - 0 1",
+    "moves": [
+      "c8d7",
+      "b5c7"
+    ],
+    "rating": 1195,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Kings_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xsm_7_d",
+    "fen": "1k6/ppp5/8/8/1n6/8/PP6/KRB5 w - - 0 1",
+    "moves": [
+      "c1d2",
+      "b4c2"
+    ],
+    "rating": 1210,
+    "themes": [
+      "mateIn1",
+      "smotheredMate"
+    ],
+    "openingTags": [
+      "Kings_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_2_a",
+    "fen": "7k/5Qpp/8/8/8/8/5PPP/R5K1 b - - 0 1",
+    "moves": [
+      "h7h6",
+      "a1a8",
+      "h8h7",
+      "f7f5",
+      "g7g6",
+      "f5f7"
+    ],
+    "rating": 1510,
+    "themes": [
+      "mateIn3",
+      "exposedKing"
+    ],
+    "openingTags": [
+      "Kings_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_2_b",
+    "fen": "r5k1/5ppp/8/8/8/8/5qPP/7K w - - 0 1",
+    "moves": [
+      "h2h3",
+      "a8a1",
+      "h1h2",
+      "f2f4",
+      "g2g3",
+      "f4f2"
+    ],
+    "rating": 1530,
+    "themes": [
+      "mateIn3",
+      "exposedKing"
+    ],
+    "openingTags": [
+      "Kings_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_2_c",
+    "fen": "k7/ppQ5/8/8/8/8/PPP5/1K5R b - - 0 1",
+    "moves": [
+      "a7a6",
+      "h1h8",
+      "a8a7",
+      "c7c5",
+      "b7b6",
+      "c5c7"
+    ],
+    "rating": 1545,
+    "themes": [
+      "mateIn3",
+      "exposedKing"
+    ],
+    "openingTags": [
+      "Kings_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_2_d",
+    "fen": "1k5r/ppp5/8/8/8/8/PPq5/K7 w - - 0 1",
+    "moves": [
+      "a2a3",
+      "h8h1",
+      "a1a2",
+      "c2c4",
+      "b2b3",
+      "c4c2"
+    ],
+    "rating": 1560,
+    "themes": [
+      "mateIn3",
+      "exposedKing"
+    ],
+    "openingTags": [
+      "Kings_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_5_a",
+    "fen": "6k1/6pp/8/8/8/5Q2/R4PPP/6K1 b - - 0 1",
+    "moves": [
+      "h7h6",
+      "a2a8",
+      "g8h7",
+      "f3f5",
+      "g7g6",
+      "f5f7"
+    ],
+    "rating": 1520,
+    "themes": [
+      "mateIn3",
+      "backRankMate",
+      "exposedKing"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_5_b",
+    "fen": "6k1/r4ppp/5q2/8/8/8/6PP/6K1 w - - 0 1",
+    "moves": [
+      "h2h3",
+      "a7a1",
+      "g1h2",
+      "f6f4",
+      "g2g3",
+      "f4f2"
+    ],
+    "rating": 1540,
+    "themes": [
+      "mateIn3",
+      "backRankMate",
+      "exposedKing"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_5_c",
+    "fen": "1k6/pp6/8/8/8/2Q5/PPP4R/1K6 b - - 0 1",
+    "moves": [
+      "a7a6",
+      "h2h8",
+      "b8a7",
+      "c3c5",
+      "b7b6",
+      "c5c7"
+    ],
+    "rating": 1555,
+    "themes": [
+      "mateIn3",
+      "backRankMate",
+      "exposedKing"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_5_d",
+    "fen": "1k6/ppp4r/2q5/8/8/8/PP6/1K6 w - - 0 1",
+    "moves": [
+      "a2a3",
+      "h7h1",
+      "b1a2",
+      "c6c4",
+      "b2b3",
+      "c4c2"
+    ],
+    "rating": 1570,
+    "themes": [
+      "mateIn3",
+      "backRankMate",
+      "exposedKing"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_6_a",
+    "fen": "6k1/6pp/8/8/8/4Q3/R4PPP/6K1 b - - 0 1",
+    "moves": [
+      "h7h6",
+      "a2a8",
+      "g8h7",
+      "e3e4",
+      "g7g6",
+      "e4e7"
+    ],
+    "rating": 1530,
+    "themes": [
+      "mateIn3",
+      "backRankMate",
+      "exposedKing"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_6_b",
+    "fen": "6k1/r4ppp/4q3/8/8/8/6PP/6K1 w - - 0 1",
+    "moves": [
+      "h2h3",
+      "a7a1",
+      "g1h2",
+      "e6e5",
+      "g2g3",
+      "e5e2"
+    ],
+    "rating": 1550,
+    "themes": [
+      "mateIn3",
+      "backRankMate",
+      "exposedKing"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_6_c",
+    "fen": "1k6/pp6/8/8/8/3Q4/PPP4R/1K6 b - - 0 1",
+    "moves": [
+      "a7a6",
+      "h2h8",
+      "b8a7",
+      "d3d4",
+      "b7b6",
+      "d4d7"
+    ],
+    "rating": 1565,
+    "themes": [
+      "mateIn3",
+      "backRankMate",
+      "exposedKing"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_6_d",
+    "fen": "1k6/ppp4r/3q4/8/8/8/PP6/1K6 w - - 0 1",
+    "moves": [
+      "a2a3",
+      "h7h1",
+      "b1a2",
+      "d6d5",
+      "b2b3",
+      "d5d2"
+    ],
+    "rating": 1580,
+    "themes": [
+      "mateIn3",
+      "backRankMate",
+      "exposedKing"
+    ],
+    "openingTags": [
+      "French_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_8_a",
+    "fen": "6k1/6pp/8/8/8/2Q5/R4PPP/6K1 b - - 0 1",
+    "moves": [
+      "h7h6",
+      "a2a8",
+      "g8h7",
+      "c3d3",
+      "g7g6",
+      "d3d7"
+    ],
+    "rating": 1540,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "London_System"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_8_b",
+    "fen": "6k1/r4ppp/2q5/8/8/8/6PP/6K1 w - - 0 1",
+    "moves": [
+      "h2h3",
+      "a7a1",
+      "g1h2",
+      "c6d6",
+      "g2g3",
+      "d6d2"
+    ],
+    "rating": 1560,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "London_System"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_8_c",
+    "fen": "1k6/pp6/8/8/8/5Q2/PPP4R/1K6 b - - 0 1",
+    "moves": [
+      "a7a6",
+      "h2h8",
+      "b8a7",
+      "f3e3",
+      "b7b6",
+      "e3e7"
+    ],
+    "rating": 1575,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "London_System"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_8_d",
+    "fen": "1k6/ppp4r/5q2/8/8/8/PP6/1K6 w - - 0 1",
+    "moves": [
+      "a2a3",
+      "h7h1",
+      "b1a2",
+      "f6e6",
+      "b2b3",
+      "e6e2"
+    ],
+    "rating": 1590,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "London_System"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_10_a",
+    "fen": "6k1/6pp/8/8/8/6Q1/R4PPP/6K1 b - - 0 1",
+    "moves": [
+      "h7h6",
+      "a2a8",
+      "g8h7",
+      "g3d3",
+      "g7g6",
+      "d3d7"
+    ],
+    "rating": 1560,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_10_b",
+    "fen": "6k1/r4ppp/6q1/8/8/8/6PP/6K1 w - - 0 1",
+    "moves": [
+      "h2h3",
+      "a7a1",
+      "g1h2",
+      "g6d6",
+      "g2g3",
+      "d6d2"
+    ],
+    "rating": 1580,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_10_c",
+    "fen": "1k6/pp6/8/8/8/1Q6/PPP4R/1K6 b - - 0 1",
+    "moves": [
+      "a7a6",
+      "h2h8",
+      "b8a7",
+      "b3e3",
+      "b7b6",
+      "e3e7"
+    ],
+    "rating": 1595,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_10_d",
+    "fen": "1k6/ppp4r/1q6/8/8/8/PP6/1K6 w - - 0 1",
+    "moves": [
+      "a2a3",
+      "h7h1",
+      "b1a2",
+      "b6e6",
+      "b2b3",
+      "e6e2"
+    ],
+    "rating": 1610,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Philidor_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_11_a",
+    "fen": "6k1/6pp/8/8/8/5Q2/1R3PPP/6K1 b - - 0 1",
+    "moves": [
+      "h7h6",
+      "b2b8",
+      "g8h7",
+      "f3f5",
+      "g7g6",
+      "f5f7"
+    ],
+    "rating": 1525,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_11_b",
+    "fen": "6k1/1r3ppp/5q2/8/8/8/6PP/6K1 w - - 0 1",
+    "moves": [
+      "h2h3",
+      "b7b1",
+      "g1h2",
+      "f6f4",
+      "g2g3",
+      "f4f2"
+    ],
+    "rating": 1545,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_11_c",
+    "fen": "1k6/pp6/8/8/8/2Q5/PPP3R1/1K6 b - - 0 1",
+    "moves": [
+      "a7a6",
+      "g2g8",
+      "b8a7",
+      "c3c5",
+      "b7b6",
+      "c5c7"
+    ],
+    "rating": 1560,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_11_d",
+    "fen": "1k6/ppp3r1/2q5/8/8/8/PP6/1K6 w - - 0 1",
+    "moves": [
+      "a2a3",
+      "g7g1",
+      "b1a2",
+      "c6c4",
+      "b2b3",
+      "c4c2"
+    ],
+    "rating": 1575,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Three_Knights"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_12_a",
+    "fen": "6k1/6pp/8/8/8/5Q2/2R2PPP/6K1 b - - 0 1",
+    "moves": [
+      "h7h6",
+      "c2c8",
+      "g8h7",
+      "f3f5",
+      "g7g6",
+      "f5f7"
+    ],
+    "rating": 1535,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_12_b",
+    "fen": "6k1/2r2ppp/5q2/8/8/8/6PP/6K1 w - - 0 1",
+    "moves": [
+      "h2h3",
+      "c7c1",
+      "g1h2",
+      "f6f4",
+      "g2g3",
+      "f4f2"
+    ],
+    "rating": 1555,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_12_c",
+    "fen": "1k6/pp6/8/8/8/2Q5/PPP2R2/1K6 b - - 0 1",
+    "moves": [
+      "a7a6",
+      "f2f8",
+      "b8a7",
+      "c3c5",
+      "b7b6",
+      "c5c7"
+    ],
+    "rating": 1570,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_12_d",
+    "fen": "1k6/ppp2r2/2q5/8/8/8/PP6/1K6 w - - 0 1",
+    "moves": [
+      "a2a3",
+      "f7f1",
+      "b1a2",
+      "c6c4",
+      "b2b3",
+      "c4c2"
+    ],
+    "rating": 1585,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Queens_Gambit"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_13_a",
+    "fen": "6k1/6pp/8/8/8/5Q2/3R1PPP/6K1 b - - 0 1",
+    "moves": [
+      "h7h6",
+      "d2d8",
+      "g8h7",
+      "f3f5",
+      "g7g6",
+      "f5f7"
+    ],
+    "rating": 1545,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_13_b",
+    "fen": "6k1/3r1ppp/5q2/8/8/8/6PP/6K1 w - - 0 1",
+    "moves": [
+      "h2h3",
+      "d7d1",
+      "g1h2",
+      "f6f4",
+      "g2g3",
+      "f4f2"
+    ],
+    "rating": 1565,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_13_c",
+    "fen": "1k6/pp6/8/8/8/2Q5/PPP1R3/1K6 b - - 0 1",
+    "moves": [
+      "a7a6",
+      "e2e8",
+      "b8a7",
+      "c3c5",
+      "b7b6",
+      "c5c7"
+    ],
+    "rating": 1580,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  },
+  {
+    "id": "sh_xm_xm3_13_d",
+    "fen": "1k6/ppp1r3/2q5/8/8/8/PP6/1K6 w - - 0 1",
+    "moves": [
+      "a2a3",
+      "e7e1",
+      "b1a2",
+      "c6c4",
+      "b2b3",
+      "c4c2"
+    ],
+    "rating": 1595,
+    "themes": [
+      "mateIn3",
+      "backRankMate"
+    ],
+    "openingTags": [
+      "Sicilian_Defense"
+    ],
+    "source": "seed"
+  }
+]

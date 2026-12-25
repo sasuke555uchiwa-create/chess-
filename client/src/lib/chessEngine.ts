@@ -1451,10 +1451,19 @@ export class StockfishWorkerEngine {
     multiPv = 2,
     timeoutMs = 15000,
     signal?: AbortSignal,
-    botOptions?: BotEngineOptions
+    botOptions?: BotEngineOptions,
+    onProgress?: (partial: PositionEvalResult) => void
   ): Promise<PositionEvalResult> {
     const task = this.queue.then(() =>
-      this.runEvaluation(fen, depth, multiPv, timeoutMs, signal, botOptions)
+      this.runEvaluation(
+        fen,
+        depth,
+        multiPv,
+        timeoutMs,
+        signal,
+        botOptions,
+        onProgress
+      )
     );
     this.queue = task.catch(() => undefined);
     return task;
@@ -1466,7 +1475,8 @@ export class StockfishWorkerEngine {
     multiPv: number,
     timeoutMs: number,
     signal?: AbortSignal,
-    botOptions?: BotEngineOptions
+    botOptions?: BotEngineOptions,
+    onProgress?: (partial: PositionEvalResult) => void
   ): Promise<PositionEvalResult> {
     if (signal?.aborted) {
       throw new DOMException("Aborted", "AbortError");
@@ -1624,6 +1634,9 @@ export class StockfishWorkerEngine {
             pvSan: uciLineToSan(fen, pvUci),
             depth: infoDepth,
           });
+          if (onProgress && infoDepth >= 4 && !stopping && !finished) {
+            onProgress(buildResult());
+          }
         } else if (line.startsWith("bestmove ")) {
           this.isSearching = false;
           const parts = line.split(/\s+/);

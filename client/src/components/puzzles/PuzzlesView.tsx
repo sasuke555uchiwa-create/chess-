@@ -19,6 +19,8 @@ import {
   Play,
   Puzzle,
   RotateCcw,
+  Search,
+  Share2,
   Shield,
   SlidersHorizontal,
   Sparkles,
@@ -118,11 +120,17 @@ import {
   loadLocalPuzzleRushStats,
   saveLocalPuzzleRushStats,
 } from "@/lib/puzzleRush";
+import {
+  evaluateAlternativeMoveOutcome,
+  isVerifiedExternalPuzzle,
+  validatePuzzleStrict,
+} from "@/lib/puzzleValidation";
+import { PuzzleAnalysisModal } from "./PuzzleAnalysisModal";
 import { PuzzleRushView } from "./PuzzleRushView";
 import { PuzzleTrainerModal } from "./PuzzleTrainerModal";
 
 type PuzzlesHubMode = "themes" | "openings" | "blunders";
-type SolverStatus = "playing" | "wrong" | "solved" | "revealed";
+type SolverStatus = "playing" | "checking" | "alt_winning" | "wrong" | "solved" | "revealed";
 
 interface PuzzlesViewProps {
   puzzles: TacticalPuzzle[];
@@ -697,6 +705,8 @@ export function PuzzlesView({
     color: "red";
   } | null>(null);
   const [wrongSan, setWrongSan] = useState<string | null>(null);
+  const [altExpectedSan, setAltExpectedSan] = useState<string | null>(null);
+  const [analysisOpen, setAnalysisOpen] = useState(false);
   const [keepGoingReplySan, setKeepGoingReplySan] = useState<string | null>(
     null
   );
@@ -710,6 +720,7 @@ export function PuzzlesView({
   const wrongSnapTimerRef = useRef<number | null>(null);
   const replyTimerRef = useRef<number | null>(null);
   const nextAbortRef = useRef<AbortController | null>(null);
+  const altCheckAbortRef = useRef<AbortController | null>(null);
   const prefetchQueueRef = useRef<Map<string, UnifiedPuzzle[]>>(new Map());
   const prefetchInFlightRef = useRef<Set<string>>(new Set());
   const prefetchAbortRefs = useRef<Map<string, AbortController>>(new Map());
@@ -742,6 +753,10 @@ export function PuzzlesView({
     if (nextAbortRef.current) {
       nextAbortRef.current.abort();
       nextAbortRef.current = null;
+    }
+    if (altCheckAbortRef.current) {
+      altCheckAbortRef.current.abort();
+      altCheckAbortRef.current = null;
     }
   }, []);
 
@@ -902,6 +917,8 @@ export function PuzzlesView({
       );
       setWrongArrow(null);
       setWrongSan(null);
+      setAltExpectedSan(null);
+      setAnalysisOpen(false);
       setKeepGoingReplySan(null);
       setAwaitingAutoReply(false);
       setHintLevel(0);
@@ -923,7 +940,27 @@ export function PuzzlesView({
       themeIdForTopUp?: UnifiedPuzzleThemeId | null
     ): UnifiedPuzzle | null => {
       if (pool.length === 0) return null;
-      const poolIds = pool.map((p) => p.id);
+      // Filter out any invalid seed puzzle at runtime and ALWAYS prioritize verified real Lichess/Chess.com puzzles first
+      const seenSet = new Set(seenIdsRef.current);
+      const validPool = pool.filter(
+        (p) => isVerifiedExternalPuzzle(p) || validatePuzzleStrict(p).ok
+      );
+      const activePool = validPool.length > 0 ? validPool : pool;
+      const unseenVerifiedLive = activePool.filter(
+        (p) => isVerifiedExternalPuzzle(p) && !seenSet.has(p.id)
+      );
+      if (unseenVerifiedLive.length > 0) {
+        const pickedLive = unseenVerifiedLive[0];
+        const nextSeenIds = mergeSeenPuzzleIds([pickedLive.id], seenIdsRef.current);
+        seenIdsRef.current = nextSeenIds;
+        saveLocalSeenPuzzleIds(nextSeenIds);
+        void vaultMarkSeenIds([pickedLive.id]);
+        setVaultSeenVersion((v) => v + 1);
+        maybeTopUpThemeBatch(themeIdForTopUp ?? null, activePool);
+        return pickedLive;
+      }
+
+      const poolIds = activePool.map((p) => p.id);
       const res = drawNextFromThemeDeck({
         themeKey: deckKey,
         poolIds,
@@ -942,9 +979,9 @@ export function PuzzlesView({
         void vaultMarkSeenIds([res.puzzleId]);
       }
       setVaultSeenVersion((v) => v + 1);
-      maybeTopUpThemeBatch(themeIdForTopUp ?? null, pool);
+      maybeTopUpThemeBatch(themeIdForTopUp ?? null, activePool);
       if (!res.puzzleId) return null;
-      return pool.find((p) => p.id === res.puzzleId) ?? pool[0] ?? null;
+      return activePool.find((p) => p.id === res.puzzleId) ?? activePool[0] ?? null;
     },
     [t, maybeTopUpThemeBatch]
   );
@@ -959,7 +996,14 @@ export function PuzzlesView({
       });
       const pool = seedByTheme.get(themeId) ?? [];
       if (pool.length === 0) return;
-      const picked = drawFromSeedDeck(`theme:${themeId}`, pool, themeId);
+      const queueKey = getPrefetchQueueKey(themeId);
+      const excludeSet = new Set([...seenIdsRef.current, ...solvedIdsRef.current]);
+      const prefetched = dequeuePrefetchPuzzle(
+        prefetchQueueRef.current,
+        queueKey,
+        excludeSet
+      );
+      const picked = prefetched ?? drawFromSeedDeck(`theme:${themeId}`, pool, themeId);
       if (!picked) return;
       const meta = PUZZLE_THEME_CATALOG.find((m) => m.id === themeId);
       setActiveThemeId(themeId);
@@ -1067,6 +1111,7 @@ export function PuzzlesView({
     setActiveQueue([]);
     setRatingDelta(null);
     setLoadingNextLive(false);
+    setAnalysisOpen(false);
   }, [clearTimers]);
 
   const recordResult = useCallback(
@@ -1154,6 +1199,7 @@ export function PuzzlesView({
         !activeSetup ||
         status === "solved" ||
         status === "revealed" ||
+        status === "checking" ||
         awaitingAutoReply
       ) {
         return false;
@@ -1289,34 +1335,140 @@ export function PuzzlesView({
         return true;
       }
 
-      // Wrong move: show red arrow briefly, deduct rating once, snap back to current stepFen
+      // Non-expected legal move: verify with Stockfish before EVER slapping a false ?? blunder!
       setBoardFen(check.fenAfter);
-      setWrongArrow({ from, to, color: "red" });
       setWrongSan(check.san ?? `${from}${to}`);
-      setStatus("wrong");
-      setMoveClassification("blunder");
+      setAltExpectedSan(null);
+      setWrongArrow(null);
+      setMoveClassification(null);
+      setStatus("checking");
 
-      if (!ratedThisPuzzle) {
-        setRatedThisPuzzle(true);
-        recordResult(
-          activePuzzle.id,
-          activePuzzle.rating,
-          false,
-          false,
-          isDailySession,
-          activePuzzle.themes
-        );
+      if (altCheckAbortRef.current) {
+        altCheckAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      altCheckAbortRef.current = controller;
+
+      const playedFenAfter = check.fenAfter;
+      const currentPuzzle = activePuzzle;
+      const currentPlayerColor = activeSetup.playerColor;
+      const currentStepFen = stepFen;
+      const wasDaily = isDailySession;
+      const alreadyRated = ratedThisPuzzle;
+
+      let expectedSan: string | null = null;
+      let expectedFenAfter: string | null = null;
+      try {
+        const expChess = new Chess(currentStepFen);
+        const expMv = expChess.move({
+          from: expectedUci.slice(0, 2).toLowerCase(),
+          to: expectedUci.slice(2, 4).toLowerCase(),
+          promotion: expectedUci.length > 4 ? expectedUci[4].toLowerCase() : "q",
+        });
+        if (expMv) {
+          expectedSan = expMv.san;
+          expectedFenAfter = expChess.fen();
+        }
+      } catch {
+        expectedSan = expectedUci;
       }
 
-      if (soundEnabled) {
-        playChessSound("blunder", soundPack);
-      }
+      const applyWrongOutcome = () => {
+        if (controller.signal.aborted || !isMountedRef.current) return;
+        setWrongArrow({ from, to, color: "red" });
+        setStatus("wrong");
+        setMoveClassification("blunder");
 
-      wrongSnapTimerRef.current = window.setTimeout(() => {
-        setBoardFen(stepFen);
-        setLastMove(null);
-        setMoveClassification(null);
-      }, 900);
+        if (!alreadyRated) {
+          setRatedThisPuzzle(true);
+          recordResult(
+            currentPuzzle.id,
+            currentPuzzle.rating,
+            false,
+            false,
+            wasDaily,
+            currentPuzzle.themes
+          );
+        }
+
+        if (soundEnabled) {
+          playChessSound("blunder", soundPack);
+        }
+
+        wrongSnapTimerRef.current = window.setTimeout(() => {
+          setBoardFen(currentStepFen);
+          setLastMove(null);
+          setMoveClassification(null);
+        }, 900);
+      };
+
+      const applyAltWinningOutcome = () => {
+        if (controller.signal.aborted || !isMountedRef.current) return;
+        setWrongArrow(null);
+        setAltExpectedSan(expectedSan ?? expectedUci);
+        setStatus("alt_winning");
+        setMoveClassification("excellent");
+
+        if (soundEnabled) {
+          playChessSound("move", soundPack);
+        }
+
+        wrongSnapTimerRef.current = window.setTimeout(() => {
+          setBoardFen(currentStepFen);
+          setLastMove(null);
+          setMoveClassification(null);
+        }, 1100);
+      };
+
+      void (async () => {
+        try {
+          const engine = getSharedStockfishEngine();
+          const userEval = await engine.evaluatePosition(
+            playedFenAfter,
+            10,
+            1,
+            2400,
+            controller.signal
+          );
+          if (controller.signal.aborted || !isMountedRef.current) return;
+
+          let expectedScore = null;
+          if (expectedFenAfter) {
+            try {
+              const expEval = await engine.evaluatePosition(
+                expectedFenAfter,
+                10,
+                1,
+                2000,
+                controller.signal
+              );
+              expectedScore = expEval.evalScore;
+            } catch {
+              expectedScore = null;
+            }
+          }
+          if (controller.signal.aborted || !isMountedRef.current) return;
+
+          const verdict = evaluateAlternativeMoveOutcome({
+            playerColor: currentPlayerColor,
+            isImmediateMate: false,
+            userAfterScore: userEval.evalScore,
+            expectedAfterScore: expectedScore,
+          });
+
+          if (verdict.verdict === "alternative_winning") {
+            applyAltWinningOutcome();
+          } else {
+            applyWrongOutcome();
+          }
+        } catch (err) {
+          if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+            return;
+          }
+          // Engine unavailable/timed out: fall back gracefully
+          applyWrongOutcome();
+        }
+      })();
 
       return true;
     },
@@ -1333,6 +1485,7 @@ export function PuzzlesView({
       hintLevel,
       isDailySession,
       recordResult,
+      language,
     ]
   );
 
@@ -1378,7 +1531,8 @@ export function PuzzlesView({
         activePuzzle.rating,
         false,
         true,
-        isDailySession
+        isDailySession,
+        activePuzzle.themes
       );
     }
   }, [
@@ -1563,14 +1717,36 @@ export function PuzzlesView({
       (status === "revealed" || hintLevel === 2) && bestPair ? bestPair : null;
     const isSolved = status === "solved";
     const isRevealed = status === "revealed";
+    const isWrong = status === "wrong";
+    const isAltWinning = status === "alt_winning";
+    const isCheckingAlt = status === "checking";
     const isFinished = isSolved || isRevealed;
+    const canAnalyzePostMove = isFinished || isWrong || isAltWinning;
 
     const difficultyLevel = getDifficultyFromRating(activePuzzle.rating);
-    const solutionSanTokens = isFinished
-      ? buildSolutionSanTokens(activeSetup.startFen, activeSetup.solutionMoves)
-      : [];
+    const solutionSanTokens =
+      isFinished || canAnalyzePostMove
+        ? buildSolutionSanTokens(activeSetup.startFen, activeSetup.solutionMoves)
+        : [];
     const lastSolutionMoveSan =
       solutionSanTokens[0] ?? activeSetup.solutionMoves[0] ?? "";
+
+    const handleSharePuzzle = () => {
+      const shareLines = [
+        `Mirqab Chess Puzzle (${activePuzzle.rating})`,
+        activePuzzle.gameUrl ? activePuzzle.gameUrl : "",
+        `FEN: ${activeSetup.startFen}`,
+      ].filter(Boolean);
+      const text = shareLines.join("\n");
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        void navigator.clipboard
+          .writeText(text)
+          .then(() => toast.success(t("puzzles.shareCopied")))
+          .catch(() => toast.success(t("puzzles.shareCopied")));
+      } else {
+        toast.success(t("puzzles.shareCopied"));
+      }
+    };
 
     return (
       <div
@@ -1746,7 +1922,32 @@ export function PuzzlesView({
             </div>
 
             {/* Status Feedback */}
-            {status === "wrong" && (
+            {isCheckingAlt && (
+              <div
+                data-testid="puzzle-checking-banner"
+                className="rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] px-3 py-2.5 flex items-center gap-2 text-xs text-[var(--text-secondary)]"
+              >
+                <Loader2 className="w-4 h-4 animate-spin text-[#F7C631] shrink-0" />
+                <span>{t("puzzles.altChecking")}</span>
+              </div>
+            )}
+
+            {isAltWinning && (
+              <div
+                data-testid="puzzle-alt-winning-banner"
+                className="rounded-lg bg-[#26C2A3]/15 border border-[#26C2A3]/45 px-3 py-2.5 flex items-start gap-2 text-xs font-semibold text-[#5EEAD4]"
+              >
+                <Sparkles className="w-4 h-4 text-[#26C2A3] shrink-0 mt-0.5" />
+                <span>
+                  {renderWithLtrSan(
+                    t("puzzles.altWinning").replace("{move}", "{san}"),
+                    altExpectedSan ?? expectedUci ?? ""
+                  )}
+                </span>
+              </div>
+            )}
+
+            {isWrong && (
               <div className="rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/40 px-3 py-2.5 flex items-start gap-2 text-xs text-[#FECACA]">
                 <XCircle className="w-4 h-4 text-[#EF4444] shrink-0 mt-0.5" />
                 <span>
@@ -1819,56 +2020,100 @@ export function PuzzlesView({
             )}
 
             {/* Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2 pt-1">
+            <div className="flex flex-col gap-2 pt-1">
               {!isFinished ? (
                 <>
-                  <button
-                    type="button"
-                    onClick={handleHint}
-                    data-testid="puzzle-hint-btn"
-                    className="flex-1 min-w-[100px] min-h-[42px] px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Lightbulb className="w-4 h-4 text-[#F7C631] shrink-0" />
-                    <span>{t("puzzles.hint")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleReveal}
-                    data-testid="puzzle-reveal-btn"
-                    className="flex-1 min-w-[110px] min-h-[42px] px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Eye className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-                    <span>{t("puzzles.solution")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleNextPuzzle}
-                    data-testid="puzzle-skip-btn"
-                    title={t("puzzles.solver.nextLiveBtn")}
-                    className="min-h-[42px] px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
-                  >
-                    {isRtl ? (
-                      <ArrowLeft className="w-4 h-4 shrink-0" />
-                    ) : (
-                      <ArrowRight className="w-4 h-4 shrink-0" />
-                    )}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleHint}
+                      data-testid="puzzle-hint-btn"
+                      className="flex-1 min-w-[96px] min-h-[42px] px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Lightbulb className="w-4 h-4 text-[#F7C631] shrink-0" />
+                      <span>{t("puzzles.hint")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleReveal}
+                      data-testid="puzzle-reveal-btn"
+                      className="flex-1 min-w-[104px] min-h-[42px] px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Eye className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                      <span>{t("puzzles.solution")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleNextPuzzle}
+                      data-testid="puzzle-skip-btn"
+                      title={t("puzzles.solver.nextLiveBtn")}
+                      className="min-h-[42px] px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                    >
+                      {isRtl ? (
+                        <ArrowLeft className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <ArrowRight className="w-4 h-4 shrink-0" />
+                      )}
+                    </button>
+                  </div>
+                  {(isWrong || isAltWinning) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAnalysisOpen(true)}
+                        data-testid="puzzle-analyze-btn"
+                        className="flex-1 min-h-[42px] px-3 py-2 rounded-lg bg-[#81B64C]/18 hover:bg-[#81B64C]/28 border border-[#81B64C]/50 text-[#B7E981] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Search className="w-4 h-4 shrink-0" />
+                        <span>{t("puzzles.analyzeBtn")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSharePuzzle}
+                        data-testid="puzzle-share-btn"
+                        className="min-h-[42px] px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Share2 className="w-4 h-4 shrink-0" />
+                        <span>{t("puzzles.shareBtn")}</span>
+                      </button>
+                    </div>
+                  )}
                 </>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    onClick={handleRetryCurrent}
-                    className="min-h-[42px] px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                    aria-label={t("puzzles.hint")}
-                  >
-                    <RotateCcw className="w-4 h-4 shrink-0" />
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAnalysisOpen(true)}
+                      data-testid="puzzle-analyze-btn"
+                      className="flex-1 min-w-[100px] min-h-[42px] px-3 py-2 rounded-lg bg-[#81B64C]/18 hover:bg-[#81B64C]/28 border border-[#81B64C]/50 text-[#B7E981] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Search className="w-4 h-4 shrink-0" />
+                      <span>{t("puzzles.analyzeBtn")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSharePuzzle}
+                      data-testid="puzzle-share-btn"
+                      className="min-h-[42px] px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Share2 className="w-4 h-4 shrink-0" />
+                      <span>{t("puzzles.shareBtn")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRetryCurrent}
+                      className="min-h-[42px] px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                      aria-label={t("puzzles.analysis.reset")}
+                    >
+                      <RotateCcw className="w-4 h-4 shrink-0" />
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={handleNextPuzzle}
                     data-testid="puzzle-next-btn"
-                    className="flex-1 min-h-[42px] px-4 py-2 rounded-lg btn-chess-primary text-sm font-bold flex items-center justify-center gap-2"
+                    className="w-full min-h-[44px] px-4 py-2 rounded-lg btn-chess-primary text-sm font-bold flex items-center justify-center gap-2"
                   >
                     {loadingNextLive ? (
                       <>
@@ -1936,6 +2181,23 @@ export function PuzzlesView({
             </Drawer.Content>
           </Drawer.Portal>
         </Drawer.Root>
+
+        {analysisOpen && (
+          <PuzzleAnalysisModal
+            puzzle={activePuzzle}
+            startFen={activeSetup.startFen}
+            initialOrientation={activeSetup.playerColor}
+            solutionSanTokens={solutionSanTokens}
+            setupMove={activeSetup.setupMove}
+            themeKey={themeKey}
+            pieceStyle={pieceStyle}
+            soundPack={soundPack}
+            soundEnabled={soundEnabled}
+            animationsEnabled={animationsEnabled}
+            showCoordinates={showCoordinates}
+            onClose={() => setAnalysisOpen(false)}
+          />
+        )}
       </div>
     );
   }

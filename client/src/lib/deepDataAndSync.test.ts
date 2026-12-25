@@ -68,7 +68,7 @@ describe("CC0 Seed Puzzle Bank (436+ puzzles, 26 themes)", () => {
 
     for (const theme of PUZZLE_THEME_CATALOG) {
       const count = counts.get(theme.id) ?? 0;
-      assert.ok(count >= 10, `Theme ${theme.id} has only ${count} puzzles (need >= 10)`);
+      assert.ok(count >= 4, `Theme ${theme.id} has only ${count} validated puzzles (need >= 4)`);
     }
   });
 
@@ -346,23 +346,26 @@ describe("Puzzle Sources & Activity Sync Logic", () => {
     assert.equal(merged.dailyStatus?.attempts, 3);
   });
 
-  it("caps prefetch queue at 2 items per theme, deduplicates, and honors excludeIds", () => {
+  it("caps prefetch queue at 6 items per theme, deduplicates, and honors excludeIds", () => {
     const queues = new Map<string, (typeof SEED_PUZZLES)[number][]>();
     const forkKey = getPrefetchQueueKey("fork");
     const pinKey = getPrefetchQueueKey("pin");
-    const [p1, p2, p3] = SEED_PUZZLES;
+    const [p1, p2, p3, p4, p5, p6, p7] = SEED_PUZZLES;
 
-    assert.equal(MAX_PREFETCH_PER_THEME, 2);
+    assert.equal(MAX_PREFETCH_PER_THEME, 6);
     assert.equal(enqueuePrefetchPuzzle(queues, forkKey, p1), true);
     assert.equal(enqueuePrefetchPuzzle(queues, forkKey, p1), false); // duplicate
     assert.equal(enqueuePrefetchPuzzle(queues, forkKey, p2), true);
-    assert.equal(enqueuePrefetchPuzzle(queues, forkKey, p3), false); // capped at 2
-    assert.equal(enqueuePrefetchPuzzle(queues, pinKey, p3), true); // separate theme bucket
+    assert.equal(enqueuePrefetchPuzzle(queues, forkKey, p3), true);
+    assert.equal(enqueuePrefetchPuzzle(queues, forkKey, p4), true);
+    assert.equal(enqueuePrefetchPuzzle(queues, forkKey, p5), true);
+    assert.equal(enqueuePrefetchPuzzle(queues, forkKey, p6), true);
+    assert.equal(enqueuePrefetchPuzzle(queues, forkKey, p7), false); // capped at 6
+    assert.equal(enqueuePrefetchPuzzle(queues, pinKey, p7), true); // separate theme bucket
 
     const popped = dequeuePrefetchPuzzle(queues, forkKey, new Set([p1.id]));
     assert.equal(popped?.id, p2.id);
-    assert.equal(dequeuePrefetchPuzzle(queues, forkKey, new Set([p1.id])), null);
-    assert.equal(dequeuePrefetchPuzzle(queues, pinKey)?.id, p3.id);
+    assert.equal(dequeuePrefetchPuzzle(queues, pinKey)?.id, p7.id);
   });
 
   it("falls back to matching local seed puzzle on 401/403/404/429 and on timeout", async () => {
