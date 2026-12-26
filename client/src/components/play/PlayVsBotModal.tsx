@@ -3,6 +3,7 @@ import { Chess } from "chess.js";
 import {
   BarChart2,
   Bot,
+  EyeOff,
   Flag,
   FlipVertical2,
   Handshake,
@@ -28,7 +29,7 @@ import {
   getSharedStockfishEngine,
   type BotEngineOptions,
 } from "@/lib/chessEngine";
-import { estimatePositionEvalPawns } from "@/lib/openingCourses";
+import { estimatePositionEvalPawns } from "@/lib/learningHelpers";
 import {
   playChessSound,
   type BoardThemeKey,
@@ -38,6 +39,46 @@ import {
 
 export const STANDARD_START_FEN =
   "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+export const PLAY_BOT_EVAL_STORAGE_KEY = "mirqab_play_bot_show_eval_v1";
+export const BOT_MIN_DELAY_MS = 650;
+export const BOT_MAX_DELAY_MS = 1300;
+
+export function computeBotThinkingDelayMs(
+  rng: () => number = Math.random
+): number {
+  const sample = Math.max(0, Math.min(0.999999, rng()));
+  return (
+    BOT_MIN_DELAY_MS +
+    Math.floor(sample * (BOT_MAX_DELAY_MS - BOT_MIN_DELAY_MS + 1))
+  );
+}
+
+export function waitWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function readStoredShowEvalBar(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return true;
+    const raw = localStorage.getItem(PLAY_BOT_EVAL_STORAGE_KEY);
+    if (raw === "0" || raw === "false") return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 export type BotSideChoice = "w" | "b" | "current";
 
@@ -274,7 +315,9 @@ export function PlayVsBotModal({
   const [boardOrientation, setBoardOrientation] = useState<"w" | "b">(() =>
     defaultSide === "current" ? getTurnFromFen(safeStartFen) : defaultSide
   );
-  const [showEvalBar, setShowEvalBar] = useState(true);
+  const [showEvalBar, setShowEvalBar] = useState<boolean>(() =>
+    readStoredShowEvalBar()
+  );
   const [fenHistory, setFenHistory] = useState<string[]>([safeStartFen]);
   const [sanHistory, setSanHistory] = useState<string[]>([]);
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(
@@ -422,6 +465,9 @@ export function PlayVsBotModal({
       setThinking(true);
       setHintArrow(null);
 
+      const thinkStartedAt = Date.now();
+      const targetDelayMs = computeBotThinkingDelayMs();
+
       let chosenSan: string | null = null;
       let nextScore: EvalScore | null = null;
 
@@ -465,6 +511,13 @@ export function PlayVsBotModal({
         chosenSan = pickLocalFallbackMove(fenForBot, preset.elo);
       }
       if (controller.signal.aborted) return;
+
+      // Enforce natural 650-1300ms human-like thinking delay so bot moves never teleport at 0ms
+      const remainingDelayMs = targetDelayMs - (Date.now() - thinkStartedAt);
+      if (remainingDelayMs > 0) {
+        await waitWithAbort(remainingDelayMs, controller.signal);
+        if (controller.signal.aborted) return;
+      }
 
       if (chosenSan) {
         try {
@@ -998,8 +1051,24 @@ export function PlayVsBotModal({
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setShowEvalBar((v) => !v)}
+                onClick={() =>
+                  setShowEvalBar((prev) => {
+                    const next = !prev;
+                    try {
+                      if (typeof localStorage !== "undefined") {
+                        localStorage.setItem(
+                          PLAY_BOT_EVAL_STORAGE_KEY,
+                          next ? "1" : "0"
+                        );
+                      }
+                    } catch {
+                      // ignore storage quota errors
+                    }
+                    return next;
+                  })
+                }
                 aria-pressed={showEvalBar}
+                aria-label={t("playBot.evalToggle")}
                 data-testid="play-bot-eval-toggle"
                 title={t("playBot.evalToggle")}
                 className={`p-1.5 lg:px-2 lg:py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 transition-colors ${
@@ -1008,7 +1077,11 @@ export function PlayVsBotModal({
                     : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-white"
                 }`}
               >
-                <BarChart2 className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
+                {showEvalBar ? (
+                  <BarChart2 className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
+                ) : (
+                  <EyeOff className="w-4 h-4 lg:w-3.5 lg:h-3.5" />
+                )}
                 <span className="hidden lg:inline">{t("playBot.evalToggle")}</span>
               </button>
               <button

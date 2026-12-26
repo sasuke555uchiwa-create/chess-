@@ -91,7 +91,7 @@ import {
   vaultPutPuzzles,
   vaultRemoveSeenIds,
 } from "@/lib/puzzleVault";
-import { getLocalizedCopy } from "@/lib/openingCourses";
+import { getLocalizedCopy } from "@/lib/learningHelpers";
 import {
   playChessSound,
   type BoardThemeKey,
@@ -126,8 +126,11 @@ import {
   validatePuzzleStrict,
 } from "@/lib/puzzleValidation";
 import { PuzzleAnalysisModal } from "./PuzzleAnalysisModal";
-import { PuzzleRushView } from "./PuzzleRushView";
 import { PuzzleTrainerModal } from "./PuzzleTrainerModal";
+
+const LazyPuzzleRushView = React.lazy(() =>
+  import("./PuzzleRushView").then((m) => ({ default: m.PuzzleRushView }))
+);
 
 type PuzzlesHubMode = "themes" | "openings" | "blunders";
 type SolverStatus = "playing" | "checking" | "alt_winning" | "wrong" | "solved" | "revealed";
@@ -690,7 +693,6 @@ export function PuzzlesView({
   );
   const [isDailySession, setIsDailySession] = useState(false);
   const [activeQueue, setActiveQueue] = useState<UnifiedPuzzle[]>([]);
-  const [queueIndex, setQueueIndex] = useState(0);
   const [sessionSeenIds, setSessionSeenIds] = useState<string[]>([]);
   const [loadingNextLive, setLoadingNextLive] = useState(false);
   const [themeDrawerOpen, setThemeDrawerOpen] = useState(false);
@@ -1015,7 +1017,6 @@ export function PuzzlesView({
         meta ? getLocalizedCopy(meta.title, language) : themeId
       );
       setActiveQueue(pool);
-      setQueueIndex(0);
       setRatingDelta(null);
       loadUnifiedPuzzle(picked);
       schedulePrefetch(themeId);
@@ -1066,7 +1067,6 @@ export function PuzzlesView({
       setIsDailySession(false);
       setActiveContextLabel(label);
       setActiveQueue(pool);
-      setQueueIndex(0);
       setRatingDelta(null);
       loadUnifiedPuzzle(picked);
     },
@@ -1079,7 +1079,6 @@ export function PuzzlesView({
     setIsDailySession(true);
     setActiveContextLabel(t("puzzles.daily.title"));
     setActiveQueue([dailyPuzzle]);
-    setQueueIndex(0);
     setRatingDelta(null);
     loadUnifiedPuzzle(dailyPuzzle);
   }, [dailyPuzzle, t, loadUnifiedPuzzle]);
@@ -1096,7 +1095,6 @@ export function PuzzlesView({
     setIsDailySession(false);
     setActiveContextLabel(t("puzzles.hub.themesHeading"));
     setActiveQueue(pool);
-    setQueueIndex(0);
     setRatingDelta(null);
     loadUnifiedPuzzle(picked);
     schedulePrefetch(null);
@@ -1585,7 +1583,6 @@ export function PuzzlesView({
               );
         const picked = drawFromSeedDeck(`opening:${activeOpeningTag}`, pool);
         if (picked) {
-          setQueueIndex((prev) => prev + 1);
           loadUnifiedPuzzle(picked);
         }
         return;
@@ -1599,7 +1596,6 @@ export function PuzzlesView({
         excludeSet
       );
       if (prefetched) {
-        setQueueIndex((prev) => prev + 1);
         loadUnifiedPuzzle(prefetched);
         schedulePrefetch(activeThemeId);
         return;
@@ -1624,7 +1620,6 @@ export function PuzzlesView({
         allSeedPuzzles[0];
 
       if (picked) {
-        setQueueIndex((prev) => prev + 1);
         loadUnifiedPuzzle(picked);
       }
       schedulePrefetch(activeThemeId);
@@ -1680,19 +1675,30 @@ export function PuzzlesView({
   // =================== PUZZLE RUSH / SURVIVAL MODE ===================
   if (rushMode !== null) {
     return (
-      <PuzzleRushView
-        mode={rushMode}
-        stats={effectiveRushStats}
-        extraPuzzles={dailyLive ? [dailyPuzzle] : []}
-        themeKey={themeKey}
-        pieceStyle={pieceStyle}
-        soundPack={soundPack}
-        soundEnabled={soundEnabled}
-        animationsEnabled={animationsEnabled}
-        showCoordinates={showCoordinates}
-        onSaveStats={handleSaveRushStats}
-        onExit={() => setRushMode(null)}
-      />
+      <React.Suspense
+        fallback={
+          <div
+            data-testid="puzzle-rush-loading-fallback"
+            className="w-full min-h-[360px] flex items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-1)]"
+          >
+            <div className="w-6 h-6 rounded-full border-2 border-white/15 border-t-[#A7E16C] animate-spin" />
+          </div>
+        }
+      >
+        <LazyPuzzleRushView
+          mode={rushMode}
+          stats={effectiveRushStats}
+          extraPuzzles={dailyLive ? [dailyPuzzle] : []}
+          themeKey={themeKey}
+          pieceStyle={pieceStyle}
+          soundPack={soundPack}
+          soundEnabled={soundEnabled}
+          animationsEnabled={animationsEnabled}
+          showCoordinates={showCoordinates}
+          onSaveStats={handleSaveRushStats}
+          onExit={() => setRushMode(null)}
+        />
+      </React.Suspense>
     );
   }
 

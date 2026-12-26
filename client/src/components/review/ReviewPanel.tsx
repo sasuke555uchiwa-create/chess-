@@ -211,13 +211,14 @@ export const ReviewPanel = memo(function ReviewPanel({
   const scrollBodyRef = useRef<HTMLDivElement>(null);
 
   // Automatically present the Game Review Report when analysis completes
+  const reviewId = review?.id ?? null;
   useEffect(() => {
-    if (review && !isAnalyzing) {
+    if (reviewId && !isAnalyzing) {
       setBadgeFilter(null);
       setMoveFilter("all");
       setActiveTab("report");
     }
-  }, [review?.id, isAnalyzing]);
+  }, [reviewId, isAnalyzing]);
 
   // Reset scroll offset whenever opening the Report tab or switching reviews
   useEffect(() => {

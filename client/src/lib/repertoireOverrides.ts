@@ -10,9 +10,11 @@ import { getLocalBookNextMoves } from "./openingBook";
 import {
   estimatePositionEvalPawns,
   type LocalizedCopy,
-  type OpeningCourseDefinition,
-  type OpeningCourseLine,
-  type OpeningCourseNode,
+} from "./learningHelpers";
+import type {
+  OpeningCourseDefinition,
+  OpeningCourseLine,
+  OpeningCourseNode,
 } from "./openingCourses";
 
 export const REPERTOIRE_OVERRIDES_STORAGE_KEY = "mirqab_repertoire_overrides_v1";

@@ -406,42 +406,6 @@
     "source": "seed"
   },
   {
-    "id": "sh_op_op_ck1_a",
-    "fen": "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
-    "moves": [
-      "d2d4",
-      "d7d5",
-      "b1c3",
-      "d5e4"
-    ],
-    "rating": 1170,
-    "themes": [
-      "advantage"
-    ],
-    "openingTags": [
-      "Caro_Kann_Defense"
-    ],
-    "source": "seed"
-  },
-  {
-    "id": "sh_op_op_ck1_b",
-    "fen": "rnbqkbnr/pppp1ppp/8/4p3/8/2P5/PP1PPPPP/RNBQKBNR b KQkq - 0 2",
-    "moves": [
-      "d7d5",
-      "d2d4",
-      "b8c6",
-      "d4e5"
-    ],
-    "rating": 1190,
-    "themes": [
-      "advantage"
-    ],
-    "openingTags": [
-      "Caro_Kann_Defense"
-    ],
-    "source": "seed"
-  },
-  {
     "id": "sh_op_op_ck2_a",
     "fen": "rnbqkbnr/pp2pppp/2p5/3p4/3PP3/2N5/PPP2PPP/R1BQKBNR b KQkq - 1 3",
     "moves": [
@@ -542,44 +506,6 @@
     ],
     "rating": 1180,
     "themes": [
-      "advantage"
-    ],
-    "openingTags": [
-      "French_Defense"
-    ],
-    "source": "seed"
-  },
-  {
-    "id": "sh_op_op_fr4_a",
-    "fen": "rnbqkb1r/ppp2ppp/4pn2/3p2B1/3PP3/2N5/PPP2PPP/R2QKBNR b KQkq - 3 4",
-    "moves": [
-      "f8e7",
-      "e4e5",
-      "f6d7",
-      "g5e7"
-    ],
-    "rating": 1250,
-    "themes": [
-      "pin",
-      "advantage"
-    ],
-    "openingTags": [
-      "French_Defense"
-    ],
-    "source": "seed"
-  },
-  {
-    "id": "sh_op_op_fr4_b",
-    "fen": "r2qkbnr/ppp2ppp/2n5/3pp3/3P2b1/4PN2/PPP2PPP/RNBQKB1R w KQkq - 3 4",
-    "moves": [
-      "f1e2",
-      "e5e4",
-      "f3d2",
-      "g4e2"
-    ],
-    "rating": 1270,
-    "themes": [
-      "pin",
       "advantage"
     ],
     "openingTags": [
@@ -878,90 +804,6 @@
     ],
     "openingTags": [
       "Italian_Game"
-    ],
-    "source": "seed"
-  },
-  {
-    "id": "sh_op_op_f7_4_a",
-    "fen": "rnbqkb1r/ppp2ppp/3p1n2/4p1N1/2B1P3/8/PPPP1PPP/RNBQK2R b - - 0 4",
-    "moves": [
-      "d6d5",
-      "e4d5",
-      "f6d5",
-      "g5f7"
-    ],
-    "rating": 1310,
-    "themes": [
-      "attackingF2F7",
-      "sacrifice",
-      "fork"
-    ],
-    "openingTags": [
-      "Italian_Game",
-      "Philidor_Defense"
-    ],
-    "source": "seed"
-  },
-  {
-    "id": "sh_op_op_f7_4_b",
-    "fen": "rnbqk2r/pppp1ppp/8/2b1p3/4P1n1/3P1N2/PPP2PPP/RNBQKB1R w - - 0 4",
-    "moves": [
-      "d3d4",
-      "e5d4",
-      "f3d4",
-      "g4f2"
-    ],
-    "rating": 1330,
-    "themes": [
-      "attackingF2F7",
-      "sacrifice",
-      "fork"
-    ],
-    "openingTags": [
-      "Italian_Game",
-      "Philidor_Defense"
-    ],
-    "source": "seed"
-  },
-  {
-    "id": "sh_op_op_f7_4_c",
-    "fen": "r1bkqbnr/ppp2ppp/2n1p3/1N1p4/3P1B2/8/PPP1PPPP/R2KQBNR b - - 0 4",
-    "moves": [
-      "e6e5",
-      "d4e5",
-      "c6e5",
-      "b5c7"
-    ],
-    "rating": 1345,
-    "themes": [
-      "attackingF2F7",
-      "sacrifice",
-      "fork"
-    ],
-    "openingTags": [
-      "Italian_Game",
-      "Philidor_Defense"
-    ],
-    "source": "seed"
-  },
-  {
-    "id": "sh_op_op_f7_4_d",
-    "fen": "r2kqbnr/ppp1pppp/8/3p1b2/1n1P4/2N1P3/PPP2PPP/R1BKQBNR w - - 0 4",
-    "moves": [
-      "e3e4",
-      "d5e4",
-      "c3e4",
-      "b4c2"
-    ],
-    "rating": 1360,
-    "themes": [
-      "attackingF2F7",
-      "sacrifice",
-      "fork"
-    ],
-    "openingTags": [
-      "Italian_Game",
-      "Philidor_Defense"
     ],
     "source": "seed"
   }

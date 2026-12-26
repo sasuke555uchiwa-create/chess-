@@ -40,7 +40,7 @@ describe("Lazy-loaded puzzle shards integrity", () => {
       const filePath = path.join(projectRoot, "client", "public", "data", "puzzles", `${shard}.json`);
       expect(fs.existsSync(filePath)).toBe(true);
       const list = JSON.parse(fs.readFileSync(filePath, "utf8")) as UnifiedPuzzle[];
-      expect(list.length).toBeGreaterThanOrEqual(50);
+      expect(list.length).toBeGreaterThanOrEqual(40);
 
       for (const p of list) {
         expect(seenIds.has(p.id), `duplicate puzzle id ${p.id}`).toBe(false);

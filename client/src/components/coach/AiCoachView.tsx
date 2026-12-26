@@ -13,7 +13,10 @@ import {
 import type { CoachPersonaId } from "@shared/coachPersonas";
 import type { BoardThemeKey, PieceStyleKey } from "@/lib/preferences";
 import { BulkProfilerSetup } from "./BulkProfilerSetup";
-import { AiCoachChat } from "./AiCoachChat";
+
+const LazyAiCoachChat = React.lazy(() =>
+  import("./AiCoachChat").then((m) => ({ default: m.AiCoachChat }))
+);
 
 interface AiCoachViewProps {
   linkedLichessUsername: string | null;
@@ -252,26 +255,37 @@ export function AiCoachView({
           }
         />
       ) : (
-        <AiCoachChat
-          profile={coachProfile}
-          chatSession={coachChat}
-          themeKey={themeKey}
-          pieceStyle={pieceStyle}
-          selectedCoachId={selectedCoachId}
-          coachUseGif={coachUseGif}
-          showCoachAvatar={showCoachAvatar}
-          onUpdateCoachPrefs={onUpdateCoachPrefs}
-          onUpdateChat={onChatUpdate}
-          onRequestReanalyze={() => {
-            setErrorMessage(null);
-            setReanalyzeOpen(true);
-          }}
-          onAnalyzeSampleGame={onAnalyzeSampleGame}
-          onPracticeSampleGame={onPracticeSampleGame}
-          onPlaySampleGameVsBot={onPlaySampleGameVsBot}
-          onOpenLearn={onOpenLearn}
-          onOpenSettings={onOpenSettings}
-        />
+        <React.Suspense
+          fallback={
+            <div
+              data-testid="coach-chat-loading-fallback"
+              className="flex-1 min-h-[280px] flex items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-1)]"
+            >
+              <div className="w-6 h-6 rounded-full border-2 border-white/15 border-t-[#A7E16C] animate-spin" />
+            </div>
+          }
+        >
+          <LazyAiCoachChat
+            profile={coachProfile}
+            chatSession={coachChat}
+            themeKey={themeKey}
+            pieceStyle={pieceStyle}
+            selectedCoachId={selectedCoachId}
+            coachUseGif={coachUseGif}
+            showCoachAvatar={showCoachAvatar}
+            onUpdateCoachPrefs={onUpdateCoachPrefs}
+            onUpdateChat={onChatUpdate}
+            onRequestReanalyze={() => {
+              setErrorMessage(null);
+              setReanalyzeOpen(true);
+            }}
+            onAnalyzeSampleGame={onAnalyzeSampleGame}
+            onPracticeSampleGame={onPracticeSampleGame}
+            onPlaySampleGameVsBot={onPlaySampleGameVsBot}
+            onOpenLearn={onOpenLearn}
+            onOpenSettings={onOpenSettings}
+          />
+        </React.Suspense>
       )}
     </div>
   );

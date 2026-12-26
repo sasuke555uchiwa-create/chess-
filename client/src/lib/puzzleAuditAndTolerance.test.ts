@@ -71,6 +71,45 @@ describe("Strict local seed puzzle bank audit", () => {
     };
     expect(validatePuzzleStrict(badDraw).ok).toBe(false);
     expect(validatePuzzleStrict(badDraw).reason).toBe("ends_in_draw");
+
+    // Regression: old sh_tac_sk_2_d hung the rook directly to Rxg1 with zero compensation
+    const brokenSkewer: UnifiedPuzzle = {
+      id: "sh_tac_sk_2_d",
+      fen: "6k1/7r/8/8/8/8/8/R6K w - - 0 1",
+      moves: ["h1g2", "h7g7", "g2f3", "g7g1"],
+      rating: 1200,
+      themes: ["skewer", "rookEndgame"],
+      openingTags: [],
+      source: "seed",
+    };
+    const skRes = validatePuzzleStrict(brokenSkewer);
+    expect(skRes.ok).toBe(false);
+    expect(skRes.reason).toContain("hangs_final_piece:g1:5");
+
+    // Regression: allowing opponent immediate mate-in-1 must be rejected
+    const allowsOppM1: UnifiedPuzzle = {
+      id: "bad_opp_m1",
+      fen: "3r2k1/5ppp/8/8/8/8/5PPP/R5K1 b - - 0 1",
+      moves: ["g8h8", "a1a7"], // Black plays Rd1# next move!
+      rating: 1100,
+      themes: ["fork"],
+      openingTags: [],
+      source: "seed",
+    };
+    expect(validatePuzzleStrict(allowsOppM1).ok).toBe(false);
+    expect(validatePuzzleStrict(allowsOppM1).reason).toBe("allows_opp_mate_in_1");
+
+    // Valid royal fork where knight is recaptured after winning queen (+9 - 3 = +6 net) MUST pass
+    const validFork: UnifiedPuzzle = {
+      id: "good_royal_fork",
+      fen: "4q2k/5pp1/8/7N/8/7P/5PP1/6K1 b - - 0 1",
+      moves: ["h8g8", "h5f6", "g8f8", "f6e8"],
+      rating: 1120,
+      themes: ["fork"],
+      openingTags: [],
+      source: "seed",
+    };
+    expect(validatePuzzleStrict(validFork).ok).toBe(true);
   });
 });
 

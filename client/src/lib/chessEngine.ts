@@ -349,7 +349,9 @@ export function classifyMove(params: ClassifyMoveParams): MoveClassification {
     playedUci.toLowerCase() === bestMoveUci.toLowerCase();
 
   // Allowed forced mate against self when position wasn't already hopeless
+  // (never flag the engine's own top recommended move as a mate blunder)
   const allowedMateAgainstSelf =
+    !isEngineTop &&
     evalAfter.mate !== null &&
     ((color === "w" && evalAfter.mate < 0) ||
       (color === "b" && evalAfter.mate > 0)) &&
@@ -357,6 +359,59 @@ export function classifyMove(params: ClassifyMoveParams): MoveClassification {
 
   if (allowedMateAgainstSelf) {
     return "blunder";
+  }
+
+  // Already facing forced mate (bestMateBefore < 0): penalize moves that accelerate mate
+  const bestMateBefore =
+    evalBefore && evalBefore.mate !== null && evalBefore.mate !== 0
+      ? color === "w"
+        ? evalBefore.mate
+        : -evalBefore.mate
+      : null;
+  const bestMateAfter =
+    evalAfter.mate !== null && evalAfter.mate !== 0
+      ? color === "w"
+        ? evalAfter.mate
+        : -evalAfter.mate
+      : null;
+
+  if (
+    bestMateBefore !== null &&
+    bestMateBefore < 0 &&
+    bestMateAfter !== null &&
+    bestMateAfter < 0
+  ) {
+    const mateBeforeDist = Math.abs(bestMateBefore);
+    const mateAfterDist = Math.abs(bestMateAfter);
+    const mateFasterBy = mateBeforeDist - mateAfterDist;
+    if (mateFasterBy >= 4) {
+      return "blunder";
+    }
+    if (mateFasterBy >= 2) {
+      return "mistake";
+    }
+    if (mateFasterBy === 1) {
+      return mateAfterDist === 1 ? "mistake" : "inaccuracy";
+    }
+    return "best";
+  }
+
+  // Walked into an avoidable immediate forced mate from a non-mate losing position (winBefore < 20):
+  // never reward allowing M1-M4 as "good" when the engine's top move avoided forced mate.
+  if (
+    !isEngineTop &&
+    (bestMateBefore === null || bestMateBefore >= 0) &&
+    bestMateAfter !== null &&
+    bestMateAfter < 0 &&
+    winBefore >= 2
+  ) {
+    const mateAfterDist = Math.abs(bestMateAfter);
+    if (mateAfterDist <= 2 && winBefore >= 4) {
+      return "mistake";
+    }
+    if (mateAfterDist <= 4) {
+      return "inaccuracy";
+    }
   }
 
   // Normalize second-best MultiPV line to the moving player's perspective
@@ -617,7 +672,7 @@ function detectTacticalContext(params: {
   };
 }
 
-function buildMoveExplanation(params: {
+export function buildMoveExplanation(params: {
   classification: MoveClassification;
   san: string;
   bestMoveSan: string | null;
@@ -635,7 +690,7 @@ function buildMoveExplanation(params: {
   const {
     classification,
     san,
-    bestMoveSan,
+    bestMoveSan: rawBestMoveSan,
     cpLoss,
     evalBefore,
     evalAfter,
@@ -647,6 +702,9 @@ function buildMoveExplanation(params: {
     tactical,
     language = "en",
   } = params;
+
+  const bestMoveSan =
+    rawBestMoveSan && rawBestMoveSan !== san ? rawBestMoveSan : null;
 
   if (language === "fr") {
     const playerLabel = color === "w" ? "les Blancs" : "les Noirs";
@@ -674,6 +732,22 @@ function buildMoveExplanation(params: {
           return `${san} force le mat en ${mateAfterDist + 1} coups, mais ${bestMoveSan} était plus rapide (mat en ${mateBeforeDist}).`;
         }
         return `${san} ouvre une ligne forcée vers le mat en ${mateAfterDist} coups.`;
+      }
+      if (evalBefore.mate !== null && evalBefore.mate !== 0 && evalAfter.mate !== 0) {
+        const beforePlayerMate = color === "w" ? evalBefore.mate : -evalBefore.mate;
+        const afterPlayerMate = color === "w" ? evalAfter.mate : -evalAfter.mate;
+        if (beforePlayerMate < 0 && afterPlayerMate < 0) {
+          const beforeDist = Math.abs(beforePlayerMate);
+          const afterDist = Math.abs(afterPlayerMate);
+          if (beforeDist - afterDist > 0) {
+            return bestMoveSan && bestMoveSan !== san
+              ? `${san} accélère le mat forcé contre vous (mat en ${afterDist}) ; ${bestMoveSan} résistait jusqu'au mat en ${beforeDist}.`
+              : `${san} accélère le mat forcé contre vous (mat en ${afterDist} au lieu de ${beforeDist}).`;
+          }
+          if (classification === "best") {
+            return `${san} est la défense la plus résistante face au mat forcé en ${afterDist} coups.`;
+          }
+        }
       }
     }
     const missedMate =
@@ -723,10 +797,20 @@ function buildMoveExplanation(params: {
           ? `Bon coup (${san}) gardant la position solide, bien que ${bestMoveSan} fût légèrement plus précis.`
           : `Bon coup (${san}) maintenant l'équilibre de la position.`;
       case "inaccuracy":
+        if (evalAfter.mate !== null && evalBefore.mate === null) {
+          return bestMoveSan
+            ? `Imprécision (${san}) permettant un mat forcé ; ${bestMoveSan} évitait le mat immédiat.`
+            : `Imprécision (${san}) exposant le roi à un mat forcé.`;
+        }
         return bestMoveSan
           ? `Imprécision (${san}) perdant environ ${(cpLoss / 100).toFixed(1)} pion ; ${bestMoveSan} était plus précis.`
           : `Imprécision (${san}) réduisant légèrement l'initiative.`;
       case "mistake":
+        if (evalAfter.mate !== null && evalBefore.mate === null) {
+          return bestMoveSan
+            ? `Erreur (${san}) permettant un mat forcé ; ${bestMoveSan} évitait le mat immédiat.`
+            : `Erreur (${san}) exposant le roi à un mat forcé.`;
+        }
         return bestMoveSan
           ? `Erreur tactique (${san}) qui affaiblit la position ; ${bestMoveSan} était nécessaire pour garder le contrôle.`
           : `Erreur avec ${san} offrant un net avantage à l'adversaire.`;
@@ -775,6 +859,22 @@ function buildMoveExplanation(params: {
           return `${san} forces mate in ${mateAfterDist + 1} moves, though ${bestMoveSan} was faster (mate in ${mateBeforeDist}).`;
         }
         return `${san} opens a forced checkmate sequence in ${mateAfterDist} moves.`;
+      }
+      if (evalBefore.mate !== null && evalBefore.mate !== 0 && evalAfter.mate !== 0) {
+        const beforePlayerMate = color === "w" ? evalBefore.mate : -evalBefore.mate;
+        const afterPlayerMate = color === "w" ? evalAfter.mate : -evalAfter.mate;
+        if (beforePlayerMate < 0 && afterPlayerMate < 0) {
+          const beforeDist = Math.abs(beforePlayerMate);
+          const afterDist = Math.abs(afterPlayerMate);
+          if (beforeDist - afterDist > 0) {
+            return bestMoveSan && bestMoveSan !== san
+              ? `${san} speeds up forced mate against you (mate in ${afterDist}); ${bestMoveSan} held on until mate in ${beforeDist}.`
+              : `${san} speeds up forced mate against you (mate in ${afterDist} instead of ${beforeDist}).`;
+          }
+          if (classification === "best") {
+            return `${san} is the most resilient defense against forced mate in ${afterDist}.`;
+          }
+        }
       }
     }
     const missedMate =
@@ -829,6 +929,11 @@ function buildMoveExplanation(params: {
           ? `Good move (${san}) keeping the position solid, though ${bestMoveSan} was slightly sharper.`
           : `Good move (${san}) keeping the balance under control.`;
       case "inaccuracy":
+        if (evalAfter.mate !== null && evalBefore.mate === null) {
+          return bestMoveSan
+            ? `Inaccuracy (${san}) allows forced checkmate; ${bestMoveSan} avoided immediate mate.`
+            : `Inaccuracy (${san}) walks into a forced checkmate.`;
+        }
         if (tactical.missedCapturePiece && bestMoveSan) {
           return `Inaccuracy (${san}) misses capturing ${getPieceName(tactical.missedCapturePiece, "en")} with ${bestMoveSan}.`;
         }
@@ -836,6 +941,11 @@ function buildMoveExplanation(params: {
           ? `Inaccuracy (${san}) drops ~${(cpLoss / 100).toFixed(1)} pawns; ${bestMoveSan} was stronger.`
           : `Inaccuracy (${san}) slightly eases the pressure.`;
       case "mistake":
+        if (evalAfter.mate !== null && evalBefore.mate === null) {
+          return bestMoveSan
+            ? `Mistake (${san}) allows forced checkmate; ${bestMoveSan} avoided immediate mate.`
+            : `Mistake (${san}) walks into a forced checkmate.`;
+        }
         if (tactical.missedCapturePiece && bestMoveSan) {
           return `Mistake (${san}) overlooks winning ${getPieceName(tactical.missedCapturePiece, "en")}; ${bestMoveSan} was the key move.`;
         }
@@ -898,6 +1008,22 @@ function buildMoveExplanation(params: {
       }
       return `النقلة ${san} تفتح مسارًا إلى كش مات إجبارية خلال ${mateAfterDist} نقلات.`;
     }
+    if (evalBefore.mate !== null && evalBefore.mate !== 0 && evalAfter.mate !== 0) {
+      const beforePlayerMate = color === "w" ? evalBefore.mate : -evalBefore.mate;
+      const afterPlayerMate = color === "w" ? evalAfter.mate : -evalAfter.mate;
+      if (beforePlayerMate < 0 && afterPlayerMate < 0) {
+        const beforeDist = Math.abs(beforePlayerMate);
+        const afterDist = Math.abs(afterPlayerMate);
+        if (beforeDist - afterDist > 0) {
+          return bestMoveSan && bestMoveSan !== san
+            ? `النقلة ${san} تُسرّع الكش مات ضدك (مات في ${afterDist})؛ كانت ${bestMoveSan} تُطيل المقاومة إلى مات في ${beforeDist}.`
+            : `النقلة ${san} تُسرّع الكش مات ضدك (مات في ${afterDist} بدلًا من ${beforeDist}).`;
+        }
+        if (classification === "best") {
+          return `النقلة ${san} هي أطول وأفضل دفاع متاح ضد الكش مات الإجباري في ${afterDist} نقلات.`;
+        }
+      }
+    }
   }
 
   const missedMate =
@@ -954,6 +1080,11 @@ function buildMoveExplanation(params: {
         ? `نقلة جيدة (${san}) تحافظ على تماسك الموقف، بينما تمنح ${bestMoveSan} أفضلية أدق قليلًا.`
         : `نقلة جيدة (${san}) تُبقي توازن الموقف تحت السيطرة.`;
     case "inaccuracy":
+      if (evalAfter.mate !== null && evalBefore.mate === null) {
+        return bestMoveSan
+          ? `نقلة غير دقيقة (${san}) تسمح بكش مات إجبارية؛ كانت ${bestMoveSan} تتفادى المات الفورية.`
+          : `نقلة غير دقيقة (${san}) تسمح بكش مات إجبارية.`;
+      }
       if (tactical.missedCapturePiece && bestMoveSan) {
         return `نقلة غير دقيقة (${san}) تفوّت فرصة أسر ${getPieceName(tactical.missedCapturePiece, "ar")} بالنقلة ${bestMoveSan}.`;
       }
@@ -961,6 +1092,11 @@ function buildMoveExplanation(params: {
         ? `نقلة غير دقيقة (${san}) تفقد نحو ${(cpLoss / 100).toFixed(1)} بيدق؛ كان الأفضل ${bestMoveSan}.`
         : `نقلة غير دقيقة (${san}) تقلص من مبادرة ${playerLabel}.`;
     case "mistake":
+      if (evalAfter.mate !== null && evalBefore.mate === null) {
+        return bestMoveSan
+          ? `خطأ (${san}) يسمح بكش مات إجبارية؛ كانت ${bestMoveSan} تتفادى المات الفورية.`
+          : `خطأ (${san}) يسمح للمنافس بتنفيذ كش مات إجبارية.`;
+      }
       if (tactical.missedCapturePiece && bestMoveSan) {
         return `خطأ تكتيكي (${san}) أهدر أسر ${getPieceName(tactical.missedCapturePiece, "ar")}؛ النقلة الحاسمة كانت ${bestMoveSan}.`;
       }
@@ -1454,19 +1590,56 @@ export class StockfishWorkerEngine {
     botOptions?: BotEngineOptions,
     onProgress?: (partial: PositionEvalResult) => void
   ): Promise<PositionEvalResult> {
-    const task = this.queue.then(() =>
-      this.runEvaluation(
-        fen,
-        depth,
-        multiPv,
-        timeoutMs,
-        signal,
-        botOptions,
-        onProgress
-      )
-    );
-    this.queue = task.catch(() => undefined);
-    return task;
+    if (signal?.aborted) {
+      return Promise.reject(new DOMException("Aborted", "AbortError"));
+    }
+
+    return new Promise<PositionEvalResult>((resolve, reject) => {
+      let started = false;
+      let settled = false;
+
+      const onQueuedAbort = () => {
+        if (started || settled) return;
+        settled = true;
+        reject(new DOMException("Aborted", "AbortError"));
+      };
+
+      signal?.addEventListener("abort", onQueuedAbort, { once: true });
+
+      const task = this.queue.then(async () => {
+        signal?.removeEventListener("abort", onQueuedAbort);
+        if (settled || signal?.aborted) {
+          if (!settled) {
+            settled = true;
+            reject(new DOMException("Aborted", "AbortError"));
+          }
+          return;
+        }
+        started = true;
+        try {
+          const result = await this.runEvaluation(
+            fen,
+            depth,
+            multiPv,
+            timeoutMs,
+            signal,
+            botOptions,
+            onProgress
+          );
+          if (!settled) {
+            settled = true;
+            resolve(result);
+          }
+        } catch (err) {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        }
+      });
+
+      this.queue = task.catch(() => undefined);
+    });
   }
 
   private async runEvaluation(
@@ -1540,22 +1713,45 @@ export class StockfishWorkerEngine {
         : Math.max(2500, timeoutMs - 2000);
 
     return new Promise<PositionEvalResult>((resolve, reject) => {
-      const linesMap = new Map<number, EngineLine>();
+      interface PendingEngineLine {
+        multipv: number;
+        evalScore: EvalScore;
+        pvUci: string[];
+        pvKey: string;
+        pvSan: string[] | null;
+        depth: number;
+      }
+
+      const linesMap = new Map<number, PendingEngineLine>();
       let bestMoveUci: string | null = null;
       let finished = false;
       let stopping = false;
 
       const buildResult = (): PositionEvalResult => {
-        const sortedLines = Array.from(linesMap.values()).sort(
+        const sortedPending = Array.from(linesMap.values()).sort(
           (a, b) => a.multipv - b.multipv
         );
+        const sortedLines: EngineLine[] = sortedPending.map((entry) => {
+          if (entry.pvSan === null) {
+            entry.pvSan = entry.pvUci.length > 0 ? uciLineToSan(fen, entry.pvUci) : [];
+          }
+          return {
+            multipv: entry.multipv,
+            evalScore: entry.evalScore,
+            pvUci: entry.pvUci,
+            pvSan: entry.pvSan,
+            depth: entry.depth,
+          };
+        });
         const top = sortedLines[0];
         const fallbackBest = bestMoveUci ?? top?.pvUci[0] ?? null;
         return {
           evalScore: top?.evalScore ?? { cp: 0, mate: null },
           bestMoveUci: fallbackBest,
           bestMoveSan: fallbackBest
-            ? uciLineToSan(fen, [fallbackBest])[0] ?? null
+            ? top && top.pvUci[0] === fallbackBest && top.pvSan[0]
+              ? top.pvSan[0]
+              : uciLineToSan(fen, [fallbackBest])[0] ?? null
             : null,
           lines: sortedLines,
         };
@@ -1627,14 +1823,35 @@ export class StockfishWorkerEngine {
           };
 
           const pvUci = pvMatch ? pvMatch[1].trim().split(/\s+/) : [];
+          const pvKey = pvUci.join(" ");
+          const prev = linesMap.get(pvIdx);
+          const depthIncreased = !prev || infoDepth > prev.depth;
+
+          let pvSan: string[] | null;
+          if (prev && prev.pvKey === pvKey && prev.pvSan !== null) {
+            pvSan = prev.pvSan;
+          } else if (depthIncreased) {
+            pvSan = pvUci.length > 0 ? uciLineToSan(fen, pvUci) : [];
+          } else {
+            // Defer SAN conversion until depth increases, onProgress emits, or search finalizes
+            pvSan = null;
+          }
+
           linesMap.set(pvIdx, {
             multipv: pvIdx,
             evalScore,
             pvUci,
-            pvSan: uciLineToSan(fen, pvUci),
+            pvKey,
+            pvSan,
             depth: infoDepth,
           });
-          if (onProgress && infoDepth >= 4 && !stopping && !finished) {
+          if (
+            onProgress &&
+            infoDepth >= 4 &&
+            depthIncreased &&
+            !stopping &&
+            !finished
+          ) {
             onProgress(buildResult());
           }
         } else if (line.startsWith("bestmove ")) {
@@ -2329,60 +2546,97 @@ export async function analyzeGameWithStockfish(
       }
     }
 
-    // PASS 2 (Critical Moment Deepening): Only run in "deep" mode
+    // PASS 2: Critical Moment Deepening (deep mode) + Horizon Consistency Verification (standard mode)
     const deepenedSet = new Set<number>();
     let pass2QueueLength = 0;
 
-    if (mode === "deep") {
-      const pass2Candidates: Array<{ posIdx: number; priority: number }> = [];
-      const seenPos = new Set<number>();
+    const pass2Candidates: Array<{ posIdx: number; priority: number }> = [];
+    const seenPos = new Set<number>();
+    const enqueuePass2 = (posIdx: number, priority: number) => {
+      if (
+        posIdx < 0 ||
+        posIdx >= totalPositions ||
+        terminalFlags[posIdx] ||
+        singleLegalFlags[posIdx] ||
+        seenPos.has(posIdx)
+      ) {
+        return;
+      }
+      seenPos.add(posIdx);
+      pass2Candidates.push({ posIdx, priority });
+    };
 
-      for (let idx = 0; idx < parsed.moves.length; idx++) {
-        if (singleLegalFlags[idx]) continue;
-        const step = parsed.moves[idx];
-        const beforeRes = positionEvals[idx];
-        const afterRes = positionEvals[idx + 1];
-        const wBefore = evalToWinProbability(beforeRes.evalScore);
-        const wAfter = evalToWinProbability(afterRes.evalScore);
-        const winBefore = step.color === "w" ? wBefore : 100 - wBefore;
-        const winAfter = step.color === "w" ? wAfter : 100 - wAfter;
-        const winDrop = Math.max(0, winBefore - winAfter);
+    for (let idx = 0; idx < parsed.moves.length; idx++) {
+      if (singleLegalFlags[idx]) continue;
+      const step = parsed.moves[idx];
+      const beforeRes = positionEvals[idx];
+      const afterRes = positionEvals[idx + 1];
+      const wBefore = evalToWinProbability(beforeRes.evalScore);
+      const wAfter = evalToWinProbability(afterRes.evalScore);
+      const winBefore = step.color === "w" ? wBefore : 100 - wBefore;
+      const winAfter = step.color === "w" ? wAfter : 100 - wAfter;
+      const winDrop = Math.max(0, winBefore - winAfter);
+      const cpPlayerBefore =
+        step.color === "w" ? beforeRes.evalScore.cp : -beforeRes.evalScore.cp;
+      const cpPlayerAfter =
+        step.color === "w" ? afterRes.evalScore.cp : -afterRes.evalScore.cp;
+      const cpDrop = Math.max(0, cpPlayerBefore - cpPlayerAfter);
+
+      const isEngineTop =
+        Boolean(beforeRes.bestMoveUci) &&
+        step.uci.toLowerCase() === beforeRes.bestMoveUci!.toLowerCase();
+      const beforeMateAgainst =
+        beforeRes.evalScore.mate !== null &&
+        ((step.color === "w" && beforeRes.evalScore.mate < 0) ||
+          (step.color === "b" && beforeRes.evalScore.mate > 0))
+          ? Math.abs(beforeRes.evalScore.mate)
+          : null;
+      const afterMateAgainst =
+        afterRes.evalScore.mate !== null &&
+        ((step.color === "w" && afterRes.evalScore.mate < 0) ||
+          (step.color === "b" && afterRes.evalScore.mate > 0))
+          ? Math.abs(afterRes.evalScore.mate)
+          : null;
+      const suddenMateAgainstSelf =
+        beforeMateAgainst === null && afterMateAgainst !== null;
+
+      // Engine-top move contradicting Pass 1 eval (horizon / pruning blindspot)
+      const isHorizonContradiction =
+        (isEngineTop &&
+          (winDrop >= 4 || cpDrop >= 100 || suddenMateAgainstSelf)) ||
+        (winBefore >= 85 && winDrop >= 12) ||
+        (isEngineTop === false && suddenMateAgainstSelf && winBefore >= 20);
+
+      if (mode === "deep") {
         const isSharpClose = Math.abs(winBefore - 50) <= 22;
-
-        if (winDrop >= 8 || isSharpClose) {
-          if (
-            !terminalFlags[idx] &&
-            !singleLegalFlags[idx] &&
-            !seenPos.has(idx)
-          ) {
-            seenPos.add(idx);
-            pass2Candidates.push({
-              posIdx: idx,
-              priority: winDrop * 2 + (isSharpClose ? 12 : 0),
-            });
-          }
-          if (
-            winDrop >= 8 &&
-            !terminalFlags[idx + 1] &&
-            !singleLegalFlags[idx + 1] &&
-            !seenPos.has(idx + 1)
-          ) {
-            seenPos.add(idx + 1);
-            pass2Candidates.push({
-              posIdx: idx + 1,
-              priority: winDrop * 1.5,
-            });
+        if (isHorizonContradiction || winDrop >= 8 || isSharpClose) {
+          const basePriority =
+            winDrop * 2 +
+            (isSharpClose ? 12 : 0) +
+            (isHorizonContradiction ? 50 : 0);
+          enqueuePass2(idx, basePriority);
+          if (winDrop >= 8 || isHorizonContradiction) {
+            enqueuePass2(idx + 1, basePriority * 0.9);
           }
         }
+      } else if (isHorizonContradiction) {
+        const anomalyPriority =
+          winDrop * 2 +
+          (isEngineTop ? 80 : 0) +
+          (suddenMateAgainstSelf ? 40 : 0);
+        enqueuePass2(idx, anomalyPriority);
+        enqueuePass2(idx + 1, anomalyPriority * 0.95);
       }
+    }
 
-      // Prioritize highest-impact critical positions; cap at 18 positions to stay snappy on WASM
-      const pass2Queue = pass2Candidates
-        .sort((a, b) => b.priority - a.priority)
-        .slice(0, 18)
-        .sort((a, b) => a.posIdx - b.posIdx);
-      pass2QueueLength = pass2Queue.length;
+    const maxPass2Count = mode === "deep" ? 18 : 6;
+    const pass2Queue = pass2Candidates
+      .sort((a, b) => b.priority - a.priority)
+      .slice(0, maxPass2Count)
+      .sort((a, b) => a.posIdx - b.posIdx);
+    pass2QueueLength = pass2Queue.length;
 
+    if (pass2Queue.length > 0) {
       const grandTotal = totalPositions + pass2Queue.length;
       for (let k = 0; k < pass2Queue.length; k++) {
         if (signal?.aborted) {

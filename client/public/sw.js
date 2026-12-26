@@ -1,4 +1,7 @@
-const CACHE_NAME = "mirqab-stockfish-v1";
+// Versioning note: Bump CACHE_NAME (e.g. mirqab-stockfish-v3) whenever
+// upgrading the `stockfish` package or changing PRECACHE_ASSETS so clients
+// purge old WASM/JS files on activate and never stay pinned to a stale engine.
+const CACHE_NAME = "mirqab-stockfish-v2";
 const PRECACHE_ASSETS = [
   "/stockfish/stockfish-18-lite-single.js",
   "/stockfish/stockfish-18-lite-single.wasm",
@@ -48,17 +51,30 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (!url.pathname.startsWith("/stockfish/")) return;
 
+  // Stale-while-revalidate: serve cached engine immediately while checking for
+  // updated bytes in the background so future Stockfish upgrades never get stuck.
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
       const cached = await cache.match(event.request);
+      const networkFetch = fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.ok) {
+            cache
+              .put(event.request, networkResponse.clone())
+              .catch(() => undefined);
+          }
+          return networkResponse;
+        })
+        .catch(() => undefined);
+
       if (cached) {
+        event.waitUntil(networkFetch);
         return cached;
       }
-      const networkResponse = await fetch(event.request);
-      if (networkResponse && networkResponse.ok) {
-        cache.put(event.request, networkResponse.clone()).catch(() => undefined);
-      }
-      return networkResponse;
+
+      const fresh = await networkFetch;
+      if (fresh) return fresh;
+      return new Response("Offline", { status: 503, statusText: "Offline" });
     })
   );
 });

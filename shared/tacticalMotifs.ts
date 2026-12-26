@@ -139,7 +139,6 @@ function detectPinOrSkewerFromSquare(
     return false;
   }
 
-  const enemyColor: Color = attackerColor === "w" ? "b" : "w";
   const dirs: Array<[number, number]> = [];
   if (piece.type === "r" || piece.type === "q") {
     dirs.push([1, 0], [-1, 0], [0, 1], [0, -1]);

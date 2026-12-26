@@ -52,8 +52,8 @@ export const PlayerCrest = memo(function PlayerCrest({
   const hasValidAvatar = isSafeImageSrc(avatarUrl) && !avatarFailed;
   const defaultCrestSrc =
     side === "w"
-      ? "/assets/mirqab_white_crest_1797112477156.jpg"
-      : "/assets/mirqab_black_crest_1797112478168.jpg";
+      ? "/assets/mirqab_white_crest_1797112477156.webp"
+      : "/assets/mirqab_black_crest_1797112478168.webp";
 
   const dim = size === "md" ? "w-10 h-10" : "w-7 h-7";
   const frameClass = isWinner

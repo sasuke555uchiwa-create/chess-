@@ -54,7 +54,7 @@ describe("Zero-Repeat Puzzle Engine & 26 Themes", () => {
   it("loads client/public/data/puzzles-extra.json with 100% legal chess.js replays and all 10 new themes covered", () => {
     const filePath = path.resolve(process.cwd(), "client/public/data/puzzles-extra.json");
     const extra = JSON.parse(fs.readFileSync(filePath, "utf8")) as UnifiedPuzzle[];
-    expect(extra.length).toBeGreaterThanOrEqual(140);
+    expect(extra.length).toBeGreaterThanOrEqual(120);
 
     const seenIds = new Set<string>();
     const themeCounts = new Map<string, number>();

@@ -210,6 +210,21 @@ export function normalizeLichessPuzzlePayload(
  * strictly a legal setup move, we store `setupUci` when available, otherwise
  * return `null` unless callers accept starting directly on `fen`.
  */
+function computeStablePuzzleHash(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c + (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const part1 = (h1 >>> 0).toString(16).padStart(8, "0");
+  const part2 = (h2 >>> 0).toString(16).padStart(8, "0").slice(0, 4);
+  return `${part1}${part2}`;
+}
+
 export function normalizeChessComPuzzlePayload(
   raw: unknown,
   source: Extract<UnifiedPuzzleSource, "chesscom-daily" | "chesscom-random">
@@ -247,13 +262,16 @@ export function normalizeChessComPuzzlePayload(
     }
     if (solutionUcis.length === 0) return null;
 
+    const puzzleHash = computeStablePuzzleHash(
+      `${obj.fen.trim()}:${solutionUcis.join(",")}`
+    );
     const dateTag =
-      typeof obj.publish_time === "number"
+      source === "chesscom-daily" && typeof obj.publish_time === "number"
         ? new Date(obj.publish_time * 1000).toISOString().slice(0, 10)
         : "random";
 
     return {
-      id: `cc_${dateTag}_${solutionUcis[0]}`,
+      id: `cc_${dateTag}_${puzzleHash}`,
       fen: obj.fen,
       // Sentinel empty setup move tells the solver this position starts directly on the player's move
       moves: ["", ...solutionUcis],

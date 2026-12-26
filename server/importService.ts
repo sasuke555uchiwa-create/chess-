@@ -29,6 +29,49 @@ function isTimeoutError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
+const ALLOWED_IMPORT_REDIRECT_HOSTS = new Set([
+  "api.chess.com",
+  "www.chess.com",
+  "lichess.org",
+]);
+
+export function isAllowedImportRedirectUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.port && parsed.port !== "443") return false;
+    return ALLOWED_IMPORT_REDIRECT_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+export function validateImportRedirectTarget(options: {
+  protocol?: string;
+  hostname?: string;
+  host?: string;
+  port?: string | number | null;
+  auth?: string | null;
+}): void {
+  const protocol = String(options.protocol || "").toLowerCase();
+  const hostname = String(options.hostname || "")
+    .toLowerCase()
+    .replace(/\.$/, "");
+  const port =
+    options.port !== undefined && options.port !== null && options.port !== ""
+      ? String(options.port)
+      : "";
+  if (
+    protocol !== "https:" ||
+    Boolean(options.auth) ||
+    (port !== "" && port !== "443") ||
+    !ALLOWED_IMPORT_REDIRECT_HOSTS.has(hostname)
+  ) {
+    throw new Error("Blocked redirect to disallowed host");
+  }
+}
+
 export function isAllowedChessComPubUrl(raw: unknown): boolean {
   if (typeof raw !== "string") return false;
   const trimmed = raw.trim();
@@ -301,7 +344,7 @@ export async function fetchChessComPlayerProfile(
         timeout: PROFILE_TIMEOUT_MS,
         maxContentLength: MAX_PROFILE_BYTES,
         maxBodyLength: MAX_PROFILE_BYTES,
-        maxRedirects: MAX_REDIRECTS,
+        maxRedirects: 0,
         headers: {
           Accept: "application/json",
           "User-Agent": USER_AGENT,
@@ -466,6 +509,7 @@ export async function importGameFromUrl(
         maxContentLength: MAX_PGN_BYTES,
         maxBodyLength: MAX_PGN_BYTES,
         maxRedirects: MAX_REDIRECTS,
+        beforeRedirect: validateImportRedirectTarget,
         headers: {
           Accept: "application/x-chess-pgn, text/plain",
           "User-Agent": USER_AGENT,
@@ -539,6 +583,7 @@ export async function importGameFromUrl(
         maxContentLength: MAX_PGN_BYTES,
         maxBodyLength: MAX_PGN_BYTES,
         maxRedirects: MAX_REDIRECTS,
+        beforeRedirect: validateImportRedirectTarget,
         headers: {
           Accept: "application/json",
           "User-Agent": USER_AGENT,
@@ -570,6 +615,7 @@ export async function importGameFromUrl(
         maxContentLength: MAX_HTML_BYTES,
         maxBodyLength: MAX_HTML_BYTES,
         maxRedirects: MAX_REDIRECTS,
+        beforeRedirect: validateImportRedirectTarget,
         headers: {
           Accept: "text/html",
           "User-Agent": USER_AGENT,
@@ -672,7 +718,7 @@ export async function fetchChessComUserGames(
         signal: abortController.signal,
         maxContentLength: MAX_ARCHIVE_LIST_BYTES,
         maxBodyLength: MAX_ARCHIVE_LIST_BYTES,
-        maxRedirects: MAX_REDIRECTS,
+        maxRedirects: 0,
         headers: { "User-Agent": USER_AGENT },
       }
     );
@@ -706,7 +752,7 @@ export async function fetchChessComUserGames(
           signal: abortController.signal,
           maxContentLength: MAX_ARCHIVE_MONTH_BYTES,
           maxBodyLength: MAX_ARCHIVE_MONTH_BYTES,
-          maxRedirects: MAX_REDIRECTS,
+          maxRedirects: 0,
           headers: { "User-Agent": USER_AGENT },
         }
       );

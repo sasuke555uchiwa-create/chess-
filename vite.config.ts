@@ -22,6 +22,34 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (
+            id.includes("/node_modules/react/") ||
+            id.includes("/node_modules/react-dom/") ||
+            id.includes("/node_modules/scheduler/") ||
+            id.includes("/node_modules/wouter/")
+          ) {
+            return "vendor-react";
+          }
+          if (id.includes("/node_modules/firebase/") || id.includes("/node_modules/@firebase/")) {
+            return "vendor-firebase";
+          }
+          if (id.includes("/node_modules/recharts/") || id.includes("/node_modules/d3-")) {
+            return "vendor-recharts";
+          }
+          if (id.includes("/node_modules/framer-motion/")) {
+            return "vendor-motion";
+          }
+          if (id.includes("/node_modules/chess.js/")) {
+            return "vendor-chess";
+          }
+          return undefined;
+        },
+      },
+    },
   },
   server: {
     host: "0.0.0.0",

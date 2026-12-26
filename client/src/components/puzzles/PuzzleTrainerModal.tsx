@@ -123,6 +123,8 @@ export function PuzzleTrainerModal({
   const resetTimerRef = useRef<number | null>(null);
   const coachAbortRef = useRef<AbortController | null>(null);
   const coachCacheRef = useRef<Map<string, CoachExplainResponse>>(new Map());
+  const puzzlesRef = useRef(puzzles);
+  puzzlesRef.current = puzzles;
 
   const clearResetTimer = useCallback(() => {
     if (resetTimerRef.current !== null) {
@@ -167,16 +169,17 @@ export function PuzzleTrainerModal({
       clearResetTimer();
       return;
     }
-    const dueExist = puzzles.some((p) => isPuzzleDue(p));
+    const currentPuzzles = puzzlesRef.current;
+    const dueExist = currentPuzzles.some((p) => isPuzzleDue(p));
     const initialFilter: PuzzleFilter = dueExist ? "due" : "all";
     setFilter(initialFilter);
 
     const list =
       initialFilter === "due"
-        ? puzzles.filter((p) => isPuzzleDue(p))
-        : puzzles;
+        ? currentPuzzles.filter((p) => isPuzzleDue(p))
+        : currentPuzzles;
     setActivePuzzleId(list[0]?.id ?? null);
-  }, [open]);
+  }, [open, clearResetTimer]);
 
   const filteredPuzzles = useMemo(() => {
     if (filter === "due") return puzzles.filter((p) => isPuzzleDue(p));
@@ -199,12 +202,14 @@ export function PuzzleTrainerModal({
   }, [filteredPuzzles, activePuzzle]);
 
   // Sync board position whenever active puzzle ID or language changes
+  const activePuzzleKey = activePuzzle?.id ?? null;
+  const activePuzzleFenBefore = activePuzzle?.fenBefore ?? "";
   useEffect(() => {
     clearResetTimer();
     coachAbortRef.current?.abort();
     setCoachLoading(false);
     setCoachError(null);
-    if (!activePuzzle) {
+    if (!activePuzzleKey) {
       setBoardFen("");
       setLastMove(null);
       setMoveClassification(null);
@@ -217,7 +222,7 @@ export function PuzzleTrainerModal({
       return;
     }
 
-    setBoardFen(activePuzzle.fenBefore);
+    setBoardFen(activePuzzleFenBefore);
     setLastMove(null);
     setMoveClassification(null);
     setHintSquare(null);
@@ -226,9 +231,9 @@ export function PuzzleTrainerModal({
     setUsedHelp(false);
     setFeedbackMsg(null);
     setCoachExplain(
-      coachCacheRef.current.get(`${activePuzzle.id}_${language}`) ?? null
+      coachCacheRef.current.get(`${activePuzzleKey}_${language}`) ?? null
     );
-  }, [activePuzzle?.id, language, clearResetTimer]);
+  }, [activePuzzleKey, activePuzzleFenBefore, language, clearResetTimer]);
 
   const handleFilterChange = useCallback(
     (nextFilter: PuzzleFilter) => {

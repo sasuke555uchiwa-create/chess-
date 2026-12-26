@@ -16,7 +16,6 @@ import {
   type CoachExplainResponse,
   type CoachPlayerProfile,
   type EvalScore,
-  type ExplorerMove,
   type ExplorerResponse,
   type GameReviewResult,
   type MoveClassification,
@@ -85,11 +84,81 @@ const playerProfileCache = new Map<string, PlayerProfileInfo>();
 // Shared serialized outbound queues to respect Lichess API rate limits
 const lichessExplorerQueue = new SerializedApiQueue(180);
 const lichessPuzzleQueue = new SerializedApiQueue(220);
+const lichessTablebaseQueue = new SerializedApiQueue(220);
 const serverPuzzlePool = new ServerPuzzlePool({
   projectRoot,
   queue: lichessPuzzleQueue,
   userAgent: USER_AGENT,
 });
+
+const MAX_LICHESS_PROFILE_BYTES = 128 * 1024;
+const MAX_WIKI_SUMMARY_BYTES = 256 * 1024;
+const MAX_EXPLORER_BYTES = 512 * 1024;
+const MAX_TABLEBASE_BYTES = 256 * 1024;
+const MAX_FIRESTORE_REST_BYTES = 1024 * 1024;
+
+async function readJsonWithByteLimit<T>(
+  res: Response,
+  maxBytes: number
+): Promise<T> {
+  const contentLengthHeader = res.headers.get("content-length");
+  if (contentLengthHeader) {
+    const declared = Number(contentLengthHeader);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      throw new Error(`Upstream response exceeded max size (${maxBytes} bytes)`);
+    }
+  }
+  if (!res.body) {
+    const text = await res.text();
+    if (Buffer.byteLength(text, "utf8") > maxBytes) {
+      throw new Error(`Upstream response exceeded max size (${maxBytes} bytes)`);
+    }
+    return JSON.parse(text) as T;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`Upstream response exceeded max size (${maxBytes} bytes)`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+  return JSON.parse(merged.toString("utf8")) as T;
+}
+
+class SlidingQuotaTracker {
+  private readonly hits = new Map<string, number[]>();
+  private readonly maxKeys = 5_000;
+
+  consume(key: string, windowMs: number, limit: number): boolean {
+    const now = Date.now();
+    const cutoff = now - windowMs;
+    const prev = this.hits.get(key) ?? [];
+    const active = prev.filter((ts) => ts > cutoff);
+    if (active.length >= limit) {
+      return false;
+    }
+    active.push(now);
+    if (this.hits.has(key)) this.hits.delete(key);
+    this.hits.set(key, active);
+    if (this.hits.size > this.maxKeys) {
+      const oldest = this.hits.keys().next().value;
+      if (oldest !== undefined) this.hits.delete(oldest);
+    }
+    return true;
+  }
+}
 
 function setBoundedCache<K, V>(map: Map<K, V>, key: K, val: V, limit: number) {
   if (map.has(key)) map.delete(key);
@@ -211,9 +280,9 @@ async function fetchSharedReviewFromFirestoreRest(
       signal: AbortSignal.timeout(4500),
     });
     if (!res.ok) return null;
-    const json = (await res.json()) as {
+    const json = await readJsonWithByteLimit<{
       fields?: Record<string, unknown>;
-    };
+    }>(res, MAX_FIRESTORE_REST_BYTES);
     const decoded = decodeFirestoreRestValue(json?.fields?.review);
     if (
       decoded &&
@@ -229,52 +298,309 @@ async function fetchSharedReviewFromFirestoreRest(
   }
 }
 
-const ShareReviewSchema = z.object({
-  review: z
-    .object({
-      id: z.string().max(128).optional(),
-      pgn: z.string().trim().min(1).max(65536),
-      initialFen: z.string().min(1).max(120).optional(),
-      headers: z.record(z.string(), z.string().max(1000)).optional(),
-      opening: z
-        .object({
-          eco: z.string().max(24),
-          nameAr: z.string().max(200),
-        })
-        .nullable()
-        .optional(),
-      white: z.object({
-        name: z.string().max(160),
-        accuracy: z.number().min(0).max(100),
-        estimatedElo: z.number().optional(),
-        avatarUrl: z.string().nullable().optional(),
-        title: z.string().nullable().optional(),
-        counts: z.record(z.string(), z.number()),
-      }),
-      black: z.object({
-        name: z.string().max(160),
-        accuracy: z.number().min(0).max(100),
-        estimatedElo: z.number().optional(),
-        avatarUrl: z.string().nullable().optional(),
-        title: z.string().nullable().optional(),
-        counts: z.record(z.string(), z.number()),
-      }),
-      estimatedElo: z
-        .object({ white: z.number(), black: z.number() })
-        .optional(),
-      acpl: z.object({ white: z.number(), black: z.number() }).optional(),
-      result: z.string().max(24),
-      moves: z.array(z.record(z.string(), z.unknown())).max(500),
-      criticalPlies: z.array(z.number()).max(500).optional(),
-      coachVerdictAr: z.string().max(4000).optional(),
-      depth: z.number().min(1).max(30),
-      analysisMode: z.enum(["standard", "deep"]).optional(),
-      isFavorite: z.boolean().optional(),
-      analyzedAt: z.string().max(64),
-    })
-    .passthrough(),
-  language: z.enum(["en", "fr", "ar"]).optional(),
-});
+const MoveClassificationSchema = z.enum([
+  "brilliant",
+  "great",
+  "best",
+  "tricky",
+  "excellent",
+  "good",
+  "book",
+  "forced",
+  "inaccuracy",
+  "mistake",
+  "miss",
+  "blunder",
+]);
+
+const EvalScoreSchema = z
+  .object({
+    cp: z.number().finite().min(-100_000).max(100_000),
+    mate: z.number().int().finite().min(-500).max(500).nullable(),
+  })
+  .strict();
+
+const httpsUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine(
+    (val) => {
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+      } catch {
+        return false;
+      }
+    },
+    { message: "URL must use https://" }
+  );
+
+const validFenSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .refine(
+    (fen) => {
+      try {
+        new Chess(fen);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "Invalid FEN string" }
+  );
+
+const PlayerCountsSchema = z
+  .object({
+    brilliant: z.number().int().finite().min(0).max(2000),
+    great: z.number().int().finite().min(0).max(2000),
+    best: z.number().int().finite().min(0).max(2000),
+    tricky: z.number().int().finite().min(0).max(2000),
+    excellent: z.number().int().finite().min(0).max(2000),
+    good: z.number().int().finite().min(0).max(2000),
+    book: z.number().int().finite().min(0).max(2000),
+    forced: z.number().int().finite().min(0).max(2000),
+    inaccuracy: z.number().int().finite().min(0).max(2000),
+    mistake: z.number().int().finite().min(0).max(2000),
+    miss: z.number().int().finite().min(0).max(2000),
+    blunder: z.number().int().finite().min(0).max(2000),
+  })
+  .strict();
+
+const PhaseAccuracySchema = z
+  .object({
+    opening: z.number().finite().min(0).max(100).nullable(),
+    middlegame: z.number().finite().min(0).max(100).nullable(),
+    endgame: z.number().finite().min(0).max(100).nullable(),
+  })
+  .strict();
+
+const AnalyzedMoveSchema = z
+  .object({
+    ply: z.number().int().finite().min(1).max(1000),
+    moveNumber: z.number().int().finite().min(1).max(500),
+    color: z.enum(["w", "b"]),
+    san: z.string().max(24),
+    uci: z.string().max(10),
+    from: z.string().max(4),
+    to: z.string().max(4),
+    fenBefore: z.string().max(120),
+    fenAfter: z.string().max(120),
+    evalBefore: EvalScoreSchema,
+    evalAfter: EvalScoreSchema,
+    bestMoveUci: z.string().max(10).nullable(),
+    bestMoveSan: z.string().max(24).nullable(),
+    bestReplyUci: z.string().max(10).nullable().optional(),
+    bestReplySan: z.string().max(24).nullable().optional(),
+    pvSan: z.array(z.string().max(24)).max(20),
+    pvUci: z.array(z.string().max(10)).max(20).optional(),
+    replyPvSan: z.array(z.string().max(24)).max(20).optional(),
+    replyPvUci: z.array(z.string().max(10)).max(20).optional(),
+    cpLoss: z.number().finite().min(-100_000).max(100_000),
+    classification: MoveClassificationSchema,
+    deepened: z.boolean().optional(),
+    clockSec: z.number().finite().min(0).max(1_000_000).nullable().optional(),
+    timeSpentSec: z.number().finite().min(0).max(1_000_000).nullable().optional(),
+    isTimeTrouble: z.boolean().optional(),
+    tacticalTagAr: z.string().max(160).optional(),
+    explanationAr: z.string().max(2000),
+  })
+  .strict();
+
+const SharePlayerSchema = z
+  .object({
+    name: z.string().max(160),
+    rating: z.string().max(24).optional(),
+    avatarUrl: httpsUrlSchema.nullable().optional(),
+    title: z.string().max(24).nullable().optional(),
+    accuracy: z.number().finite().min(0).max(100),
+    estimatedElo: z.number().finite().min(0).max(4000).optional(),
+    counts: PlayerCountsSchema,
+    phaseAccuracy: PhaseAccuracySchema.optional(),
+  })
+  .strict();
+
+const ShareReviewSchema = z
+  .object({
+    review: z
+      .object({
+        id: z.string().max(128).optional(),
+        pgn: z.string().trim().min(1).max(65536),
+        initialFen: z.string().min(1).max(120).optional(),
+        headers: z
+          .record(z.string().max(64), z.string().max(1000))
+          .refine((obj) => Object.keys(obj).length <= 64, {
+            message: "Too many PGN headers",
+          })
+          .optional(),
+        opening: z
+          .object({
+            eco: z.string().max(24),
+            nameAr: z.string().max(200),
+          })
+          .strict()
+          .nullable()
+          .optional(),
+        white: SharePlayerSchema,
+        black: SharePlayerSchema,
+        estimatedElo: z
+          .object({
+            white: z.number().finite().min(0).max(4000),
+            black: z.number().finite().min(0).max(4000),
+          })
+          .strict()
+          .optional(),
+        acpl: z
+          .object({
+            white: z.number().finite().min(0).max(100_000),
+            black: z.number().finite().min(0).max(100_000),
+          })
+          .strict()
+          .optional(),
+        result: z.string().max(24),
+        moves: z.array(AnalyzedMoveSchema).max(500),
+        criticalPlies: z.array(z.number().int().min(0).max(1000)).max(500).optional(),
+        coachVerdictAr: z.string().max(4000).optional(),
+        depth: z.number().int().finite().min(1).max(30),
+        analysisMode: z.enum(["standard", "deep"]).optional(),
+        isFavorite: z.boolean().optional(),
+        analyzedAt: z.string().max(64),
+      })
+      .strict(),
+    language: z.enum(["en", "fr", "ar"]).optional(),
+  })
+  .strict();
+
+const CoachExplainSchema = z
+  .object({
+    fenBefore: validFenSchema,
+    moveSan: z.string().trim().min(1).max(24),
+    bestMoveUci: z.string().trim().max(10).nullable().optional(),
+    bestMoveSan: z.string().trim().max(24).nullable().optional(),
+    pvSan: z.array(z.string().trim().max(24)).max(10).optional(),
+    classification: MoveClassificationSchema.optional(),
+    evalBefore: EvalScoreSchema.optional(),
+    evalAfter: EvalScoreSchema.optional(),
+    cpLoss: z.number().finite().min(-100_000).max(100_000).optional(),
+    language: z.enum(["en", "fr", "ar"]).optional(),
+    coachId: z.string().trim().max(40).optional(),
+  })
+  .strict();
+
+const CoachMistakePatternKeySchema = z.enum([
+  "hanging_pieces",
+  "king_safety",
+  "endgame_conversion",
+  "tactical_oversight",
+  "opening_collapse",
+  "time_trouble",
+]);
+
+const CoachOpeningStatSchema = z
+  .object({
+    eco: z.string().max(16),
+    openingName: z.string().max(160),
+    color: z.enum(["w", "b"]),
+    gamesCount: z.number().int().finite().min(0).max(10_000),
+    wins: z.number().int().finite().min(0).max(10_000),
+    draws: z.number().int().finite().min(0).max(10_000),
+    losses: z.number().int().finite().min(0).max(10_000),
+    winRatePct: z.number().finite().min(0).max(100),
+    avgEvalAfter12Cp: z.number().finite().min(-100_000).max(100_000).nullable(),
+    earlyLossesCount: z.number().int().finite().min(0).max(10_000),
+  })
+  .strict();
+
+const CoachMistakePatternSchema = z
+  .object({
+    patternKey: CoachMistakePatternKeySchema,
+    count: z.number().int().finite().min(0).max(100_000),
+    avgCpLoss: z.number().finite().min(0).max(100_000),
+    sampleMoves: z.array(z.string().max(24)).max(12),
+  })
+  .strict();
+
+const CoachSampleGameSchema = z
+  .object({
+    id: z.string().max(128),
+    platform: z.enum(["lichess", "chesscom"]),
+    url: z.string().max(300),
+    pgn: z.string().max(65536),
+    openingName: z.string().max(160),
+    eco: z.string().max(16),
+    userColor: z.enum(["w", "b"]),
+    userOutcome: z.enum(["win", "loss", "draw"]),
+    playedAt: z.string().max(64),
+    worstBlunderMove: z.string().max(24),
+    worstBlunderPly: z.number().int().finite().min(0).max(1000).optional(),
+    worstCpLoss: z.number().finite().min(0).max(100_000),
+    reasonTag: CoachMistakePatternKeySchema,
+  })
+  .strict();
+
+const CoachProfileSchema = z
+  .object({
+    id: z.literal("latest"),
+    sourcePlatform: z.enum(["lichess", "chesscom", "both"]),
+    lichessUsername: z.string().max(32).nullable(),
+    chessComUsername: z.string().max(32).nullable(),
+    targetGamesCount: z.number().int().finite().min(1).max(500),
+    totalGamesAnalyzed: z.number().int().finite().min(0).max(1000),
+    overallRecord: z
+      .object({
+        wins: z.number().int().finite().min(0).max(10_000),
+        draws: z.number().int().finite().min(0).max(10_000),
+        losses: z.number().int().finite().min(0).max(10_000),
+        winRatePct: z.number().finite().min(0).max(100),
+      })
+      .strict(),
+    avgGameLengthMoves: z.number().finite().min(0).max(500),
+    earlyLossesBeforeMove15: z.number().int().finite().min(0).max(10_000),
+    timeTroubleBlunders: z.number().int().finite().min(0).max(10_000),
+    phaseAccuracy: PhaseAccuracySchema,
+    weakestOpenings: z.array(CoachOpeningStatSchema).max(10),
+    topMistakePatterns: z.array(CoachMistakePatternSchema).max(10),
+    worstSampleGames: z.array(CoachSampleGameSchema).max(10),
+    analyzedAt: z.string().max(64),
+  })
+  .strict();
+
+const CoachCourseFiltersSchema = z
+  .object({
+    language: z.enum(["any", "en", "fr", "ar"]),
+    platform: z.enum([
+      "any",
+      "Chessable",
+      "Lichess Studies",
+      "YouTube",
+      "Udemy",
+      "Chess.com",
+    ]),
+    budget: z.enum(["any", "free", "paid", "under_20", "under_50"]),
+  })
+  .strict();
+
+const CoachChatHistoryItemSchema = z
+  .object({
+    role: z.enum(["user", "assistant"]),
+    text: z.string().max(4000),
+  })
+  .strict();
+
+const CoachChatSchema = z
+  .object({
+    message: z.string().trim().min(1).max(4000),
+    profile: CoachProfileSchema.nullable().optional(),
+    history: z.array(CoachChatHistoryItemSchema).max(10).optional(),
+    language: z.enum(["en", "fr", "ar"]).optional(),
+    courseFilters: CoachCourseFiltersSchema.optional(),
+    coachId: z.string().trim().max(40).optional(),
+    stream: z.boolean().optional(),
+  })
+  .strict();
 
 function formatScoreForPrompt(
   score: EvalScore | undefined,
@@ -358,8 +684,8 @@ export function createApp() {
     })
   );
 
-  // Scope larger 2mb JSON limit exclusively to routes expecting large review/chat payloads
-  app.use("/api/reviews/share", express.json({ limit: "2mb" }));
+  // Scope larger JSON limits exclusively to routes expecting large review/chat payloads
+  app.use("/api/reviews/share", express.json({ limit: "512kb" }));
   app.use("/api/coach", express.json({ limit: "2mb" }));
   app.use(express.json({ limit: "128kb" }));
 
@@ -388,6 +714,40 @@ export function createApp() {
     maxRequests: 60,
     keyPrefix: "tablebase",
   });
+
+  const serverKeyQuota = new SlidingQuotaTracker();
+  const SERVER_KEY_PER_IP_HOURLY_LIMIT = Math.max(
+    1,
+    Number(process.env.SERVER_KEY_PER_IP_HOURLY_LIMIT) || 60
+  );
+  const SERVER_KEY_GLOBAL_HOURLY_LIMIT = Math.max(
+    1,
+    Number(process.env.SERVER_KEY_GLOBAL_HOURLY_LIMIT) || 300
+  );
+  const SERVER_KEY_GLOBAL_DAILY_LIMIT = Math.max(
+    1,
+    Number(process.env.SERVER_KEY_GLOBAL_DAILY_LIMIT) || 1500
+  );
+  const HOUR_MS = 60 * 60 * 1000;
+  const DAY_MS = 24 * HOUR_MS;
+
+  function consumeServerKeyBudget(req: express.Request): boolean {
+    const ip =
+      req.ip ||
+      (typeof req.socket?.remoteAddress === "string"
+        ? req.socket.remoteAddress
+        : "unknown");
+    if (!serverKeyQuota.consume(`ip:${ip}`, HOUR_MS, SERVER_KEY_PER_IP_HOURLY_LIMIT)) {
+      return false;
+    }
+    if (!serverKeyQuota.consume("global:hr", HOUR_MS, SERVER_KEY_GLOBAL_HOURLY_LIMIT)) {
+      return false;
+    }
+    if (!serverKeyQuota.consume("global:day", DAY_MS, SERVER_KEY_GLOBAL_DAILY_LIMIT)) {
+      return false;
+    }
+    return true;
+  }
 
   app.use("/api/coach", coachLimiter);
 
@@ -558,7 +918,10 @@ export function createApp() {
             }
           );
           if (lichessRes.ok) {
-            const userJson = (await lichessRes.json()) as { title?: unknown };
+            const userJson = await readJsonWithByteLimit<{ title?: unknown }>(
+              lichessRes,
+              MAX_LICHESS_PROFILE_BYTES
+            );
             if (typeof userJson.title === "string" && userJson.title.trim()) {
               title = userJson.title.trim().toUpperCase();
             }
@@ -588,10 +951,10 @@ export function createApp() {
       );
 
       if (wikiRes.ok) {
-        const wikiJson = (await wikiRes.json()) as {
+        const wikiJson = await readJsonWithByteLimit<{
           type?: string;
           thumbnail?: { source?: string };
-        };
+        }>(wikiRes, MAX_WIKI_SUMMARY_BYTES);
         if (wikiJson.type === "standard") {
           const thumb = sanitizeExternalHttpsUrl(wikiJson.thumbnail?.source);
           if (thumb && !/\.svg(?:\?|$)/i.test(thumb)) {
@@ -637,7 +1000,7 @@ export function createApp() {
       ...(parsed.data.review as unknown as GameReviewResult),
       id: shareId,
     };
-    setBoundedCache(sharedReviews, shareId, saved, 200);
+    setBoundedCache(sharedReviews, shareId, saved, 50);
     return res.json({ shareId });
   });
 
@@ -659,7 +1022,7 @@ export function createApp() {
     if (!item) {
       item = await fetchSharedReviewFromFirestoreRest(shareId);
       if (item) {
-        setBoundedCache(sharedReviews, shareId, item, 200);
+        setBoundedCache(sharedReviews, shareId, item, 50);
       }
     }
 
@@ -736,6 +1099,19 @@ export function createApp() {
 
   // Hybrid Multi-Language AI Coach Endpoint (Deterministic Chess.js Motifs + Gemini)
   app.post("/api/coach/explain", async (req, res) => {
+    const langFallback = resolveRequestLanguage(req);
+    const parsed = CoachExplainSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error:
+          langFallback === "ar"
+            ? "بيانات الموضع أو النقلة غير صالحة."
+            : langFallback === "fr"
+              ? "Données de position ou de coup invalides."
+              : "Invalid position or move payload.",
+      });
+    }
+
     const {
       fenBefore,
       moveSan,
@@ -748,46 +1124,10 @@ export function createApp() {
       cpLoss,
       language: rawLanguage,
       coachId: rawCoachId,
-    } = (req.body || {}) as {
-      fenBefore?: string;
-      moveSan?: string;
-      bestMoveUci?: string | null;
-      bestMoveSan?: string | null;
-      pvSan?: string[];
-      classification?: MoveClassification;
-      evalBefore?: EvalScore;
-      evalAfter?: EvalScore;
-      cpLoss?: number;
-      language?: AppLanguage;
-      coachId?: string;
-    };
+    } = parsed.data;
 
-    const lang = normalizeCoachLanguage(rawLanguage);
+    const lang = normalizeCoachLanguage(rawLanguage ?? langFallback);
     const coachId = sanitizeCoachId(rawCoachId);
-
-    if (!fenBefore || !moveSan) {
-      return res.status(400).json({
-        error:
-          lang === "ar"
-            ? "بيانات الموضع والنقلة مطلوبة للشرح."
-            : lang === "fr"
-              ? "La position et le coup sont requis."
-              : "Position and move are required.",
-      });
-    }
-
-    try {
-      new Chess(fenBefore);
-    } catch {
-      return res.status(400).json({
-        error:
-          lang === "ar"
-            ? "صيغة FEN غير صالحة."
-            : lang === "fr"
-              ? "Format FEN invalide."
-              : "Invalid FEN string.",
-      });
-    }
 
     const keyInfo = extractGeminiApiKeyFromRequest(req);
     if (keyInfo.invalidHeader) {
@@ -833,6 +1173,26 @@ export function createApp() {
       const cachedHit = coachCache.get(cacheKey);
       if (cachedHit) {
         return res.json({ ...cachedHit, cached: true });
+      }
+      if (!consumeServerKeyBudget(req)) {
+        const fallbackText = buildDeterministicCoachSummary({
+          moveSan,
+          bestMoveSan,
+          classification,
+          motifs,
+          lang,
+        });
+        const quotaPayload: CoachExplainResponse = {
+          configured: true,
+          source: "tactical-engine",
+          language: lang,
+          explanation: fallbackText,
+          explanationAr: fallbackText,
+          motifs,
+          errorCode: "RATE_LIMIT",
+          error: buildLocalizedCoachErrorMessage("RATE_LIMIT", lang),
+        };
+        return res.json(quotaPayload);
       }
     }
 
@@ -931,7 +1291,9 @@ export function createApp() {
         explanationAr: text,
         motifs,
       };
-      setBoundedCache(coachCache, cacheKey, payload, 250);
+      if (!keyInfo.fromUserHeader) {
+        setBoundedCache(coachCache, cacheKey, payload, 250);
+      }
       return res.json(payload);
     } catch (error) {
       const classified = classifyGeminiError(error, apiKey);
@@ -983,31 +1345,31 @@ export function createApp() {
 
   // Interactive Gemini AI Chess Coach Chat with Profile Context & Google Search Grounding (supports JSON or SSE streaming)
   app.post("/api/coach/chat", async (req, res) => {
-    const body = (req.body || {}) as {
-      message?: unknown;
-      profile?: unknown;
-      history?: unknown;
-      language?: unknown;
-      courseFilters?: unknown;
-      coachId?: unknown;
-      stream?: unknown;
-    };
-
-    const lang = normalizeCoachLanguage(body.language);
-    const coachId = sanitizeCoachId(body.coachId);
-    const message =
-      typeof body.message === "string" ? body.message.trim().slice(0, 4000) : "";
-
-    if (!message) {
+    const langFallback = resolveRequestLanguage(req);
+    const parsed = CoachChatSchema.safeParse(req.body);
+    if (!parsed.success) {
       return res.status(400).json({
         error:
-          lang === "ar"
-            ? "يرجى كتابة سؤال أو اختيار أحد المقترحات السريعة."
-            : lang === "fr"
-              ? "Veuillez saisir une question ou choisir une suggestion."
-              : "Please enter a question or pick a quick action prompt.",
+          langFallback === "ar"
+            ? "بيانات المحادثة غير صالحة أو تتجاوز الحد المسموح."
+            : langFallback === "fr"
+              ? "Données de discussion invalides ou trop volumineuses."
+              : "Invalid or oversized chat request payload.",
       });
     }
+
+    const {
+      message,
+      profile: rawProfile,
+      history: rawHistory,
+      language: rawLanguage,
+      courseFilters: rawCourseFilters,
+      coachId: rawCoachId,
+      stream: rawStream,
+    } = parsed.data;
+
+    const lang = normalizeCoachLanguage(rawLanguage ?? langFallback);
+    const coachId = sanitizeCoachId(rawCoachId);
 
     const keyInfo = extractGeminiApiKeyFromRequest(req);
     if (keyInfo.invalidHeader) {
@@ -1027,24 +1389,25 @@ export function createApp() {
       });
     }
 
-    const profile =
-      body.profile &&
-      typeof body.profile === "object" &&
-      (body.profile as CoachPlayerProfile).id === "latest"
-        ? (body.profile as CoachPlayerProfile)
-        : null;
+    if (!keyInfo.fromUserHeader && !consumeServerKeyBudget(req)) {
+      return res.status(429).json({
+        configured: true,
+        errorCode: "RATE_LIMIT",
+        error: buildLocalizedCoachErrorMessage("RATE_LIMIT", lang),
+      });
+    }
 
-    const history = Array.isArray(body.history)
-      ? (body.history as CoachChatMessage[])
-      : [];
-
-    const courseFilters =
-      body.courseFilters && typeof body.courseFilters === "object"
-        ? (body.courseFilters as CoachCourseFilter)
-        : undefined;
+    const profile: CoachPlayerProfile | null = rawProfile ?? null;
+    const history: CoachChatMessage[] = (rawHistory ?? []).map((item, idx) => ({
+      id: `h-${idx}`,
+      role: item.role,
+      text: item.text,
+      createdAt: "",
+    }));
+    const courseFilters: CoachCourseFilter | undefined = rawCourseFilters;
 
     const wantsStream =
-      body.stream === true ||
+      rawStream === true ||
       String(req.header("accept") || "")
         .toLowerCase()
         .includes("text/event-stream");
@@ -1543,7 +1906,9 @@ export function createApp() {
         };
       }
 
-      const json = await apiRes.json();
+      const json = await readJsonWithByteLimit<
+        Parameters<typeof parseExplorerResponseJson>[0]
+      >(apiRes, MAX_EXPLORER_BYTES);
       const parsed = parseExplorerResponseJson(json, source);
       setBoundedCache(cache, fen, parsed, 400);
       return parsed;
@@ -1674,17 +2039,45 @@ export function createApp() {
       return res.json(cached);
     }
 
+    if (lichessTablebaseQueue.isRateLimited()) {
+      return res.json({
+        eligible: true,
+        pieceCount,
+        moves: [],
+      } satisfies TablebaseResponse);
+    }
+
     try {
-      const tbRes = await fetch(
-        `https://tablebase.lichess.ovh/standard?fen=${encodeURIComponent(fen)}`,
-        {
-          headers: {
-            Accept: "application/json",
-            "User-Agent": USER_AGENT,
-          },
-          signal: AbortSignal.timeout(5000),
-        }
+      const tbRes = await lichessTablebaseQueue.enqueue(() =>
+        fetch(
+          `https://tablebase.lichess.ovh/standard?fen=${encodeURIComponent(fen)}`,
+          {
+            headers: {
+              Accept: "application/json",
+              "User-Agent": USER_AGENT,
+            },
+            signal: AbortSignal.timeout(5000),
+          }
+        )
       );
+
+      if (tbRes.status === 429) {
+        lichessTablebaseQueue.markRateLimited(60_000);
+        return res.json({
+          eligible: true,
+          pieceCount,
+          moves: [],
+        } satisfies TablebaseResponse);
+      }
+
+      if (tbRes.status === 401 || tbRes.status === 403) {
+        lichessTablebaseQueue.markRateLimited(120_000);
+        return res.json({
+          eligible: true,
+          pieceCount,
+          moves: [],
+        } satisfies TablebaseResponse);
+      }
 
       if (!tbRes.ok) {
         return res.json({
@@ -1694,7 +2087,7 @@ export function createApp() {
         } satisfies TablebaseResponse);
       }
 
-      const data = (await tbRes.json()) as {
+      const data = await readJsonWithByteLimit<{
         category?: string;
         dtz?: number | null;
         dtm?: number | null;
@@ -1705,7 +2098,7 @@ export function createApp() {
           dtz: number | null;
           dtm: number | null;
         }>;
-      };
+      }>(tbRes, MAX_TABLEBASE_BYTES);
 
       const moves: TablebaseMove[] = (data.moves || [])
         .slice(0, 3)
@@ -1736,6 +2129,10 @@ export function createApp() {
     }
   });
 
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "Not found" });
+  });
+
   return app;
 }
 
@@ -1753,8 +2150,26 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPublic = path.resolve(projectRoot, "dist", "public");
-    app.use(express.static(distPublic));
+    app.use(
+      express.static(distPublic, {
+        setHeaders: (res, filePath) => {
+          const normalized = filePath.replace(/\\/g, "/");
+          if (
+            normalized.endsWith("/index.html") ||
+            normalized.endsWith("/sw.js")
+          ) {
+            res.setHeader("Cache-Control", "no-cache");
+          } else if (normalized.includes("/assets/")) {
+            res.setHeader(
+              "Cache-Control",
+              "public, max-age=31536000, immutable"
+            );
+          }
+        },
+      })
+    );
     app.get("*", (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache");
       res.sendFile(path.join(distPublic, "index.html"));
     });
   }

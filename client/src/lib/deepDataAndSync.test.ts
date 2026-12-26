@@ -267,6 +267,31 @@ describe("Lichess & Chess.com Proxy Helpers", () => {
     assert.equal(setup.setupMove, null);
     assert.equal(setup.playerColor, "w");
     assert.deepEqual(setup.solutionMoves, ["h5f7"]);
+    assert.match(normalized.id, /^cc_2025-12-18_[0-9a-f]{12}$/);
+
+    // Different random puzzles sharing the same first UCI move must not collide
+    const rand1 = normalizeChessComPuzzlePayload(
+      {
+        fen: chess.fen(),
+        pgn: "1. Qxf7#",
+      },
+      "chesscom-random"
+    );
+    const otherBoard = new Chess();
+    otherBoard.load("rnbqk2r/pppp1ppp/5n2/2b1p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4");
+    const rand2 = normalizeChessComPuzzlePayload(
+      {
+        fen: otherBoard.fen(),
+        pgn: "1. Qxf7#",
+      },
+      "chesscom-random"
+    );
+    assert.ok(rand1 && rand2);
+    assert.equal(rand1.moves[1], "h5f7");
+    assert.equal(rand2.moves[1], "h5f7");
+    assert.match(rand1.id, /^cc_random_[0-9a-f]{12}$/);
+    assert.match(rand2.id, /^cc_random_[0-9a-f]{12}$/);
+    assert.notEqual(rand1.id, rand2.id);
   });
 
   it("sanitizes puzzle theme angles and difficulties", () => {

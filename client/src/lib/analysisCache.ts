@@ -32,7 +32,7 @@ export function hashAnalysisCacheKey(
   depth: number,
   mode: AnalysisMode = "standard"
 ): string {
-  const normalized = `${mode}|${depth}|${normalizePgnForCache(rawPgn)}`;
+  const normalized = `${mode}|${depth}|v2|${normalizePgnForCache(rawPgn)}`;
   let h1 = 0x811c9dc5;
   let h2 = 0x811c9dc5;
   for (let i = 0; i < normalized.length; i++) {

@@ -32,6 +32,59 @@ function computeMaterialDiff(chess: Chess, perspective: "w" | "b"): number {
   return diff;
 }
 
+/**
+ * Computes the Static Exchange Evaluation (SEE) loss for the piece currently
+ * occupying `targetSq` assuming the side to move captures with the cheapest
+ * attacker first and both sides recapture with cheapest attackers.
+ * Returns 0 if the square is empty, occupied by the side to move, or safe.
+ */
+export function staticExchangeLoss(chess: Chess, targetSq: string): number {
+  let clone: Chess;
+  try {
+    clone = new Chess(chess.fen());
+  } catch {
+    return 0;
+  }
+
+  const target = clone.get(targetSq as Parameters<Chess["get"]>[0]);
+  if (!target) return 0;
+  const targetVal = PIECE_VALUES[target.type] ?? 0;
+  if (targetVal === 0) return 0;
+  if (clone.turn() === target.color) return 0;
+
+  const evalGain = (board: Chess, depth: number): number => {
+    if (depth > 12) return 0;
+    const captures = board
+      .moves({ verbose: true })
+      .filter((m) => m.to === targetSq && (Boolean(m.captured) || m.flags.includes("c")));
+    if (captures.length === 0) return 0;
+
+    captures.sort(
+      (a, b) => (PIECE_VALUES[a.piece] ?? 99) - (PIECE_VALUES[b.piece] ?? 99)
+    );
+    const best = captures[0];
+    const capVal =
+      (best.captured ? PIECE_VALUES[best.captured] ?? 0 : 0) +
+      (best.promotion ? (PIECE_VALUES[best.promotion] ?? 0) - 1 : 0);
+
+    const moved = board.move(best);
+    if (!moved) return 0;
+    const res = Math.max(0, capVal - evalGain(board, depth + 1));
+    board.undo();
+    return res;
+  };
+
+  return evalGain(clone, 0);
+}
+
+/**
+ * Checks whether the side currently to move has any immediate checkmate in 1.
+ */
+function hasImmediateMate(chess: Chess): boolean {
+  if (chess.isGameOver()) return false;
+  return chess.moves().some((san) => san.endsWith("#"));
+}
+
 export interface PuzzleValidationResult {
   ok: boolean;
   reason: string;
@@ -47,9 +100,12 @@ export interface PuzzleValidationResult {
  * Strictly validates a puzzle using chess.js replay:
  * - Valid loadable FEN and even move count >= 2 (setup + player moves + opponent replies)
  * - Every UCI move in moves[] is strictly legal in sequence
+ * - Never allows the opponent immediate mate-in-1 after any player move
  * - Never ends with the opponent checkmating the player or in a draw
  * - Mate tags (mateIn1 / mateIn2 / mateIn3) MUST deliver checkmate on the exact ply
  * - smotheredMate / backRankMate MUST deliver checkmate or win >= +3 material
+ * - Non-mate, non-promotion final moves must not hang the moved piece or leave
+ *   a minor/major piece hanging with zero net tactical compensation
  * - Non-endgame / non-quiet puzzles MUST deliver checkmate, promote, or gain > 0 material
  */
 export function validatePuzzleStrict(puzzle: UnifiedPuzzle): PuzzleValidationResult {
@@ -77,6 +133,8 @@ export function validatePuzzleStrict(puzzle: UnifiedPuzzle): PuzzleValidationRes
   let endsInDraw = false;
   let promoted = false;
   let firstPlayerMoveIsDoubleCheck = false;
+  let lastPlayerMoveTo: string | null = null;
+  let allowsOppMateIn1 = false;
 
   for (let i = 0; i < puzzle.moves.length; i++) {
     const raw = String(puzzle.moves[i] ?? "").trim();
@@ -101,6 +159,7 @@ export function validatePuzzleStrict(puzzle: UnifiedPuzzle): PuzzleValidationRes
       playerColor = chess.turn();
       startMat = computeMaterialDiff(chess, playerColor);
     } else if (i === 1 && playerColor) {
+      lastPlayerMoveTo = mv.to;
       if (mv.promotion) promoted = true;
       if (chess.inCheck()) {
         const oppKing = chess.findPiece({ type: "k", color: chess.turn() })[0];
@@ -108,8 +167,15 @@ export function validatePuzzleStrict(puzzle: UnifiedPuzzle): PuzzleValidationRes
           firstPlayerMoveIsDoubleCheck = true;
         }
       }
-    } else if (i % 2 === 1 && mv.promotion) {
-      promoted = true;
+      if (!chess.isCheckmate() && hasImmediateMate(chess)) {
+        allowsOppMateIn1 = true;
+      }
+    } else if (i % 2 === 1) {
+      lastPlayerMoveTo = mv.to;
+      if (mv.promotion) promoted = true;
+      if (!chess.isCheckmate() && hasImmediateMate(chess)) {
+        allowsOppMateIn1 = true;
+      }
     }
 
     if (chess.isCheckmate()) {
@@ -128,6 +194,9 @@ export function validatePuzzleStrict(puzzle: UnifiedPuzzle): PuzzleValidationRes
   }
   if (endsInOppMate) {
     return { ok: false, reason: "opponent_mates_player" };
+  }
+  if (allowsOppMateIn1) {
+    return { ok: false, reason: "allows_opp_mate_in_1" };
   }
   if (endsInDraw) {
     return { ok: false, reason: "ends_in_draw" };
@@ -165,6 +234,35 @@ export function validatePuzzleStrict(puzzle: UnifiedPuzzle): PuzzleValidationRes
     }
     if (materialGain === 0 && !isEndgameOrQuiet) {
       return { ok: false, reason: "no_tactical_gain" };
+    }
+
+    // Check if the final player move hangs the moved piece with no net win
+    if (lastPlayerMoveTo) {
+      const movedSeeLoss = staticExchangeLoss(chess, lastPlayerMoveTo);
+      if (movedSeeLoss > 0 && materialGain - movedSeeLoss <= 0) {
+        return {
+          ok: false,
+          reason: `hangs_final_piece:${lastPlayerMoveTo}:${movedSeeLoss}`,
+        };
+      }
+    }
+
+    // Check if another minor/major piece is left hanging with no net win
+    const board = chess.board();
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const piece = board[r][f];
+        if (!piece || piece.color !== playerColor) continue;
+        if (piece.type === "k" || piece.type === "p") continue;
+        if (piece.square === lastPlayerMoveTo) continue;
+        const seeLoss = staticExchangeLoss(chess, piece.square);
+        if (seeLoss >= 3 && materialGain - seeLoss <= 0) {
+          return {
+            ok: false,
+            reason: `leaves_hanging_piece:${piece.square}:${seeLoss}`,
+          };
+        }
+      }
     }
   }
 

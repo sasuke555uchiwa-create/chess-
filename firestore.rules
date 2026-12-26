@@ -182,6 +182,20 @@ service cloud.firestore {
         );
     }
 
+    function isValidRatingHistoryPoint(pt) {
+      return pt is map
+        && pt.keys().hasAll(['date', 'rating'])
+        && pt.keys().hasOnly(['date', 'rating', 'delta', 'theme'])
+        && pt.date is string
+        && pt.date.size() >= 1
+        && pt.date.size() <= 64
+        && pt.rating is number
+        && pt.rating >= 600
+        && pt.rating <= 3200
+        && (!('delta' in pt) || (pt.delta is number && pt.delta >= -500 && pt.delta <= 500))
+        && (!('theme' in pt) || (pt.theme is string && pt.theme.size() <= 64));
+    }
+
     function isValidPuzzleStats(data) {
       return data.keys().hasAll(['bestBlitz3', 'bestSurvival', 'totalRuns', 'updatedAt'])
         && data.keys().hasOnly([
@@ -206,7 +220,13 @@ service cloud.firestore {
           || (
             data.ratingHistory is list
             && data.ratingHistory.size() <= 100
-            && (data.ratingHistory.size() == 0 || data.ratingHistory[0] is map)
+            && (
+              data.ratingHistory.size() == 0
+              || (
+                isValidRatingHistoryPoint(data.ratingHistory[0])
+                && isValidRatingHistoryPoint(data.ratingHistory[data.ratingHistory.size() - 1])
+              )
+            )
           )
         )
         && (
@@ -311,8 +331,30 @@ service cloud.firestore {
           'coachVerdictAr'
         ])
         && (
+          !('initialFen' in data.summary)
+          || (data.summary.initialFen is string && data.summary.initialFen.size() <= 120)
+        )
+        && (
+          !('coachVerdictAr' in data.summary)
+          || (data.summary.coachVerdictAr is string && data.summary.coachVerdictAr.size() <= 4000)
+        )
+        && (
+          !('criticalPlies' in data.summary)
+          || (data.summary.criticalPlies is list && data.summary.criticalPlies.size() <= 500)
+        )
+        && (
           !('moves' in data.summary)
-          || (data.summary.moves is list && data.summary.moves.size() <= 500)
+          || (
+            data.summary.moves is list
+            && data.summary.moves.size() <= 500
+            && (
+              data.summary.moves.size() == 0
+              || (
+                data.summary.moves[0] is map
+                && data.summary.moves[data.summary.moves.size() - 1] is map
+              )
+            )
+          )
         );
     }
 
@@ -402,10 +444,10 @@ service cloud.firestore {
           || (
             data.pvLine is list
             && data.pvLine.size() <= 4
-            && (
-              data.pvLine.size() == 0
-              || (data.pvLine[0] is string && data.pvLine[0].size() <= 24)
-            )
+            && (data.pvLine.size() < 1 || (data.pvLine[0] is string && data.pvLine[0].size() <= 24))
+            && (data.pvLine.size() < 2 || (data.pvLine[1] is string && data.pvLine[1].size() <= 24))
+            && (data.pvLine.size() < 3 || (data.pvLine[2] is string && data.pvLine[2].size() <= 24))
+            && (data.pvLine.size() < 4 || (data.pvLine[3] is string && data.pvLine[3].size() <= 24))
           )
         )
         && (
@@ -444,14 +486,40 @@ service cloud.firestore {
         && data.rating <= 3200
         && data.solvedIds is list
         && data.solvedIds.size() <= 500
+        && (
+          data.solvedIds.size() == 0
+          || (
+            data.solvedIds[0] is string
+            && data.solvedIds[0].size() <= 128
+            && data.solvedIds[data.solvedIds.size() - 1] is string
+            && data.solvedIds[data.solvedIds.size() - 1].size() <= 128
+          )
+        )
         && data.attemptedIds is list
         && data.attemptedIds.size() <= 500
+        && (
+          data.attemptedIds.size() == 0
+          || (
+            data.attemptedIds[0] is string
+            && data.attemptedIds[0].size() <= 128
+            && data.attemptedIds[data.attemptedIds.size() - 1] is string
+            && data.attemptedIds[data.attemptedIds.size() - 1].size() <= 128
+          )
+        )
         && (
           !('seenPuzzleIds' in data)
           || (
             data.seenPuzzleIds is list
             && data.seenPuzzleIds.size() <= 1000
-            && (data.seenPuzzleIds.size() == 0 || data.seenPuzzleIds[0] is string)
+            && (
+              data.seenPuzzleIds.size() == 0
+              || (
+                data.seenPuzzleIds[0] is string
+                && data.seenPuzzleIds[0].size() <= 128
+                && data.seenPuzzleIds[data.seenPuzzleIds.size() - 1] is string
+                && data.seenPuzzleIds[data.seenPuzzleIds.size() - 1].size() <= 128
+              )
+            )
           )
         )
         && (
@@ -525,6 +593,8 @@ service cloud.firestore {
           || (
             data.completedNodes[0] is string
             && data.completedNodes[0].size() <= 64
+            && data.completedNodes[data.completedNodes.size() - 1] is string
+            && data.completedNodes[data.completedNodes.size() - 1].size() <= 64
           )
         )
         && data.nodeStats is map
@@ -551,6 +621,117 @@ service cloud.firestore {
         && data.overrides.size() <= 100
         && data.updatedAt is string
         && data.updatedAt.size() <= 64;
+    }
+
+    function isValidCoachOpeningStat(o) {
+      return o is map
+        && o.keys().hasAll([
+          'eco',
+          'openingName',
+          'color',
+          'gamesCount',
+          'wins',
+          'draws',
+          'losses',
+          'winRatePct',
+          'avgEvalAfter12Cp',
+          'earlyLossesCount'
+        ])
+        && o.keys().hasOnly([
+          'eco',
+          'openingName',
+          'color',
+          'gamesCount',
+          'wins',
+          'draws',
+          'losses',
+          'winRatePct',
+          'avgEvalAfter12Cp',
+          'earlyLossesCount'
+        ])
+        && o.eco is string && o.eco.size() <= 16
+        && o.openingName is string && o.openingName.size() <= 160
+        && o.color is string && o.color in ['w', 'b']
+        && o.gamesCount is number && o.gamesCount >= 0 && o.gamesCount <= 10000
+        && o.wins is number && o.wins >= 0 && o.wins <= 10000
+        && o.draws is number && o.draws >= 0 && o.draws <= 10000
+        && o.losses is number && o.losses >= 0 && o.losses <= 10000
+        && o.winRatePct is number && o.winRatePct >= 0 && o.winRatePct <= 100
+        && (o.avgEvalAfter12Cp == null || (o.avgEvalAfter12Cp is number && o.avgEvalAfter12Cp >= -100000 && o.avgEvalAfter12Cp <= 100000))
+        && o.earlyLossesCount is number && o.earlyLossesCount >= 0 && o.earlyLossesCount <= 10000;
+    }
+
+    function isValidCoachMistakePattern(p) {
+      return p is map
+        && p.keys().hasAll(['patternKey', 'count', 'avgCpLoss', 'sampleMoves'])
+        && p.keys().hasOnly(['patternKey', 'count', 'avgCpLoss', 'sampleMoves'])
+        && p.patternKey is string
+        && p.patternKey in [
+          'hanging_pieces',
+          'king_safety',
+          'endgame_conversion',
+          'tactical_oversight',
+          'opening_collapse',
+          'time_trouble'
+        ]
+        && p.count is number && p.count >= 0 && p.count <= 100000
+        && p.avgCpLoss is number && p.avgCpLoss >= 0 && p.avgCpLoss <= 100000
+        && p.sampleMoves is list && p.sampleMoves.size() <= 12
+        && (p.sampleMoves.size() == 0 || (p.sampleMoves[0] is string && p.sampleMoves[0].size() <= 24));
+    }
+
+    function isValidCoachSampleGame(g) {
+      return g is map
+        && g.keys().hasAll([
+          'id',
+          'platform',
+          'url',
+          'pgn',
+          'openingName',
+          'eco',
+          'userColor',
+          'userOutcome',
+          'playedAt',
+          'worstBlunderMove',
+          'worstCpLoss',
+          'reasonTag'
+        ])
+        && g.keys().hasOnly([
+          'id',
+          'platform',
+          'url',
+          'pgn',
+          'openingName',
+          'eco',
+          'userColor',
+          'userOutcome',
+          'playedAt',
+          'worstBlunderMove',
+          'worstBlunderPly',
+          'worstCpLoss',
+          'reasonTag'
+        ])
+        && g.id is string && g.id.size() <= 128
+        && g.platform is string && g.platform in ['lichess', 'chesscom']
+        && g.url is string && g.url.size() <= 300
+        && g.pgn is string && g.pgn.size() <= 65536
+        && g.openingName is string && g.openingName.size() <= 160
+        && g.eco is string && g.eco.size() <= 16
+        && g.userColor is string && g.userColor in ['w', 'b']
+        && g.userOutcome is string && g.userOutcome in ['win', 'loss', 'draw']
+        && g.playedAt is string && g.playedAt.size() <= 64
+        && g.worstBlunderMove is string && g.worstBlunderMove.size() <= 24
+        && (!('worstBlunderPly' in g) || (g.worstBlunderPly is number && g.worstBlunderPly >= 0 && g.worstBlunderPly <= 1000))
+        && g.worstCpLoss is number && g.worstCpLoss >= 0 && g.worstCpLoss <= 100000
+        && g.reasonTag is string
+        && g.reasonTag in [
+          'hanging_pieces',
+          'king_safety',
+          'endgame_conversion',
+          'tactical_oversight',
+          'opening_collapse',
+          'time_trouble'
+        ];
     }
 
     function isValidCoachProfile(data, profileId) {
@@ -619,6 +800,10 @@ service cloud.firestore {
         && data.overallRecord is map
         && data.overallRecord.keys().hasAll(['wins', 'draws', 'losses', 'winRatePct'])
         && data.overallRecord.keys().hasOnly(['wins', 'draws', 'losses', 'winRatePct'])
+        && data.overallRecord.wins is number && data.overallRecord.wins >= 0 && data.overallRecord.wins <= 10000
+        && data.overallRecord.draws is number && data.overallRecord.draws >= 0 && data.overallRecord.draws <= 10000
+        && data.overallRecord.losses is number && data.overallRecord.losses >= 0 && data.overallRecord.losses <= 10000
+        && data.overallRecord.winRatePct is number && data.overallRecord.winRatePct >= 0 && data.overallRecord.winRatePct <= 100
         && data.avgGameLengthMoves is number
         && data.avgGameLengthMoves >= 0
         && data.avgGameLengthMoves <= 500
@@ -638,22 +823,43 @@ service cloud.firestore {
         && data.weakestOpenings.size() <= 10
         && (
           data.weakestOpenings.size() == 0
-          || data.weakestOpenings[0] is map
+          || (
+            isValidCoachOpeningStat(data.weakestOpenings[0])
+            && isValidCoachOpeningStat(data.weakestOpenings[data.weakestOpenings.size() - 1])
+          )
         )
         && data.topMistakePatterns is list
         && data.topMistakePatterns.size() <= 10
         && (
           data.topMistakePatterns.size() == 0
-          || data.topMistakePatterns[0] is map
+          || (
+            isValidCoachMistakePattern(data.topMistakePatterns[0])
+            && isValidCoachMistakePattern(data.topMistakePatterns[data.topMistakePatterns.size() - 1])
+          )
         )
         && data.worstSampleGames is list
         && data.worstSampleGames.size() <= 10
         && (
           data.worstSampleGames.size() == 0
-          || data.worstSampleGames[0] is map
+          || (
+            isValidCoachSampleGame(data.worstSampleGames[0])
+            && isValidCoachSampleGame(data.worstSampleGames[data.worstSampleGames.size() - 1])
+          )
         )
         && data.analyzedAt is string
         && data.analyzedAt.size() <= 64;
+    }
+
+    function isValidCoachChatMessage(m) {
+      return m is map
+        && m.keys().hasAll(['id', 'role', 'text', 'createdAt'])
+        && m.keys().hasOnly(['id', 'role', 'text', 'createdAt', 'citations', 'followUps'])
+        && m.id is string && m.id.size() <= 64
+        && m.role is string && m.role in ['user', 'assistant']
+        && m.text is string && m.text.size() >= 1 && m.text.size() <= 8000
+        && m.createdAt is string && m.createdAt.size() <= 64
+        && (!('citations' in m) || (m.citations is list && m.citations.size() <= 8))
+        && (!('followUps' in m) || (m.followUps is list && m.followUps.size() <= 3));
     }
 
     function isValidCoachChat(data, chatId) {
@@ -666,7 +872,10 @@ service cloud.firestore {
         && data.messages.size() <= 80
         && (
           data.messages.size() == 0
-          || data.messages[0] is map
+          || (
+            isValidCoachChatMessage(data.messages[0])
+            && isValidCoachChatMessage(data.messages[data.messages.size() - 1])
+          )
         )
         && data.updatedAt is string
         && data.updatedAt.size() <= 64;
@@ -692,11 +901,33 @@ service cloud.firestore {
         );
     }
 
+    function isValidReviewPlayerSummary(p) {
+      return p is map
+        && p.keys().hasAll(['name', 'accuracy', 'counts'])
+        && p.keys().hasOnly(['name', 'rating', 'avatarUrl', 'title', 'accuracy', 'estimatedElo', 'counts', 'phaseAccuracy'])
+        && p.name is string && p.name.size() <= 160
+        && p.accuracy is number && p.accuracy >= 0 && p.accuracy <= 100
+        && (!('rating' in p) || (p.rating is string && p.rating.size() <= 24))
+        && (!('title' in p) || p.title == null || (p.title is string && p.title.size() <= 24))
+        && (!('estimatedElo' in p) || (p.estimatedElo is number && p.estimatedElo >= 0 && p.estimatedElo <= 4000))
+        && (
+          !('avatarUrl' in p)
+          || p.avatarUrl == null
+          || (
+            p.avatarUrl is string
+            && p.avatarUrl.size() <= 500
+            && p.avatarUrl.matches('^https://.*')
+          )
+        )
+        && p.counts is map
+        && p.counts.size() <= 16;
+    }
+
     function isValidSharedReview(data, shareId) {
       return isValidId(shareId)
         && shareId.size() >= 8
         && shareId.size() <= 32
-        && data.keys().hasAll(['id', 'pgn', 'createdAt', 'review'])
+        && data.keys().hasAll(['id', 'pgn', 'createdAt', 'review', 'ownerUid'])
         && data.keys().hasOnly(['id', 'pgn', 'createdAt', 'review', 'ownerUid'])
         && data.id is string
         && data.id == shareId
@@ -705,24 +936,57 @@ service cloud.firestore {
         && data.pgn.size() <= 65536
         && data.createdAt is string
         && data.createdAt.size() <= 64
-        && (
-          !('ownerUid' in data)
-          || (
-            data.ownerUid is string
-            && data.ownerUid.size() >= 1
-            && data.ownerUid.size() <= 128
-            && data.ownerUid == request.auth.uid
-          )
-        )
+        && data.ownerUid is string
+        && data.ownerUid.size() >= 1
+        && data.ownerUid.size() <= 128
+        && data.ownerUid == request.auth.uid
         && data.review is map
         && data.review.keys().hasAll(['id', 'pgn', 'white', 'black', 'result', 'moves', 'depth', 'analyzedAt'])
+        && data.review.keys().hasOnly([
+          'id',
+          'pgn',
+          'initialFen',
+          'headers',
+          'opening',
+          'white',
+          'black',
+          'estimatedElo',
+          'acpl',
+          'result',
+          'moves',
+          'criticalPlies',
+          'coachVerdictAr',
+          'depth',
+          'analysisMode',
+          'isFavorite',
+          'analyzedAt'
+        ])
         && data.review.id is string
         && data.review.id == shareId
         && data.review.pgn is string
         && data.review.pgn.size() >= 1
         && data.review.pgn.size() <= 65536
+        && data.review.result is string
+        && data.review.result.size() <= 24
+        && data.review.depth is number
+        && data.review.depth >= 1
+        && data.review.depth <= 30
+        && data.review.analyzedAt is string
+        && data.review.analyzedAt.size() <= 64
+        && (!('initialFen' in data.review) || (data.review.initialFen is string && data.review.initialFen.size() <= 120))
+        && (!('coachVerdictAr' in data.review) || (data.review.coachVerdictAr is string && data.review.coachVerdictAr.size() <= 4000))
+        && (!('criticalPlies' in data.review) || (data.review.criticalPlies is list && data.review.criticalPlies.size() <= 500))
+        && isValidReviewPlayerSummary(data.review.white)
+        && isValidReviewPlayerSummary(data.review.black)
         && data.review.moves is list
-        && data.review.moves.size() <= 500;
+        && data.review.moves.size() <= 500
+        && (
+          data.review.moves.size() == 0
+          || (
+            data.review.moves[0] is map
+            && data.review.moves[data.review.moves.size() - 1] is map
+          )
+        );
     }
 
     match /users/{userId}/preferences/{prefId} {
@@ -951,8 +1215,9 @@ service cloud.firestore {
       allow get: if isValidId(shareId) && shareId.size() >= 8 && shareId.size() <= 32;
       allow list: if false;
       allow create: if isSignedIn()
-        && isValidSharedReview(incoming(), shareId)
-        && (!('ownerUid' in incoming()) || incoming().ownerUid == request.auth.uid);
+        && ('ownerUid' in incoming())
+        && incoming().ownerUid == request.auth.uid
+        && isValidSharedReview(incoming(), shareId);
       allow update: if false;
       allow delete: if isSignedIn()
         && ('ownerUid' in existing())

@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { Command } from "cmdk";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -20,7 +20,7 @@ import {
   SUPPORTED_LANGUAGES,
   type TranslationKey,
 } from "@/lib/i18n";
-import { CURATED_OPENING_COURSES, getLocalizedCopy } from "@/lib/openingCourses";
+import { getLocalizedCopy, type LocalizedCopy } from "@/lib/learningHelpers";
 import type { BoardThemeKey } from "@/lib/preferences";
 import { SECTION_NAV_ITEMS } from "./navConfig";
 
@@ -51,6 +51,12 @@ const BOARD_THEME_CHOICES: Array<{ id: BoardThemeKey; label: string }> = [
   { id: "petrol", label: "Mirqab Teal" },
 ];
 
+interface OpeningCourseMenuItem {
+  id: string;
+  eco: string;
+  title: LocalizedCopy;
+}
+
 export function CommandPalette({
   open,
   onOpenChange,
@@ -70,6 +76,28 @@ export function CommandPalette({
   onToggleSound,
   t,
 }: CommandPaletteProps) {
+  const [openingCourses, setOpeningCourses] = useState<OpeningCourseMenuItem[]>(
+    []
+  );
+
+  useEffect(() => {
+    if (!open || openingCourses.length > 0) return;
+    let cancelled = false;
+    void import("@/lib/openingCourses").then((mod) => {
+      if (cancelled) return;
+      setOpeningCourses(
+        mod.CURATED_OPENING_COURSES.map((c) => ({
+          id: c.id,
+          eco: c.eco,
+          title: c.title,
+        }))
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, openingCourses.length]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -212,32 +240,34 @@ export function CommandPalette({
                   </Command.Item>
                 </Command.Group>
 
-                <Command.Group
-                  heading={labels.openings}
-                  className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-[var(--text-muted)]"
-                >
-                  {CURATED_OPENING_COURSES.map((course) => (
-                    <Command.Item
-                      key={course.id}
-                      value={`opening ${course.eco} ${course.title.en} ${course.title.fr} ${course.title.ar}`}
-                      onSelect={() => {
-                        onOpenOpeningCourse(course.id);
-                        onOpenChange(false);
-                      }}
-                      className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--text-secondary)] cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <BookOpen className="w-3.5 h-3.5 text-[#FCD34D] shrink-0" />
-                        <span className="truncate">
-                          {getLocalizedCopy(course.title, language)}
+                {openingCourses.length > 0 && (
+                  <Command.Group
+                    heading={labels.openings}
+                    className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-[var(--text-muted)]"
+                  >
+                    {openingCourses.map((course) => (
+                      <Command.Item
+                        key={course.id}
+                        value={`opening ${course.eco} ${course.title.en} ${course.title.fr} ${course.title.ar}`}
+                        onSelect={() => {
+                          onOpenOpeningCourse(course.id);
+                          onOpenChange(false);
+                        }}
+                        className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--text-secondary)] cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <BookOpen className="w-3.5 h-3.5 text-[#FCD34D] shrink-0" />
+                          <span className="truncate">
+                            {getLocalizedCopy(course.title, language)}
+                          </span>
                         </span>
-                      </span>
-                      <span className="font-mono text-[10px] text-[var(--text-muted)] shrink-0">
-                        {course.eco}
-                      </span>
-                    </Command.Item>
-                  ))}
-                </Command.Group>
+                        <span className="font-mono text-[10px] text-[var(--text-muted)] shrink-0">
+                          {course.eco}
+                        </span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
 
                 {recentGames.length > 0 && (
                   <Command.Group

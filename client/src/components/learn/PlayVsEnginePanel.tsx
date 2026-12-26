@@ -4,7 +4,11 @@ import { ArrowLeft, ArrowRight, Bot, Loader2, RotateCcw, Undo2 } from "lucide-re
 import { useLanguage } from "@/contexts/LanguageContext";
 import { ChessBoard } from "@/components/ChessBoard";
 import { getSharedStockfishEngine } from "@/lib/chessEngine";
-import { estimatePositionEvalPawns, formatEvalPawns } from "@/lib/openingCourses";
+import { estimatePositionEvalPawns, formatEvalPawns } from "@/lib/learningHelpers";
+import {
+  computeBotThinkingDelayMs,
+  waitWithAbort,
+} from "@/components/play/PlayVsBotModal";
 import {
   playChessSound,
   type BoardThemeKey,
@@ -111,6 +115,8 @@ export function PlayVsEnginePanel({
       const controller = new AbortController();
       abortRef.current = controller;
       setThinking(true);
+      const thinkStartedAt = Date.now();
+      const targetDelayMs = computeBotThinkingDelayMs();
 
       let chosenSan: string | null = null;
       let nextEval = estimatePositionEvalPawns(fenForEngine);
@@ -145,6 +151,12 @@ export function PlayVsEnginePanel({
       }
 
       if (controller.signal.aborted) return;
+
+      const remainingDelayMs = targetDelayMs - (Date.now() - thinkStartedAt);
+      if (remainingDelayMs > 0) {
+        await waitWithAbort(remainingDelayMs, controller.signal);
+        if (controller.signal.aborted) return;
+      }
 
       if (chosenSan) {
         try {

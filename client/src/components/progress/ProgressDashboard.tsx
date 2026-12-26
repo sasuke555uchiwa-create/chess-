@@ -38,7 +38,7 @@ import type {
   RepertoireCourseOverrides,
 } from "@shared/chess";
 import type { TranslationKey } from "@/lib/i18n";
-import { getLocalizedCopy } from "@/lib/openingCourses";
+import { getLocalizedCopy } from "@/lib/learningHelpers";
 import { PUZZLE_THEME_CATALOG } from "@/lib/puzzleSources";
 import {
   computeProgressMetrics,

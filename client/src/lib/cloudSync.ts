@@ -1398,12 +1398,13 @@ export async function saveCloudSharedReview(
   });
   try {
     const ownerUid = auth.currentUser?.uid;
+    if (!ownerUid) return;
     await setDoc(doc(db, "sharedReviews", shareId), {
       id: shareId,
       pgn: safeReview.pgn,
       createdAt: new Date().toISOString().slice(0, 64),
       review: safeReview,
-      ...(ownerUid ? { ownerUid } : {}),
+      ownerUid,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);

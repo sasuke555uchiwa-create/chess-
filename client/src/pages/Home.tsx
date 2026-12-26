@@ -124,7 +124,7 @@ import {
   createEmptyCourseProgress,
   loadAllLearningProgress,
   saveAllLearningProgress,
-} from "@/lib/openingCourses";
+} from "@/lib/learningHelpers";
 import { nanoid } from "nanoid";
 import { detectOpening } from "@/lib/openingBook";
 import {
@@ -161,7 +161,6 @@ import {
   mergePuzzleActivityStates,
   saveLocalPuzzleActivity,
 } from "@/lib/puzzleSources";
-import { AiCoachView } from "@/components/coach/AiCoachView";
 import type { BoardStampId } from "@/components/BoardAnnotationPalette";
 import { ChessBoard } from "@/components/ChessBoard";
 import { ChessPieceSvg } from "@/components/ChessPieces";
@@ -171,15 +170,6 @@ import { DesktopSidebar } from "@/components/layout/DesktopSidebar";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { EvalBar } from "@/components/review/EvalBar";
 import { ImportPanel, type LoadedGameMeta } from "@/components/ImportPanel";
-import { LinkedGamesView } from "@/components/LinkedGamesView";
-import { LotusLearnView } from "@/components/learn/LotusLearnView";
-
-const LazyProgressDashboard = React.lazy(() =>
-  import("@/components/progress/ProgressDashboard").then((m) => ({
-    default: m.ProgressDashboard,
-  }))
-);
-import { HistoryModal } from "@/components/modals/HistoryModal";
 import { SettingsModal } from "@/components/modals/SettingsModal";
 import { ShortcutsModal } from "@/components/modals/ShortcutsModal";
 import {
@@ -190,19 +180,63 @@ import {
 import { PlayerClockBadge } from "@/components/PlayerClockBadge";
 import { PlayerCrest, PlayerTitleBadge } from "@/components/PlayerCrest";
 import { PuzzleTrainerModal } from "@/components/puzzles/PuzzleTrainerModal";
-import { PuzzlesView } from "@/components/puzzles/PuzzlesView";
 import { ReviewPanel, type RetryState } from "@/components/review/ReviewPanel";
 import { MobileCoachBubble } from "@/components/review/mobile/MobileCoachBubble";
 import { MobileMatchReportSheet } from "@/components/review/mobile/MobileMatchReportSheet";
 import { MobileMoveStrip } from "@/components/review/mobile/MobileMoveStrip";
 import { MobileReviewActionBar } from "@/components/review/mobile/MobileReviewActionBar";
 import { MobileReviewToolsSheet } from "@/components/review/mobile/MobileReviewToolsSheet";
-import {
-  PlayVsBotModal,
-  STANDARD_START_FEN,
-  type PlayVsBotLaunchState,
-} from "@/components/play/PlayVsBotModal";
+import type { PlayVsBotLaunchState } from "@/components/play/PlayVsBotModal";
 import { resolveSampleBlunderPreview } from "@/components/coach/coachMarkdownUtils";
+
+const STANDARD_START_FEN = DEFAULT_POSITION;
+
+const LazyProgressDashboard = React.lazy(() =>
+  import("@/components/progress/ProgressDashboard").then((m) => ({
+    default: m.ProgressDashboard,
+  }))
+);
+const LazyLotusLearnView = React.lazy(() =>
+  import("@/components/learn/LotusLearnView").then((m) => ({
+    default: m.LotusLearnView,
+  }))
+);
+const LazyPuzzlesView = React.lazy(() =>
+  import("@/components/puzzles/PuzzlesView").then((m) => ({
+    default: m.PuzzlesView,
+  }))
+);
+const LazyAiCoachView = React.lazy(() =>
+  import("@/components/coach/AiCoachView").then((m) => ({
+    default: m.AiCoachView,
+  }))
+);
+const LazyLinkedGamesView = React.lazy(() =>
+  import("@/components/LinkedGamesView").then((m) => ({
+    default: m.LinkedGamesView,
+  }))
+);
+const LazyHistoryModal = React.lazy(() =>
+  import("@/components/modals/HistoryModal").then((m) => ({
+    default: m.HistoryModal,
+  }))
+);
+const LazyPlayVsBotModal = React.lazy(() =>
+  import("@/components/play/PlayVsBotModal").then((m) => ({
+    default: m.PlayVsBotModal,
+  }))
+);
+
+function SectionLoadingFallback({ testId }: { testId: string }) {
+  return (
+    <div
+      data-testid={testId}
+      className="w-full max-w-[1320px] mx-auto px-4 py-12 flex items-center justify-center"
+    >
+      <div className="w-7 h-7 rounded-full border-2 border-white/15 border-t-[#A7E16C] animate-spin" />
+    </div>
+  );
+}
 
 type ActiveModal =
   | "import"
@@ -985,6 +1019,9 @@ export default function Home() {
     currentAnalyzedMove,
   ]);
 
+  const activeBranchStepId = activeBranchStep?.id ?? null;
+  const activeBranchStepEvalStatus = activeBranchStep?.evalStatus ?? null;
+
   useEffect(() => {
     if (isAnalyzing) return;
 
@@ -1001,7 +1038,7 @@ export default function Home() {
     }
 
     // If a branch step evaluation is in flight for this position, let evaluateBranchMoveWithEngine drive freeLines/liveEval
-    if (activeBranchStep && activeBranchStep.evalStatus === "evaluating") {
+    if (activeBranchStepEvalStatus === "evaluating") {
       return;
     }
 
@@ -1058,8 +1095,8 @@ export default function Home() {
     isAnalyzing,
     activeBoardStatus.isCheckmate,
     activeBoardStatus.isDraw,
-    activeBranchStep?.id,
-    activeBranchStep?.evalStatus,
+    activeBranchStepId,
+    activeBranchStepEvalStatus,
     cachePositionEval,
   ]);
 
@@ -3242,122 +3279,138 @@ export default function Home() {
             }
           >
         {activeSection === "analyze" && analyzeSubTab === "linked" ? (
-          <LinkedGamesView
-            linkedLichessUsername={prefs.linkedLichessUsername}
-            linkedChessComUsername={prefs.linkedChessComUsername}
-            games={linkedGames}
-            loadingPlatforms={linkedLoading}
-            platformErrors={linkedErrors}
-            onSaveUsernames={handleSaveLinkedUsernames}
-            onRefreshAll={handleRefreshLinkedGames}
-            onAnalyzeGame={handleAnalyzeExternalGame}
-          />
+          <React.Suspense
+            fallback={<SectionLoadingFallback testId="linked-loading-fallback" />}
+          >
+            <LazyLinkedGamesView
+              linkedLichessUsername={prefs.linkedLichessUsername}
+              linkedChessComUsername={prefs.linkedChessComUsername}
+              games={linkedGames}
+              loadingPlatforms={linkedLoading}
+              platformErrors={linkedErrors}
+              onSaveUsernames={handleSaveLinkedUsernames}
+              onRefreshAll={handleRefreshLinkedGames}
+              onAnalyzeGame={handleAnalyzeExternalGame}
+            />
+          </React.Suspense>
         ) : activeSection === "learn" ? (
-          <LotusLearnView
-            linkedGames={effectiveLearnGames}
-            progressMap={learningProgress}
-            repertoireOverrides={repertoireOverrides}
-            themeKey={prefs.boardTheme}
-            pieceStyle={prefs.pieceStyle}
-            soundPack={prefs.soundPack}
-            soundEnabled={prefs.soundEnabled}
-            animationsEnabled={prefs.animationsEnabled}
-            showCoordinates={prefs.showCoordinates}
-            preferredCourseId={learnPreferredCourseId}
-            preferredCourseTrigger={learnPreferredTrigger}
-            weakestOpenings={coachProfile?.weakestOpenings}
-            coachProfile={coachProfile}
-            focusWeakestThree={learnFocusWeakest}
-            onToggleFocusWeakest={setLearnFocusWeakest}
-            onRecordDrillResult={handleRecordDrillResult}
-            onSaveRepertoireOverride={handleSaveRepertoireOverride}
-            onResetRepertoireOverrides={handleResetRepertoireOverrides}
-            onGoToLinkedAccounts={() => {
-              setActiveSection("analyze");
-              setAnalyzeSubTab("linked");
-            }}
-            onDrillFocusChange={setLearnDrillFocused}
-            onReviewBotGame={handleReviewBotGame}
-            selectedCoachId={prefs.selectedCoachId}
-            coachUseGif={prefs.coachUseGif}
-          />
+          <React.Suspense
+            fallback={<SectionLoadingFallback testId="learn-loading-fallback" />}
+          >
+            <LazyLotusLearnView
+              linkedGames={effectiveLearnGames}
+              progressMap={learningProgress}
+              repertoireOverrides={repertoireOverrides}
+              themeKey={prefs.boardTheme}
+              pieceStyle={prefs.pieceStyle}
+              soundPack={prefs.soundPack}
+              soundEnabled={prefs.soundEnabled}
+              animationsEnabled={prefs.animationsEnabled}
+              showCoordinates={prefs.showCoordinates}
+              preferredCourseId={learnPreferredCourseId}
+              preferredCourseTrigger={learnPreferredTrigger}
+              weakestOpenings={coachProfile?.weakestOpenings}
+              coachProfile={coachProfile}
+              focusWeakestThree={learnFocusWeakest}
+              onToggleFocusWeakest={setLearnFocusWeakest}
+              onRecordDrillResult={handleRecordDrillResult}
+              onSaveRepertoireOverride={handleSaveRepertoireOverride}
+              onResetRepertoireOverrides={handleResetRepertoireOverrides}
+              onGoToLinkedAccounts={() => {
+                setActiveSection("analyze");
+                setAnalyzeSubTab("linked");
+              }}
+              onDrillFocusChange={setLearnDrillFocused}
+              onReviewBotGame={handleReviewBotGame}
+              selectedCoachId={prefs.selectedCoachId}
+              coachUseGif={prefs.coachUseGif}
+            />
+          </React.Suspense>
         ) : activeSection === "puzzles" ? (
-          <PuzzlesView
-            puzzles={puzzles}
-            coachProfile={coachProfile}
-            linkedLichessUsername={prefs.linkedLichessUsername ?? null}
-            linkedChessComUsername={prefs.linkedChessComUsername ?? null}
-            themeKey={prefs.boardTheme}
-            pieceStyle={prefs.pieceStyle}
-            soundPack={prefs.soundPack}
-            soundEnabled={prefs.soundEnabled}
-            animationsEnabled={prefs.animationsEnabled}
-            showCoordinates={prefs.showCoordinates}
-            isSignedIn={Boolean(user)}
-            puzzleActivity={puzzleActivity}
-            rushStats={puzzleRushStats}
-            initialThemeId={puzzlePreferredThemeId}
-            initialThemeTrigger={puzzlePreferredThemeTrigger}
-            onPuzzleActivityChange={handlePuzzleActivityChange}
-            onPuzzleAttemptRecorded={handlePuzzleAttemptRecorded}
-            onRushStatsChange={handlePuzzleRushStatsChange}
-            onRushFocusChange={setPuzzleRushFocused}
-            onUpdatePuzzle={handleUpdatePuzzle}
-            onDeletePuzzle={handleDeletePuzzle}
-            onHarvestedPuzzles={async (extracted) => {
-              if (!extracted.length) return;
-              const existingIds = new Set(puzzlesRef.current.map((p) => p.id));
-              const { puzzles: localMerged } = saveLocalPuzzles(extracted);
-              setPuzzles((prev) => mergeExtractedPuzzles(prev, extracted));
-              const currentUser = userRef.current;
-              if (currentUser) {
-                await saveCloudPuzzles(
-                  currentUser.uid,
-                  extracted,
-                  existingIds
-                ).catch(() => {});
-              } else {
-                setPuzzles(localMerged);
-              }
-            }}
-            onPlayPositionVsBot={(fen, title) => {
-              setBotLaunch({
-                startFen: fen,
-                defaultSide: "current",
-                title,
-              });
-            }}
-          />
+          <React.Suspense
+            fallback={<SectionLoadingFallback testId="puzzles-loading-fallback" />}
+          >
+            <LazyPuzzlesView
+              puzzles={puzzles}
+              coachProfile={coachProfile}
+              linkedLichessUsername={prefs.linkedLichessUsername ?? null}
+              linkedChessComUsername={prefs.linkedChessComUsername ?? null}
+              themeKey={prefs.boardTheme}
+              pieceStyle={prefs.pieceStyle}
+              soundPack={prefs.soundPack}
+              soundEnabled={prefs.soundEnabled}
+              animationsEnabled={prefs.animationsEnabled}
+              showCoordinates={prefs.showCoordinates}
+              isSignedIn={Boolean(user)}
+              puzzleActivity={puzzleActivity}
+              rushStats={puzzleRushStats}
+              initialThemeId={puzzlePreferredThemeId}
+              initialThemeTrigger={puzzlePreferredThemeTrigger}
+              onPuzzleActivityChange={handlePuzzleActivityChange}
+              onPuzzleAttemptRecorded={handlePuzzleAttemptRecorded}
+              onRushStatsChange={handlePuzzleRushStatsChange}
+              onRushFocusChange={setPuzzleRushFocused}
+              onUpdatePuzzle={handleUpdatePuzzle}
+              onDeletePuzzle={handleDeletePuzzle}
+              onHarvestedPuzzles={async (extracted) => {
+                if (!extracted.length) return;
+                const existingIds = new Set(puzzlesRef.current.map((p) => p.id));
+                const { puzzles: localMerged } = saveLocalPuzzles(extracted);
+                setPuzzles((prev) => mergeExtractedPuzzles(prev, extracted));
+                const currentUser = userRef.current;
+                if (currentUser) {
+                  await saveCloudPuzzles(
+                    currentUser.uid,
+                    extracted,
+                    existingIds
+                  ).catch(() => {});
+                } else {
+                  setPuzzles(localMerged);
+                }
+              }}
+              onPlayPositionVsBot={(fen, title) => {
+                setBotLaunch({
+                  startFen: fen,
+                  defaultSide: "current",
+                  title,
+                });
+              }}
+            />
+          </React.Suspense>
         ) : activeSection === "coach" ? (
           <div
             data-testid="coach-viewport-shell"
             className="fixed inset-x-0 top-[var(--top-bar-height)] bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom))] z-20 px-2.5 pt-1.5 pb-1 flex flex-col overflow-hidden md:static md:inset-auto md:z-auto md:px-0 md:pt-0 md:pb-0 md:flex-1 md:min-h-0"
           >
-            <AiCoachView
-              linkedLichessUsername={prefs.linkedLichessUsername ?? null}
-              linkedChessComUsername={prefs.linkedChessComUsername ?? null}
-              coachProfile={coachProfile}
-              coachChat={coachChat}
-              themeKey={prefs.boardTheme}
-              pieceStyle={prefs.pieceStyle}
-              selectedCoachId={prefs.selectedCoachId}
-              coachUseGif={prefs.coachUseGif}
-              showCoachAvatar={prefs.showCoachAvatar}
-              onUpdateCoachPrefs={updatePrefs}
-              onSaveLinkedUsernames={handleSaveLinkedUsernames}
-              onProfileReady={handleCoachProfileReady}
-              onChatUpdate={handleCoachChatUpdate}
-              onAnalyzeSampleGame={handleAnalyzeSampleGame}
-              onPracticeSampleGame={handlePracticeSampleGame}
-              onPlaySampleGameVsBot={handlePlaySampleGameVsBot}
-              onOpenLearn={() => {
-                setLearnPreferredCourseId("from_my_games");
-                setLearnFocusWeakest(true);
-                setLearnPreferredTrigger((n) => n + 1);
-                setActiveSection("learn");
-              }}
-              onOpenSettings={() => setActiveModal("settings")}
-            />
+            <React.Suspense
+              fallback={<SectionLoadingFallback testId="coach-loading-fallback" />}
+            >
+              <LazyAiCoachView
+                linkedLichessUsername={prefs.linkedLichessUsername ?? null}
+                linkedChessComUsername={prefs.linkedChessComUsername ?? null}
+                coachProfile={coachProfile}
+                coachChat={coachChat}
+                themeKey={prefs.boardTheme}
+                pieceStyle={prefs.pieceStyle}
+                selectedCoachId={prefs.selectedCoachId}
+                coachUseGif={prefs.coachUseGif}
+                showCoachAvatar={prefs.showCoachAvatar}
+                onUpdateCoachPrefs={updatePrefs}
+                onSaveLinkedUsernames={handleSaveLinkedUsernames}
+                onProfileReady={handleCoachProfileReady}
+                onChatUpdate={handleCoachChatUpdate}
+                onAnalyzeSampleGame={handleAnalyzeSampleGame}
+                onPracticeSampleGame={handlePracticeSampleGame}
+                onPlaySampleGameVsBot={handlePlaySampleGameVsBot}
+                onOpenLearn={() => {
+                  setLearnPreferredCourseId("from_my_games");
+                  setLearnFocusWeakest(true);
+                  setLearnPreferredTrigger((n) => n + 1);
+                  setActiveSection("learn");
+                }}
+                onOpenSettings={() => setActiveModal("settings")}
+              />
+            </React.Suspense>
           </div>
         ) : activeSection === "progress" ? (
           <React.Suspense
@@ -4069,67 +4122,71 @@ export default function Home() {
             )}
 
             {activeModal === "history" && (
-              <HistoryModal
-                language={language}
-                isSignedIn={Boolean(user)}
-                cloudLoading={cloudLoading}
-                puzzlesCount={puzzles.length}
-                history={history}
-                filteredHistory={filteredHistory}
-                historyFilter={historyFilter}
-                historySearch={historySearch}
-                historyCounts={historyCounts}
-                onFilterChange={setHistoryFilter}
-                onSearchChange={setHistorySearch}
-                onOpenPuzzles={() => setActiveModal("puzzles")}
-                onSignIn={() => void signInWithGoogle()}
-                onOpenGame={(item) => {
-                  try {
-                    const loadedGame = parsePgnGame(
-                      item.pgn,
-                      languageRef.current
-                    );
-                    setGameSourceHint("pgn");
-                    setPlayerProfiles({
-                      w: {
-                        avatarUrl: item.white.avatarUrl ?? null,
-                        title: item.white.title ?? null,
-                      },
-                      b: {
-                        avatarUrl: item.black.avatarUrl ?? null,
-                        title: item.black.title ?? null,
-                      },
-                    });
-                    abortAllBranchEvaluations();
-                    setParsedGame(loadedGame);
-                    setReview(item);
-                    setPgnInput(item.pgn);
-                    setCurrentPly(0);
-                    setFollowUpStack([]);
-                    setVariations([]);
-                    setActiveVariationId(null);
-                    setActiveVariationStepIdx(-1);
-                    setRetryState(null);
-                    setActiveModal(null);
-                  } catch (err) {
-                    toast.error(
-                      err instanceof Error
-                        ? err.message
-                        : t("history.openError")
-                    );
-                  }
-                }}
-                onToggleFavorite={handleToggleGameFavorite}
-                onDeleteGame={(item) => {
-                  setHistory(deleteReviewFromHistory(item.id));
-                  if (user) {
-                    void deleteCloudGame(user.uid, {
-                      id: item.id,
-                      pgn: item.pgn,
-                    }).catch(() => {});
-                  }
-                }}
-              />
+              <React.Suspense
+                fallback={<SectionLoadingFallback testId="history-loading-fallback" />}
+              >
+                <LazyHistoryModal
+                  language={language}
+                  isSignedIn={Boolean(user)}
+                  cloudLoading={cloudLoading}
+                  puzzlesCount={puzzles.length}
+                  history={history}
+                  filteredHistory={filteredHistory}
+                  historyFilter={historyFilter}
+                  historySearch={historySearch}
+                  historyCounts={historyCounts}
+                  onFilterChange={setHistoryFilter}
+                  onSearchChange={setHistorySearch}
+                  onOpenPuzzles={() => setActiveModal("puzzles")}
+                  onSignIn={() => void signInWithGoogle()}
+                  onOpenGame={(item) => {
+                    try {
+                      const loadedGame = parsePgnGame(
+                        item.pgn,
+                        languageRef.current
+                      );
+                      setGameSourceHint("pgn");
+                      setPlayerProfiles({
+                        w: {
+                          avatarUrl: item.white.avatarUrl ?? null,
+                          title: item.white.title ?? null,
+                        },
+                        b: {
+                          avatarUrl: item.black.avatarUrl ?? null,
+                          title: item.black.title ?? null,
+                        },
+                      });
+                      abortAllBranchEvaluations();
+                      setParsedGame(loadedGame);
+                      setReview(item);
+                      setPgnInput(item.pgn);
+                      setCurrentPly(0);
+                      setFollowUpStack([]);
+                      setVariations([]);
+                      setActiveVariationId(null);
+                      setActiveVariationStepIdx(-1);
+                      setRetryState(null);
+                      setActiveModal(null);
+                    } catch (err) {
+                      toast.error(
+                        err instanceof Error
+                          ? err.message
+                          : t("history.openError")
+                      );
+                    }
+                  }}
+                  onToggleFavorite={handleToggleGameFavorite}
+                  onDeleteGame={(item) => {
+                    setHistory(deleteReviewFromHistory(item.id));
+                    if (user) {
+                      void deleteCloudGame(user.uid, {
+                        id: item.id,
+                        pgn: item.pgn,
+                      }).catch(() => {});
+                    }
+                  }}
+                />
+              </React.Suspense>
             )}
 
             {/* Personal Puzzle Bank uses dedicated PuzzleTrainerModal */}
@@ -4224,23 +4281,33 @@ export default function Home() {
         onDeletePuzzle={handleDeletePuzzle}
       />
 
-      <PlayVsBotModal
-        open={Boolean(botLaunch)}
-        startFen={botLaunch?.startFen ?? STANDARD_START_FEN}
-        defaultSide={botLaunch?.defaultSide ?? "current"}
-        title={botLaunch?.title}
-        eco={botLaunch?.eco}
-        themeKey={prefs.boardTheme}
-        pieceStyle={prefs.pieceStyle}
-        soundPack={prefs.soundPack}
-        soundEnabled={prefs.soundEnabled}
-        animationsEnabled={prefs.animationsEnabled}
-        showCoordinates={prefs.showCoordinates}
-        selectedCoachId={prefs.selectedCoachId}
-        coachUseGif={prefs.coachUseGif}
-        onClose={() => setBotLaunch(null)}
-        onReviewPlayedGame={handleReviewBotGame}
-      />
+      {botLaunch && (
+        <React.Suspense
+          fallback={
+            <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-sm flex items-center justify-center">
+              <div className="w-8 h-8 rounded-full border-2 border-white/20 border-t-[#A7E16C] animate-spin" />
+            </div>
+          }
+        >
+          <LazyPlayVsBotModal
+            open={true}
+            startFen={botLaunch.startFen ?? STANDARD_START_FEN}
+            defaultSide={botLaunch.defaultSide ?? "current"}
+            title={botLaunch.title}
+            eco={botLaunch.eco}
+            themeKey={prefs.boardTheme}
+            pieceStyle={prefs.pieceStyle}
+            soundPack={prefs.soundPack}
+            soundEnabled={prefs.soundEnabled}
+            animationsEnabled={prefs.animationsEnabled}
+            showCoordinates={prefs.showCoordinates}
+            selectedCoachId={prefs.selectedCoachId}
+            coachUseGif={prefs.coachUseGif}
+            onClose={() => setBotLaunch(null)}
+            onReviewPlayedGame={handleReviewBotGame}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 }

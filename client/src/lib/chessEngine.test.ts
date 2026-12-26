@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chess } from "chess.js";
 import {
   analyzeGameWithStockfish,
+  buildMoveExplanation,
   classifyMove,
   classifySingleMoveFromEvals,
   computeCaps2Accuracy,
@@ -186,6 +187,107 @@ describe("StockfishWorkerEngine UCI search serialization", () => {
     const res2 = await secondPromise;
     expect(res2.bestMoveUci).toBe("e7e5");
     expect(res2.evalScore).toEqual({ cp: -20, mate: null });
+    engine.terminate();
+  });
+
+  it("serializes two concurrent evaluatePosition() calls with zero listener cross-talk", async () => {
+    const engine = new StockfishWorkerEngine();
+    const fen1 =
+      "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const fen2 =
+      "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+
+    const progress1: Array<string | null> = [];
+    const progress2: Array<string | null> = [];
+
+    const p1 = engine.evaluatePosition(
+      fen1,
+      10,
+      2,
+      10000,
+      undefined,
+      undefined,
+      (partial) => progress1.push(partial.bestMoveUci)
+    );
+    const p2 = engine.evaluatePosition(
+      fen2,
+      10,
+      2,
+      10000,
+      undefined,
+      undefined,
+      (partial) => progress2.push(partial.bestMoveUci)
+    );
+
+    await vi.waitFor(() => {
+      expect(MockWorker.instances).toHaveLength(1);
+      expect(MockWorker.instances[0].posted).toContain(`position fen ${fen1}`);
+    });
+
+    const worker = MockWorker.instances[0];
+    // Second search must NOT have posted position/go while first is active
+    expect(worker.posted).not.toContain(`position fen ${fen2}`);
+    expect(worker.posted.filter((m) => m.startsWith("go "))).toHaveLength(1);
+
+    worker.emitLine("info depth 8 multipv 1 score cp 35 pv e2e4 e7e5");
+    // Listener 2 must NOT see lines emitted during search 1
+    expect(progress1).toContain("e2e4");
+    expect(progress2).toHaveLength(0);
+
+    worker.emitLine("bestmove e2e4");
+    const res1 = await p1;
+    expect(res1.bestMoveUci).toBe("e2e4");
+    expect(res1.evalScore).toEqual({ cp: 35, mate: null });
+
+    // Now search 2 starts on the same shared worker
+    await vi.waitFor(() => {
+      expect(worker.posted).toContain(`position fen ${fen2}`);
+      expect(worker.posted.filter((m) => m.startsWith("go "))).toHaveLength(2);
+    });
+
+    worker.emitLine("info depth 9 multipv 1 score cp -10 pv c7c5 g1f3");
+    worker.emitLine("bestmove c7c5");
+
+    const res2 = await p2;
+    expect(res2.bestMoveUci).toBe("c7c5");
+    expect(res2.evalScore).toEqual({ cp: 10, mate: null });
+    expect(progress2).toEqual(["c7c5"]);
+    // Listener 1 must NOT receive updates from search 2
+    expect(progress1).not.toContain("c7c5");
+
+    engine.terminate();
+  });
+
+  it("rejects an aborted queued evaluation immediately without disturbing the active search", async () => {
+    const engine = new StockfishWorkerEngine();
+    const fen1 =
+      "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const fen2 =
+      "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+
+    const p1 = engine.evaluatePosition(fen1, 10, 2, 10000);
+    const queuedAbort = new AbortController();
+    const p2 = engine.evaluatePosition(fen2, 10, 2, 10000, queuedAbort.signal);
+
+    await vi.waitFor(() => {
+      expect(MockWorker.instances).toHaveLength(1);
+      expect(MockWorker.instances[0].posted).toContain(`position fen ${fen1}`);
+    });
+
+    const worker = MockWorker.instances[0];
+    queuedAbort.abort();
+
+    await expect(p2).rejects.toMatchObject({ name: "AbortError" });
+    // Active search must NOT have been stopped or disturbed
+    expect(worker.posted).not.toContain("stop");
+    expect(worker.posted).not.toContain(`position fen ${fen2}`);
+
+    worker.emitLine("info depth 10 multipv 1 score cp 28 pv d2d4");
+    worker.emitLine("bestmove d2d4");
+
+    const res1 = await p1;
+    expect(res1.bestMoveUci).toBe("d2d4");
+    expect(res1.evalScore).toEqual({ cp: 28, mate: null });
     engine.terminate();
   });
 
@@ -1279,4 +1381,344 @@ describe("CAPS2 accuracy model (Harmonic + Volatility-Weighted Blend)", () => {
       })
     ).toBe(false);
   });
+
+  it("penalizes moves that accelerate forced mate against the moving player", () => {
+    const base = {
+      ply: 63,
+      cpLoss: 0,
+      winBefore: 0,
+      winAfter: 0,
+      playedUci: "g1f1",
+      bestMoveUci: "g1f1",
+      inOpeningBook: false,
+      isForced: false,
+      isCheckmate: false,
+      color: "w" as const,
+    };
+
+    // -M2 -> -M1 (e.g. 32. Kf1 Rd1#): must NEVER be classified as best
+    const m2ToM1 = classifyMove({
+      ...base,
+      evalBefore: { cp: -10000, mate: -2 },
+      evalAfter: { cp: -10000, mate: -1 },
+    });
+    expect(m2ToM1).toBe("mistake");
+    expect(m2ToM1).not.toBe("best");
+
+    // -M4 -> -M1 (3 moves faster): mistake
+    expect(
+      classifyMove({
+        ...base,
+        evalBefore: { cp: -10000, mate: -4 },
+        evalAfter: { cp: -10000, mate: -1 },
+      })
+    ).toBe("mistake");
+
+    // -M5 -> -M1 (4 moves faster): blunder
+    expect(
+      classifyMove({
+        ...base,
+        evalBefore: { cp: -10000, mate: -5 },
+        evalAfter: { cp: -10000, mate: -1 },
+      })
+    ).toBe("blunder");
+
+    // -M4 -> -M2 (2 moves faster): mistake
+    expect(
+      classifyMove({
+        ...base,
+        evalBefore: { cp: -10000, mate: -4 },
+        evalAfter: { cp: -10000, mate: -2 },
+      })
+    ).toBe("mistake");
+
+    // -M4 -> -M3 (1 move faster, not dropping to -M1): inaccuracy
+    expect(
+      classifyMove({
+        ...base,
+        evalBefore: { cp: -10000, mate: -4 },
+        evalAfter: { cp: -10000, mate: -3 },
+      })
+    ).toBe("inaccuracy");
+
+    // Matching (-M2 -> -M2) or prolonging (-M3 -> -M4) stays best
+    expect(
+      classifyMove({
+        ...base,
+        evalBefore: { cp: -10000, mate: -2 },
+        evalAfter: { cp: -10000, mate: -2 },
+      })
+    ).toBe("best");
+    expect(
+      classifyMove({
+        ...base,
+        evalBefore: { cp: -10000, mate: -3 },
+        evalAfter: { cp: -10000, mate: -4 },
+      })
+    ).toBe("best");
+
+    // Black symmetry: +M2 -> +M1 means Black is now facing M1 instead of M2
+    expect(
+      classifyMove({
+        ...base,
+        color: "b",
+        evalBefore: { cp: 10000, mate: 2 },
+        evalAfter: { cp: 10000, mate: 1 },
+      })
+    ).toBe("mistake");
+
+    // Verify localized explanations mention accelerating forced mate
+    const expBase = {
+      san: "Kf1",
+      classification: "mistake" as const,
+      evalBefore: { cp: -10000, mate: -2 },
+      evalAfter: { cp: -10000, mate: -1 },
+      bestMoveSan: "Kh1",
+      cpLoss: 0,
+      color: "w" as const,
+      isCheckmate: false,
+      isCheck: false,
+      opponentJustBlundered: false,
+      tactical: {
+        isCastle: false,
+        isPromotion: false,
+        isFork: false,
+        isFreeCapture: false,
+        isTurningPoint: false,
+      },
+    };
+    const expEn = buildMoveExplanation({ ...expBase, language: "en" });
+    expect(expEn.toLowerCase()).toContain("mate");
+
+    const expAr = buildMoveExplanation({ ...expBase, language: "ar" });
+    expect(expAr).toContain("مات");
+  });
+
+  it("never flags an engine-top move as a mate blunder and penalizes avoidable forced mates when losing", () => {
+    // Playing the engine's #1 move (e.g. from +2.3 horizon blindspot -> +M2) must never return blunder
+    const engineTopMateBlindspot = classifyMove({
+      ply: 30,
+      cpLoss: 0,
+      winBefore: 30,
+      winAfter: 0,
+      playedUci: "f6d7",
+      bestMoveUci: "f6d7",
+      evalBefore: { cp: 230, mate: null },
+      evalAfter: { cp: 10000, mate: 2 },
+      inOpeningBook: false,
+      isForced: false,
+      isCheckmate: false,
+      color: "b",
+    });
+    expect(engineTopMateBlindspot).toBe("best");
+    expect(engineTopMateBlindspot).not.toBe("blunder");
+
+    // Non-top move walking into avoidable immediate mate (+8.07 -> +M2, winBefore ~4.9%) is penalized as mistake, never good
+    const avoidableMateFromLosing = classifyMove({
+      ply: 30,
+      cpLoss: 9193,
+      winBefore: 4.9,
+      winAfter: 0,
+      playedUci: "f6d7",
+      bestMoveUci: "e6d7",
+      evalBefore: { cp: 807, mate: null },
+      evalAfter: { cp: 10000, mate: 2 },
+      inOpeningBook: false,
+      isForced: false,
+      isCheckmate: false,
+      color: "b",
+    });
+    expect(avoidableMateFromLosing).toBe("mistake");
+    expect(avoidableMateFromLosing).not.toBe("good");
+  });
+
+  it("never recommends the played move as the better alternative in explanations and explains avoidable forced mate", () => {
+    const tacticalEmpty = {
+      isCastle: false,
+      isPromotion: false,
+      isFork: false,
+      isFreeCapture: false,
+      isTurningPoint: false,
+    };
+
+    for (const language of ["ar", "en", "fr"] as const) {
+      const blunderSame = buildMoveExplanation({
+        classification: "blunder",
+        san: "Nxd7",
+        bestMoveSan: "Nxd7",
+        cpLoss: 500,
+        evalBefore: { cp: 230, mate: null },
+        evalAfter: { cp: 10000, mate: 2 },
+        color: "b",
+        isCheckmate: false,
+        isCheck: false,
+        opponentJustBlundered: false,
+        tactical: tacticalEmpty,
+        language,
+      });
+      expect(blunderSame).not.toContain("كان يجب لعب Nxd7");
+      expect(blunderSame).not.toContain("Nxd7 was required");
+      expect(blunderSame).not.toContain("Il fallait jouer Nxd7");
+    }
+
+    const mistakeAr = buildMoveExplanation({
+      classification: "mistake",
+      san: "Nxd7",
+      bestMoveSan: "Qxd7",
+      cpLoss: 9193,
+      evalBefore: { cp: 807, mate: null },
+      evalAfter: { cp: 10000, mate: 2 },
+      color: "b",
+      isCheckmate: false,
+      isCheck: false,
+      opponentJustBlundered: false,
+      tactical: { ...tacticalEmpty, missedCapturePiece: "b" },
+      language: "ar",
+    });
+    expect(mistakeAr).toContain("Qxd7");
+    expect(mistakeAr).toContain("مات");
+
+    const mistakeEn = buildMoveExplanation({
+      classification: "mistake",
+      san: "Nxd7",
+      bestMoveSan: "Qxd7",
+      cpLoss: 9193,
+      evalBefore: { cp: 807, mate: null },
+      evalAfter: { cp: 10000, mate: 2 },
+      color: "b",
+      isCheckmate: false,
+      isCheck: false,
+      opponentJustBlundered: false,
+      tactical: { ...tacticalEmpty, missedCapturePiece: "b" },
+      language: "en",
+    });
+    expect(mistakeEn).toContain("Qxd7");
+    expect(mistakeEn.toLowerCase()).toContain("mate");
+  });
+
+  it("resolves the Opera Game horizon blindspot in standard mode without dipping 15. Bxd7+ or blaming Nxd7 as its own best move", async () => {
+    const operaSnippetPgn = `[Event "Paris"]
+1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7
+8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8
+13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`;
+
+    const fenBeforeBxd7 = "4kb1r/p2r1ppp/4qn2/1B2p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 2 15";
+    const fenAfterBxd7 = "4kb1r/p2B1ppp/4qn2/4p1B1/4P3/1Q6/PPP2PPP/2KR4 b k - 0 15";
+    const fenAfterNxd7 = "4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 0 16";
+
+    const calls: Array<{ fen: string; depth: number }> = [];
+    const fakeEngine = {
+      init: vi.fn(async () => undefined),
+      terminate: vi.fn(),
+      evaluatePosition: vi.fn(async (fen: string, depth: number) => {
+        calls.push({ fen, depth });
+        if (fen === fenBeforeBxd7) {
+          return {
+            evalScore: { cp: depth >= 18 ? 715 : 700, mate: null },
+            bestMoveUci: "b5d7",
+            bestMoveSan: "Bxd7+",
+            lines: [
+              {
+                multipv: 1,
+                evalScore: { cp: depth >= 18 ? 715 : 700, mate: null },
+                pvUci: ["b5d7", "e6d7"],
+                pvSan: ["Bxd7+", "Qxd7"],
+                depth,
+              },
+              {
+                multipv: 2,
+                evalScore: { cp: 650, mate: null },
+                pvUci: ["g5f6"],
+                pvSan: ["Bxf6"],
+                depth,
+              },
+            ],
+          };
+        }
+        if (fen === fenAfterBxd7) {
+          if (depth < 18) {
+            return {
+              evalScore: { cp: 230, mate: null },
+              bestMoveUci: "f6d7",
+              bestMoveSan: "Nxd7",
+              lines: [
+                {
+                  multipv: 1,
+                  evalScore: { cp: 230, mate: null },
+                  pvUci: ["f6d7"],
+                  pvSan: ["Nxd7"],
+                  depth,
+                },
+              ],
+            };
+          }
+          return {
+            evalScore: { cp: 807, mate: null },
+            bestMoveUci: "e6d7",
+            bestMoveSan: "Qxd7",
+            lines: [
+              {
+                multipv: 1,
+                evalScore: { cp: 807, mate: null },
+                pvUci: ["e6d7", "d1d7"],
+                pvSan: ["Qxd7", "Rxd7"],
+                depth,
+              },
+              {
+                multipv: 2,
+                evalScore: { cp: 10000, mate: 4 },
+                pvUci: ["e8e7"],
+                pvSan: ["Ke7"],
+                depth,
+              },
+            ],
+          };
+        }
+        if (fen === fenAfterNxd7) {
+          return {
+            evalScore: { cp: 10000, mate: 2 },
+            bestMoveUci: "b3b8",
+            bestMoveSan: "Qb8+",
+            lines: [
+              {
+                multipv: 1,
+                evalScore: { cp: 10000, mate: 2 },
+                pvUci: ["b3b8", "d7b8", "d1d8"],
+                pvSan: ["Qb8+", "Nxb8", "Rd8#"],
+                depth,
+              },
+            ],
+          };
+        }
+        return {
+          evalScore: { cp: 100, mate: null },
+          bestMoveUci: "e2e4",
+          bestMoveSan: "e4",
+          lines: [],
+        };
+      }),
+    } as unknown as StockfishWorkerEngine;
+
+    const review = await analyzeGameWithStockfish(operaSnippetPgn, {
+      mode: "standard",
+      language: "ar",
+      engine: fakeEngine,
+    });
+
+    const bxd7Move = review.moves.find((m) => m.ply === 29);
+    const nxd7Move = review.moves.find((m) => m.ply === 30);
+
+    expect(calls.some((c) => c.depth === 18 && c.fen === fenAfterBxd7)).toBe(true);
+    expect(bxd7Move?.san).toBe("Bxd7+");
+    expect(bxd7Move?.classification).toBe("best");
+    expect(bxd7Move?.evalAfter.cp).toBe(807);
+
+    expect(nxd7Move?.san).toBe("Nxd7");
+    expect(nxd7Move?.bestMoveSan).toBe("Qxd7");
+    expect(nxd7Move?.classification).not.toBe("best");
+    expect(nxd7Move?.classification).not.toBe("good");
+    expect(nxd7Move?.explanationAr).toContain("Qxd7");
+    expect(nxd7Move?.explanationAr).not.toContain("كان يجب لعب Nxd7");
+  });
 });
+
