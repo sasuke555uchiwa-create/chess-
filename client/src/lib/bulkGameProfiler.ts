@@ -1275,6 +1275,9 @@ export function loadLocalCoachChat(): CoachChatSession {
     return {
       id: "default",
       messages: dedupeConsecutiveUserMessages(parsed.messages).slice(-80),
+      ...(parsed.checklistStates && typeof parsed.checklistStates === "object"
+        ? { checklistStates: parsed.checklistStates }
+        : {}),
       updatedAt: parsed.updatedAt || new Date().toISOString(),
     };
   } catch {

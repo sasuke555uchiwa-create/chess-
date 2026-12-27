@@ -1453,6 +1453,10 @@ export function createApp() {
       };
 
       try {
+        writeEvent({ type: "stage", stage: "reading_profile" });
+        await new Promise((r) => setTimeout(r, 10));
+        writeEvent({ type: "stage", stage: "designing_reply" });
+
         const result = await streamCoachContentWithFallback({
           ai,
           model,
@@ -2154,7 +2158,13 @@ async function startServer() {
       express.static(distPublic, {
         setHeaders: (res, filePath) => {
           const normalized = filePath.replace(/\\/g, "/");
-          if (
+          if (normalized.endsWith(".webmanifest")) {
+            res.setHeader(
+              "Content-Type",
+              "application/manifest+json; charset=utf-8"
+            );
+            res.setHeader("Cache-Control", "no-cache");
+          } else if (
             normalized.endsWith("/index.html") ||
             normalized.endsWith("/sw.js")
           ) {

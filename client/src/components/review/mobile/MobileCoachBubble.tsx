@@ -6,6 +6,7 @@ import {
   Loader2,
   Play,
   RotateCcw,
+  Share2,
   X,
 } from "lucide-react";
 import { Drawer } from "vaul";
@@ -66,6 +67,7 @@ interface MobileCoachBubbleProps {
   onShowFollowUp: (move: AnalyzedMove) => void;
   onStartRetry: (move: AnalyzedMove) => void;
   onOpenReport?: () => void;
+  onShareMoveCard?: (move: AnalyzedMove) => void;
 }
 
 export const MobileCoachBubble = memo(function MobileCoachBubble({
@@ -87,6 +89,7 @@ export const MobileCoachBubble = memo(function MobileCoachBubble({
   onShowFollowUp,
   onStartRetry,
   onOpenReport,
+  onShareMoveCard,
 }: MobileCoachBubbleProps) {
   const { language, isRtl, t } = useLanguage();
   const persona = getCoachPersona(selectedCoachId);
@@ -410,7 +413,7 @@ export const MobileCoachBubble = memo(function MobileCoachBubble({
                     {persona.titleBadge}
                   </span>
                   <Drawer.Title className="text-sm font-bold text-white truncate">
-                    {persona.name[language].replace(/^GM\s+/i, "")}
+                    {persona.name[language].replace(/^(?:GM|IM|FM|NM|WGM|WIM)\s+/i, "")}
                   </Drawer.Title>
                   <CoachCountryFlag
                     countryCode={persona.countryCode}
@@ -603,6 +606,21 @@ export const MobileCoachBubble = memo(function MobileCoachBubble({
                     >
                       <FastForward className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                       <span>{t("coach.showSequence")}</span>
+                    </button>
+                  )}
+
+                  {onShareMoveCard && (
+                    <button
+                      type="button"
+                      data-testid="mobile-coach-share-btn"
+                      onClick={() => {
+                        setSheetOpen(false);
+                        onShareMoveCard(analyzedMove);
+                      }}
+                      className="px-3 py-2 rounded-lg bg-[#26C2A3]/18 border border-[#26C2A3]/45 text-xs font-bold text-[#5EEAD4] flex items-center gap-1.5"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>{t("shareCard.moveAction")}</span>
                     </button>
                   )}
                 </div>

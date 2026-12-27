@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="mirqabBgGlow" cx="50%" cy="38%" r="62%">
+      <stop offset="0%" stop-color="#293424" />
+      <stop offset="100%" stop-color="#21201d" />
+    </radialGradient>
+    <linearGradient id="mirqabBeam" x1="108" y1="318" x2="404" y2="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#81B64C" />
+      <stop offset="100%" stop-color="#14B8A6" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#mirqabBgGlow)" />
+  <rect
+    x="22"
+    y="22"
+    width="468"
+    height="468"
+    rx="96"
+    stroke="#81B64C"
+    stroke-opacity="0.32"
+    stroke-width="8"
+  />
+  <!-- White geometric rook silhouette -->
+  <path
+    d="M156 128H198V164H234V128H278V164H314V128H356V208L326 240V348L358 386H154L186 348V240L156 208V128Z"
+    fill="#F3F4F6"
+  />
+  <!-- Emerald base trim -->
+  <rect x="164" y="348" width="184" height="10" rx="5" fill="#81B64C" fill-opacity="0.45" />
+  <!-- Mirqab emerald-teal observation beam -->
+  <path
+    d="M96 312L408 179"
+    stroke="url(#mirqabBeam)"
+    stroke-width="26"
+    stroke-linecap="round"
+  />
+  <circle cx="408" cy="179" r="24" fill="#81B64C" />
+  <circle cx="408" cy="179" r="10.5" fill="#F3F4F6" />
+</svg>

@@ -127,6 +127,11 @@ import {
 } from "@/lib/puzzleValidation";
 import { PuzzleAnalysisModal } from "./PuzzleAnalysisModal";
 import { PuzzleTrainerModal } from "./PuzzleTrainerModal";
+import { ShareCardModal } from "@/components/common/ShareCardModal";
+import {
+  detectShareSourcePlatform,
+  type MoveSpotlightSharePayload,
+} from "@/lib/shareCardGenerator";
 
 const LazyPuzzleRushView = React.lazy(() =>
   import("./PuzzleRushView").then((m) => ({ default: m.PuzzleRushView }))
@@ -147,6 +152,8 @@ interface PuzzlesViewProps {
   animationsEnabled: boolean;
   showCoordinates: boolean;
   isSignedIn: boolean;
+  playerName?: string;
+  playerAvatarUrl?: string | null;
   puzzleActivity?: PuzzleActivityState;
   rushStats?: PuzzleRushStats;
   initialThemeId?: string | null;
@@ -293,6 +300,8 @@ export function PuzzlesView({
   animationsEnabled,
   showCoordinates,
   isSignedIn,
+  playerName,
+  playerAvatarUrl,
   puzzleActivity,
   rushStats,
   initialThemeId,
@@ -720,6 +729,8 @@ export function PuzzlesView({
   const [moveClassification, setMoveClassification] =
     useState<MoveClassification | null>(null);
   const [ratedThisPuzzle, setRatedThisPuzzle] = useState(false);
+  const [shareCardPayload, setShareCardPayload] =
+    useState<MoveSpotlightSharePayload | null>(null);
 
   const wrongSnapTimerRef = useRef<number | null>(null);
   const replyTimerRef = useRef<number | null>(null);
@@ -1695,6 +1706,8 @@ export function PuzzlesView({
           soundEnabled={soundEnabled}
           animationsEnabled={animationsEnabled}
           showCoordinates={showCoordinates}
+          playerName={playerName}
+          playerAvatarUrl={playerAvatarUrl}
           onSaveStats={handleSaveRushStats}
           onExit={() => setRushMode(null)}
         />
@@ -1754,6 +1767,49 @@ export function PuzzlesView({
       } else {
         toast.success(t("puzzles.shareCopied"));
       }
+    };
+
+    const handleOpenSolvedShareCard = () => {
+      const playerTokenIdx = Math.max(0, solutionSanTokens.length - (solutionSanTokens.length % 2 === 1 ? 1 : 2));
+      const winningSan =
+        solutionSanTokens[playerTokenIdx] ??
+        lastSolutionMoveSan ??
+        "!";
+      const finalUciIdx = Math.min(
+        Math.max(0, activeSetup.solutionMoves.length - 1),
+        playerTokenIdx
+      );
+      const uciPair = parseUciPair(activeSetup.solutionMoves[finalUciIdx]);
+      const finalFrom = lastMove?.from ?? uciPair?.from ?? "e2";
+      const finalTo = lastMove?.to ?? uciPair?.to ?? "e4";
+      const isMate = winningSan.includes("#");
+
+      const themeTitle = primaryThemeMeta
+        ? getLocalizedCopy(primaryThemeMeta.title, language)
+        : t("puzzles.title");
+
+      setShareCardPayload({
+        template: "move",
+        fenAfter: boardFen || activeSetup.startFen,
+        from: finalFrom,
+        to: finalTo,
+        san: winningSan,
+        color: activeSetup.playerColor,
+        classification: isMate ? "brilliant" : "best",
+        isCheckmate: isMate,
+        isPuzzleSolved: true,
+        evalLabel: ratingDelta !== null ? (ratingDelta >= 0 ? `+${ratingDelta}` : `${ratingDelta}`) : `${activePuzzle.rating}`,
+        playerName: playerName?.trim() || t("app.name"),
+        avatarUrl: playerAvatarUrl ?? null,
+        subtitle: `${themeTitle} · ${activePuzzle.rating}`,
+        tacticalTag: isMate ? `${themeTitle} · ${t("shareCard.moveTitleCheckmate")}` : themeTitle,
+        dateLabel: `#${activePuzzle.rating}`,
+        sourcePlatform: detectShareSourcePlatform({ source: activePuzzle.source }),
+        orientation: activeSetup.playerColor,
+        boardTheme: themeKey,
+        pieceStyle,
+        showCoordinates,
+      });
     };
 
     return (
@@ -2101,12 +2157,16 @@ export function PuzzlesView({
                     </button>
                     <button
                       type="button"
-                      onClick={handleSharePuzzle}
+                      onClick={isSolved ? handleOpenSolvedShareCard : handleSharePuzzle}
                       data-testid="puzzle-share-btn"
-                      className="min-h-[42px] px-3 py-2 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                      className={`min-h-[42px] px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                        isSolved
+                          ? "bg-[#26C2A3]/18 hover:bg-[#26C2A3]/28 border-[#26C2A3]/45 text-[#5EEAD4]"
+                          : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border-[var(--border-subtle)] text-white"
+                      }`}
                     >
                       <Share2 className="w-4 h-4 shrink-0" />
-                      <span>{t("puzzles.shareBtn")}</span>
+                      <span>{isSolved ? t("shareCard.resultAction") : t("puzzles.shareBtn")}</span>
                     </button>
                     <button
                       type="button"
@@ -2144,6 +2204,14 @@ export function PuzzlesView({
         >
           {t("attribution.openData")}
         </p>
+
+        <ShareCardModal
+          open={shareCardPayload !== null}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setShareCardPayload(null);
+          }}
+          payload={shareCardPayload}
+        />
 
         {/* Mobile Quick Theme Selector Drawer (vaul) */}
         <Drawer.Root open={themeDrawerOpen} onOpenChange={setThemeDrawerOpen}>

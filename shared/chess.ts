@@ -641,6 +641,7 @@ export interface CoachChatMessage {
 export interface CoachChatSession {
   id: "default";
   messages: CoachChatMessage[];
+  checklistStates?: Record<string, boolean>;
   updatedAt: string;
 }
 

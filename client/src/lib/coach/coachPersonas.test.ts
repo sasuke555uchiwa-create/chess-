@@ -399,4 +399,77 @@ describe("GM Ahmad Al-Khatib coach persona system", () => {
     expect(arPrompt).toContain("هيكارو ناكامورا");
     expect(arPrompt).toContain(getCoachSystemStylePrompt("hikaru_nakamura", "ar"));
   });
+
+  it("registers IM Levy Rozman with US flag, red IM badge, and all 24 bundled animation/poster assets", () => {
+    expect(sanitizeCoachId("levy_rozman")).toBe("levy_rozman");
+    const levy = COACH_PERSONAS.levy_rozman;
+
+    expect(levy.hasAvatarPack).toBe(true);
+    expect(levy.assetsBasePath).toBe("/coach/levy");
+    expect(levy.countryCode).toBe("US");
+    expect(levy.titleBadge).toBe("IM");
+    expect(levy.titleBadgeBgColor).toBe("#7A2629");
+
+    const publicDir = path.resolve(process.cwd(), "client/public");
+    const expectedAnims = [
+      "idle_calm",
+      "idle_blink",
+      "thinking",
+      "talking",
+      "happy",
+      "celebrate",
+      "proud",
+      "skeptical",
+      "concerned",
+      "facepalm",
+      "shocked",
+      "sad",
+    ];
+    for (const name of expectedAnims) {
+      expect(fs.existsSync(path.join(publicDir, `coach/levy/animations/${name}.webp`))).toBe(true);
+      expect(fs.existsSync(path.join(publicDir, `coach/levy/animations/posters/${name}.png`))).toBe(true);
+    }
+
+    const classes: MoveClassification[] = [
+      "brilliant",
+      "great",
+      "tricky",
+      "best",
+      "excellent",
+      "good",
+      "book",
+      "inaccuracy",
+      "mistake",
+      "miss",
+      "blunder",
+    ];
+    for (const cls of classes) {
+      const pres = getCoachPresentation({
+        classification: cls,
+        coachId: "levy_rozman",
+        basePath: "/coach",
+      });
+      expect(pres.image.startsWith("/coach/levy/animations/posters/")).toBe(true);
+      expect(fs.existsSync(path.join(publicDir, pres.image))).toBe(true);
+      expect(pres.animation?.startsWith("/coach/levy/animations/")).toBe(true);
+      expect(pres.animation?.endsWith(".webp")).toBe(true);
+      expect(fs.existsSync(path.join(publicDir, pres.animation!))).toBe(true);
+      expect(
+        getCoachPersonalityQuip({
+          coachId: "levy_rozman",
+          language: "ar",
+          event: null,
+          classification: cls,
+        })
+      ).toBeTruthy();
+    }
+
+    const arPrompt = buildCoachChatSystemInstruction({
+      profile: null,
+      language: "ar",
+      coachId: "levy_rozman",
+    });
+    expect(arPrompt).toContain("ليفي روزمان");
+    expect(arPrompt).toContain(getCoachSystemStylePrompt("levy_rozman", "ar"));
+  });
 });

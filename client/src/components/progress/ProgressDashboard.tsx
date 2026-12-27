@@ -6,6 +6,7 @@ import {
   BookOpen,
   Flame,
   Puzzle,
+  Share2,
   Sparkles,
   Target,
   TrendingUp,
@@ -46,6 +47,8 @@ import {
   type RadarAxisKey,
 } from "@/lib/progressAnalytics";
 
+import { ShareCardModal } from "@/components/common/ShareCardModal";
+
 export interface ProgressDashboardProps {
   language: AppLanguage;
   coachProfile: CoachPlayerProfile | null;
@@ -56,6 +59,8 @@ export interface ProgressDashboardProps {
   repertoireOverrides: Record<string, RepertoireCourseOverrides>;
   activityLog: ActivityLogState;
   linkedHandles?: Array<string | null | undefined>;
+  playerName?: string;
+  playerAvatarUrl?: string | null;
   onNavigateAnalyze: () => void;
   onNavigatePuzzles: () => void;
   onPracticeOpening: (courseId: string | null) => void;
@@ -98,6 +103,8 @@ export function ProgressDashboard({
   repertoireOverrides,
   activityLog,
   linkedHandles = [],
+  playerName,
+  playerAvatarUrl,
   onNavigateAnalyze,
   onNavigatePuzzles,
   onPracticeOpening,
@@ -107,6 +114,7 @@ export function ProgressDashboard({
   const prefersReducedMotion = useReducedMotion();
   const [trendMode, setTrendMode] = useState<"accuracy" | "rating">("accuracy");
   const [gamesScope, setGamesScope] = useState<"mine" | "all">("mine");
+  const [shareOpen, setShareOpen] = useState(false);
 
   const metrics = useMemo(
     () =>
@@ -239,6 +247,15 @@ export function ProgressDashboard({
           >
             <Puzzle className="w-3.5 h-3.5" />
             <span>{t("section.puzzles")}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="progress-share-radar-btn"
+            onClick={() => setShareOpen(true)}
+            className="px-3 py-1.5 rounded-lg border border-[#26C2A3]/45 bg-[#26C2A3]/16 hover:bg-[#26C2A3]/26 text-xs font-bold text-[#5EEAD4] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Share2 className="w-3.5 h-3.5 shrink-0" />
+            <span>{t("shareCard.radarAction")}</span>
           </button>
         </div>
       </header>
@@ -943,6 +960,31 @@ export function ProgressDashboard({
           </div>
         </div>
       </section>
+
+      <ShareCardModal
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        payload={{
+          template: "weekly_progress",
+          puzzleRating: metrics.puzzleRating,
+          puzzleRatingDelta: metrics.puzzleRatingDelta,
+          overallAccuracyPct: metrics.overallAccuracyPct,
+          dailyStreak: metrics.dailyStreak,
+          totalXp: metrics.totalXp,
+          openingScore:
+            metrics.radarAxes.find((a) => a.key === "opening")?.score ?? null,
+          middlegameScore:
+            metrics.radarAxes.find((a) => a.key === "middlegame")?.score ?? null,
+          endgameScore:
+            metrics.radarAxes.find((a) => a.key === "endgame")?.score ?? null,
+          rushBestBlitz3: metrics.rushBestBlitz3,
+          playerName:
+            playerName?.trim() ||
+            linkedHandles.find((h) => h && h.trim())?.trim() ||
+            t("app.name"),
+          avatarUrl: playerAvatarUrl ?? null,
+        }}
+      />
     </motion.div>
   );
 }

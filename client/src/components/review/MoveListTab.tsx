@@ -61,6 +61,7 @@ interface MoveListTabProps {
   onDeleteVariation?: (variationId: string) => void;
   onExitBranch?: () => void;
   onPlayFromHere?: () => void;
+  onShareMoveCard?: (move: AnalyzedMove) => void;
 }
 
 function formatResultLabel(
@@ -200,6 +201,7 @@ export const MoveListTab = memo(function MoveListTab({
   onDeleteVariation,
   onExitBranch,
   onPlayFromHere,
+  onShareMoveCard,
 }: MoveListTabProps) {
   const { language, t } = useLanguage();
   const variationsByAnchor = useMemo(() => {
@@ -320,6 +322,7 @@ export const MoveListTab = memo(function MoveListTab({
         onStartRetry={onStartRetry}
         onExitBranch={onExitBranch}
         onPlayFromHere={onPlayFromHere}
+        onShareMoveCard={onShareMoveCard}
       />
 
       {/* Evaluation Curve */}

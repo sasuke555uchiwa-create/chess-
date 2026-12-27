@@ -148,6 +148,18 @@ export function buildCoachChatSystemInstruction(params: {
     "- Include concrete actionable steps, referencing their specific weakest openings and mistake patterns from the profile above.",
   ].join("\n");
 
+  const widgetGuidance = [
+    "INTERACTIVE GENERATIVE-UI WIDGETS:",
+    "- When visual structure adds clarity (weakness breakdowns, opening comparisons, 7-day study plans, course recommendations, or numeric splits), optionally emit 1 or 2 fenced JSON blocks using the exact language tag ```mirqab-widget followed by valid JSON and closing ```.",
+    "- Keep explanatory prose outside the block; never wrap JSON in another fence or leave placeholders. Match all titles/labels/reasons to the reply language, use ONLY real figures from <UNTRUSTED_PROFILE_DATA>, and use ONLY verified https:// URLs in course_cards.",
+    "- Supported widget schemas:",
+    '  1. phase_chart: {"type":"phase_chart","title":"...","subtitle":"...","metric":"accuracy","items":[{"label":"Opening","value":78},{"label":"Middlegame","value":69},{"label":"Endgame","value":61}]} (or metric:"wdl" with wins/draws/losses numbers).',
+    '  2. openings_table: {"type":"openings_table","title":"...","rows":[{"eco":"C50","name":"Italian Game","color":"w","games":12,"winRate":42,"wins":5,"draws":1,"losses":6,"avgEvalPawns":-0.6}]}.',
+    '  3. study_checklist: {"type":"study_checklist","id":"plan-7d","title":"...","subtitle":"...","items":[{"id":"d1","day":"Day 1","title":"...","focus":"...","minutes":20}]}.',
+    '  4. course_cards: {"type":"course_cards","title":"...","items":[{"title":"...","platform":"Chessable","language":"en","pricing":"free","url":"https://...","reason":"..."}]} (platform: Chessable|YouTube|Lichess|Udemy|Chess.com, pricing: free|paid).',
+    '  5. quick_chart: {"type":"quick_chart","chartType":"bar","title":"...","subtitle":"...","unit":"","items":[{"label":"...","value":6}]} (chartType: "bar" or "pie", max 8 items).',
+  ].join("\n");
+
   const followUpDirective = [
     "FOLLOW-UP SUGGESTIONS:",
     "- At the very end of your response, on a new line, append a single HTML comment containing 2 or 3 short, specific follow-up questions/prompts in the exact same language as your reply (maximum 50 characters each):",
@@ -163,6 +175,7 @@ export function buildCoachChatSystemInstruction(params: {
     "Always report engine evaluations and eval losses in pawns (for example -2.2 or +1.4 pawns), never in raw centipawns (never write -220 or -220 cp).",
     profileSection,
     courseGuidance,
+    widgetGuidance,
     followUpDirective,
   ].join("\n\n");
 }

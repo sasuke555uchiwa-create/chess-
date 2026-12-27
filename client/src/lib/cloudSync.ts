@@ -1235,11 +1235,32 @@ export function sanitizeCoachChatForCloud(
       )
   );
 
-  return {
-    id: "default",
+  const rawChecklist =
+    session.checklistStates && typeof session.checklistStates === "object"
+      ? session.checklistStates
+      : undefined;
+  let safeChecklist: Record<string, boolean> | undefined;
+  if (rawChecklist) {
+    const entries = Object.entries(rawChecklist)
+      .filter(
+        ([k, v]) =>
+          typeof k === "string" &&
+          k.trim().length > 0 &&
+          k.length <= 80 &&
+          typeof v === "boolean"
+      )
+      .slice(0, 120);
+    if (entries.length > 0) {
+      safeChecklist = Object.fromEntries(entries);
+    }
+  }
+
+  return stripUndefined({
+    id: "default" as const,
     messages: safeMessages,
+    checklistStates: safeChecklist,
     updatedAt: String(session.updatedAt || new Date().toISOString()).slice(0, 64),
-  };
+  });
 }
 
 export async function fetchCloudCoachChat(

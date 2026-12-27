@@ -11,6 +11,7 @@ import {
   Flame,
   Infinity as InfinityIcon,
   RotateCcw,
+  Share2,
   Trophy,
   X,
   Zap,
@@ -42,6 +43,7 @@ import {
   selectNextRushPuzzle,
   type RushRunHistoryItem,
 } from "@/lib/puzzleRush";
+import { ShareCardModal } from "@/components/common/ShareCardModal";
 
 interface PuzzleRushViewProps {
   mode: PuzzleRushMode;
@@ -53,6 +55,8 @@ interface PuzzleRushViewProps {
   soundEnabled: boolean;
   animationsEnabled: boolean;
   showCoordinates: boolean;
+  playerName?: string;
+  playerAvatarUrl?: string | null;
   onSaveStats: (nextStats: PuzzleRushStats) => void;
   onExit: () => void;
 }
@@ -101,6 +105,8 @@ export function PuzzleRushView({
   soundEnabled,
   animationsEnabled,
   showCoordinates,
+  playerName,
+  playerAvatarUrl,
   onSaveStats,
   onExit,
 }: PuzzleRushViewProps) {
@@ -120,6 +126,7 @@ export function PuzzleRushView({
   const [runHistory, setRunHistory] = useState<RushRunHistoryItem[]>([]);
   const [reviewIndex, setReviewIndex] = useState<number | null>(null);
   const [reviewStep, setReviewStep] = useState(0);
+  const [shareOpen, setShareOpen] = useState(false);
 
   // Active puzzle state
   const [currentPuzzle, setCurrentPuzzle] = useState<UnifiedPuzzle | null>(null);
@@ -255,6 +262,7 @@ export function PuzzleRushView({
     setRunHistory([]);
     setReviewIndex(null);
     setReviewStep(0);
+    setShareOpen(false);
     setFlashState(null);
     setPhase("playing");
 
@@ -844,6 +852,16 @@ export function PuzzleRushView({
 
             <button
               type="button"
+              data-testid="puzzle-rush-share-btn"
+              onClick={() => setShareOpen(true)}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#26C2A3]/18 hover:bg-[#26C2A3]/28 border border-[#26C2A3]/45 text-[#5EEAD4] text-sm font-extrabold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Share2 className="w-4 h-4 shrink-0" />
+              <span>{t("shareCard.resultAction")}</span>
+            </button>
+
+            <button
+              type="button"
               data-testid="puzzle-rush-back-hub"
               onClick={onExit}
               className="flex-1 min-w-[140px] min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors"
@@ -853,6 +871,22 @@ export function PuzzleRushView({
             </button>
           </div>
         </div>
+
+        <ShareCardModal
+          open={shareOpen}
+          onOpenChange={setShareOpen}
+          payload={{
+            template: "puzzle_rush",
+            mode,
+            score,
+            bestStreak,
+            personalBest: personalBestForMode,
+            isNewRecord,
+            endReason,
+            playerName: playerName?.trim() || t("app.name"),
+            avatarUrl: playerAvatarUrl ?? null,
+          }}
+        />
       </div>
     );
   }

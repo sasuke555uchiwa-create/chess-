@@ -5,6 +5,7 @@ import { Toaster } from "sonner";
 import type { AppLanguage } from "../../shared/chess";
 import { AuthProvider } from "./contexts/AuthContext";
 import { LanguageProvider, useLanguage } from "./contexts/LanguageContext";
+import { OfflineIndicator } from "./components/layout/PWAInstallControl";
 import Home from "./pages/Home";
 
 const ERROR_COPY: Record<
@@ -157,6 +158,7 @@ function AppContent() {
             },
           }}
         />
+        <OfflineIndicator />
         <Switch>
           <Route path="/" component={Home} />
           <Route component={Home} />

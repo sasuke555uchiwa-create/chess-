@@ -45,6 +45,7 @@ import {
   type StudioPreferences,
 } from "@/lib/preferences";
 import { ChessPieceSvg } from "@/components/ChessPieces";
+import { PWAInstallButton } from "@/components/layout/PWAInstallControl";
 
 interface SettingsModalProps {
   prefs: StudioPreferences;
@@ -189,6 +190,9 @@ export function SettingsModal({
         </span>
       </div>
 
+      {/* Standalone PWA Install / Status Row */}
+      <PWAInstallButton variant="settings" />
+
       {/* Language Selector */}
       <div className="space-y-1.5">
         <label className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
@@ -276,7 +280,7 @@ export function SettingsModal({
                       {persona.titleBadge}
                     </span>
                     <span className="text-xs font-bold truncate">
-                      {persona.name[language].replace(/^GM\s+/i, "")}
+                      {persona.name[language].replace(/^(?:GM|IM|FM|NM|WGM|WIM)\s+/i, "")}
                     </span>
                     <CoachCountryFlag
                       countryCode={persona.countryCode}

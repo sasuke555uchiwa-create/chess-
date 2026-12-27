@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Send,
   Sparkles,
+  Square,
   Swords,
   Target,
   Trash2,
@@ -56,6 +57,20 @@ import {
   splitBidiChessSegments,
   stripFollowUpMarkerForDisplay,
 } from "./coachMarkdownUtils";
+import {
+  CoachWidgetRenderer,
+  WidgetStreamingSkeleton,
+} from "./CoachWidgets";
+import {
+  getMatchingSlashCommands,
+  mergeLocalAndSessionChecklists,
+  parseMessageWithWidgets,
+  readLocalCoachChecklists,
+  sanitizeChecklistMap,
+  saveLocalCoachChecklists,
+  stripPendingWidgetFencesForSave,
+  type SlashCommandDef,
+} from "./coachWidgetUtils";
 
 interface SpeechRecognitionInstanceLike {
   lang: string;
@@ -234,24 +249,51 @@ const MARKDOWN_COMPONENTS: Components = {
 function CoachMessageBody({
   text,
   streaming = false,
+  checklistStates,
+  onToggleChecklistItem,
+  onTrainOpening,
 }: {
   text: string;
   streaming?: boolean;
+  checklistStates: Record<string, boolean>;
+  onToggleChecklistItem?: (key: string, nextChecked: boolean) => void;
+  onTrainOpening?: (eco: string, openingName: string) => void;
 }) {
-  const displayText = useMemo(
-    () => stripFollowUpMarkerForDisplay(text),
-    [text]
+  const segments = useMemo(
+    () => parseMessageWithWidgets(text, streaming),
+    [text, streaming]
   );
+
+  const hasPending = segments.some((s) => s.kind === "widget_pending");
 
   return (
     <div className="space-y-2.5 coach-markdown-body">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={MARKDOWN_COMPONENTS}
-      >
-        {displayText}
-      </ReactMarkdown>
-      {streaming && (
+      {segments.map((seg, idx) => {
+        if (seg.kind === "widget") {
+          return (
+            <CoachWidgetRenderer
+              key={seg.rawKey}
+              widget={seg.widget}
+              checklistStates={checklistStates}
+              onToggleChecklistItem={onToggleChecklistItem}
+              onTrainOpening={onTrainOpening}
+            />
+          );
+        }
+        if (seg.kind === "widget_pending") {
+          return <WidgetStreamingSkeleton key={`pending-${idx}`} />;
+        }
+        return (
+          <ReactMarkdown
+            key={`md-${idx}`}
+            remarkPlugins={[remarkGfm]}
+            components={MARKDOWN_COMPONENTS}
+          >
+            {seg.text}
+          </ReactMarkdown>
+        );
+      })}
+      {streaming && !hasPending && (
         <span
           data-testid="coach-streaming-cursor"
           aria-hidden="true"
@@ -547,12 +589,24 @@ export function AiCoachChat({
     budget: "any",
   });
   const [inputText, setInputText] = useState("");
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const [slashActiveIdx, setSlashActiveIdx] = useState(0);
   const [isSending, setIsSending] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [streamStage, setStreamStage] = useState<
+    "reading_profile" | "designing_reply" | null
+  >(null);
   const [streamingReply, setStreamingReply] = useState<{
     id: string;
     text: string;
   } | null>(null);
+  const [checklistStates, setChecklistStates] = useState<Record<string, boolean>>(
+    () =>
+      mergeLocalAndSessionChecklists(
+        readLocalCoachChecklists(),
+        chatSession.checklistStates
+      )
+  );
   const [chatError, setChatError] = useState<string | null>(null);
   const [chatErrorCode, setChatErrorCode] = useState<CoachErrorCode | null>(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
@@ -562,10 +616,18 @@ export function AiCoachChat({
   const latestAssistantMsgRef = useRef<HTMLDivElement | null>(null);
   const prevMsgCountRef = useRef(0);
   const hadStreamingRef = useRef(false);
+  const isNearBottomRef = useRef(true);
   const chatAbortRef = useRef<AbortController | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
   const requestEpochRef = useRef(0);
   const isSendingRef = useRef(false);
+  const streamTargetRef = useRef("");
+  const streamDisplayedLenRef = useRef(0);
+  const streamIdRef = useRef<string | null>(null);
+  const streamRafRef = useRef<number | null>(null);
+  const streamStageTimerRef = useRef<number | null>(null);
+  const activeNextMessagesRef = useRef<CoachChatMessage[]>([]);
+  const checklistStatesRef = useRef<Record<string, boolean>>(checklistStates);
 
   const SpeechRecognitionCtor = useMemo<SpeechRecognitionCtorLike | null>(() => {
     if (typeof window === "undefined") return null;
@@ -609,48 +671,159 @@ export function AiCoachChat({
   }, [inputText]);
 
   useEffect(() => {
+    checklistStatesRef.current = checklistStates;
+  }, [checklistStates]);
+
+  useEffect(() => {
+    if (!chatSession.checklistStates) return;
+    setChecklistStates((prev) => {
+      const merged = mergeLocalAndSessionChecklists(
+        prev,
+        chatSession.checklistStates
+      );
+      const prevKeys = Object.keys(prev);
+      const nextKeys = Object.keys(merged);
+      if (
+        prevKeys.length === nextKeys.length &&
+        nextKeys.every((k) => prev[k] === merged[k])
+      ) {
+        return prev;
+      }
+      saveLocalCoachChecklists(merged);
+      return merged;
+    });
+  }, [chatSession.checklistStates]);
+
+  const matchingSlashCommands = useMemo(
+    () => (isSending || slashDismissed ? [] : getMatchingSlashCommands(inputText)),
+    [inputText, isSending, slashDismissed]
+  );
+
+  useEffect(() => {
+    setSlashActiveIdx(0);
+  }, [inputText]);
+
+  const cancelTypewriter = () => {
+    if (streamRafRef.current !== null) {
+      window.cancelAnimationFrame(streamRafRef.current);
+      streamRafRef.current = null;
+    }
+    if (streamStageTimerRef.current !== null) {
+      window.clearTimeout(streamStageTimerRef.current);
+      streamStageTimerRef.current = null;
+    }
+  };
+
+  const ensureTypewriterRunning = (epoch: number) => {
+    if (streamRafRef.current !== null) return;
+    const step = () => {
+      if (epoch !== requestEpochRef.current) {
+        streamRafRef.current = null;
+        return;
+      }
+      const target = streamTargetRef.current;
+      const cur = streamDisplayedLenRef.current;
+      const backlog = target.length - cur;
+      if (backlog > 0) {
+        // Reveal ~3–6 chars/frame smoothly; move faster through hidden widget JSON fences
+        const tailBefore = target.slice(Math.max(0, cur - 18), cur + 32).toLowerCase();
+        const openFenceIdx = target.lastIndexOf("```mirqab-widget", cur);
+        const closeFenceIdx =
+          openFenceIdx !== -1 ? target.indexOf("```", openFenceIdx + 16) : -1;
+        const insideWidgetFence =
+          openFenceIdx !== -1 && (closeFenceIdx === -1 || cur < closeFenceIdx + 3);
+        const stepSize = insideWidgetFence
+          ? Math.min(backlog, 32)
+          : tailBefore.includes("```mirqab-widget")
+            ? Math.min(backlog, 16)
+            : backlog > 180
+              ? Math.min(backlog, 14)
+              : backlog > 80
+                ? 6
+                : Math.min(backlog, 4);
+        const nextLen = cur + stepSize;
+        streamDisplayedLenRef.current = nextLen;
+        if (streamIdRef.current) {
+          setStreamingReply({
+            id: streamIdRef.current,
+            text: target.slice(0, nextLen),
+          });
+        }
+        streamRafRef.current = window.requestAnimationFrame(step);
+      } else {
+        streamRafRef.current = null;
+      }
+    };
+    streamRafRef.current = window.requestAnimationFrame(step);
+  };
+
+  useEffect(() => {
     if (dedupedMessages.length !== chatSession.messages.length) {
       onUpdateChat({
         id: "default",
         messages: dedupedMessages,
+        checklistStates: checklistStatesRef.current,
         updatedAt: new Date().toISOString(),
       });
     }
   }, [dedupedMessages, chatSession.messages.length, onUpdateChat]);
 
+  const handleMessagesScroll = () => {
+    const el = messagesScrollRef.current;
+    if (!el) return;
+    isNearBottomRef.current =
+      el.scrollHeight - el.scrollTop - el.clientHeight <= 80;
+  };
+
   useEffect(() => {
     const prevCount = prevMsgCountRef.current;
     const nextCount = dedupedMessages.length;
-    const streamingJustStarted =
-      Boolean(streamingReply) && !hadStreamingRef.current;
-    hadStreamingRef.current = Boolean(streamingReply);
+    const streamingNow = Boolean(streamingReply);
+    const streamingJustStarted = streamingNow && !hadStreamingRef.current;
+    hadStreamingRef.current = streamingNow;
     prevMsgCountRef.current = nextCount;
 
     const container = messagesScrollRef.current;
     if (!container) return;
 
-    const scrollChildTopInsideMessages = (target: HTMLElement | null) => {
-      if (!target) return;
-      const cRect = container.getBoundingClientRect();
-      const tRect = target.getBoundingClientRect();
-      const nextTop = container.scrollTop + (tRect.top - cRect.top) - 10;
-      container.scrollTo({ top: Math.max(0, nextTop), behavior: "smooth" });
-    };
+    // During active streaming, ONLY follow the stream when already within 80px of bottom
+    if (streamingNow && !streamingJustStarted) {
+      if (isNearBottomRef.current) {
+        container.scrollTop = container.scrollHeight;
+      }
+      return;
+    }
 
-    if (streamingJustStarted && latestAssistantMsgRef.current) {
-      scrollChildTopInsideMessages(latestAssistantMsgRef.current);
+    if (streamingJustStarted) {
+      if (isNearBottomRef.current) {
+        container.scrollTo({
+          top: container.scrollHeight,
+          behavior: "smooth",
+        });
+      }
       return;
     }
 
     if (nextCount > prevCount) {
       const lastMsg = dedupedMessages[nextCount - 1];
-      if (lastMsg?.role === "assistant" && latestAssistantMsgRef.current) {
-        scrollChildTopInsideMessages(latestAssistantMsgRef.current);
+      if (lastMsg?.role === "user") {
+        isNearBottomRef.current = true;
+        container.scrollTo({
+          top: container.scrollHeight,
+          behavior: "smooth",
+        });
         return;
       }
+      if (isNearBottomRef.current) {
+        container.scrollTo({
+          top: container.scrollHeight,
+          behavior: "smooth",
+        });
+      }
+      return;
     }
 
-    if (nextCount > prevCount || chatError) {
+    if (chatError && isNearBottomRef.current) {
       container.scrollTo({
         top: container.scrollHeight,
         behavior: "smooth",
@@ -662,6 +835,7 @@ export function AiCoachChat({
     return () => {
       requestEpochRef.current += 1;
       isSendingRef.current = false;
+      cancelTypewriter();
       chatAbortRef.current?.abort();
       try {
         recognitionRef.current?.abort?.();
@@ -724,6 +898,61 @@ export function AiCoachChat({
     }
   };
 
+  const handleToggleChecklistItem = (key: string, nextChecked: boolean) => {
+    const next = sanitizeChecklistMap({
+      ...checklistStatesRef.current,
+      [key]: nextChecked,
+    });
+    checklistStatesRef.current = next;
+    setChecklistStates(next);
+    saveLocalCoachChecklists(next);
+    onUpdateChat({
+      id: "default",
+      messages: dedupedMessages,
+      checklistStates: next,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleStopStreaming = () => {
+    if (!isSending && !isSendingRef.current) return;
+    requestEpochRef.current += 1;
+    cancelTypewriter();
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+
+    const displayed = streamTargetRef.current.slice(
+      0,
+      streamDisplayedLenRef.current
+    );
+    const partialText = stripPendingWidgetFencesForSave(
+      displayed || streamingReply?.text || ""
+    );
+
+    isSendingRef.current = false;
+    setIsSending(false);
+    setStreamStage(null);
+    setStreamingReply(null);
+    streamTargetRef.current = "";
+    streamDisplayedLenRef.current = 0;
+    streamIdRef.current = null;
+
+    if (partialText) {
+      const assistantMsg: CoachChatMessage = {
+        id: nanoid(8),
+        role: "assistant",
+        text: partialText,
+        createdAt: new Date().toISOString(),
+      };
+      onUpdateChat({
+        id: "default",
+        messages: [...activeNextMessagesRef.current, assistantMsg],
+        checklistStates: checklistStatesRef.current,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  };
+
   const sendMessage = async (
     rawMessage: string,
     options?: { isRetry?: boolean; overrideFilters?: CoachCourseFilter }
@@ -732,10 +961,17 @@ export function AiCoachChat({
     if (!trimmed || isSending || isSendingRef.current) return;
 
     isSendingRef.current = true;
+    isNearBottomRef.current = true;
+    cancelTypewriter();
+    streamTargetRef.current = "";
+    streamDisplayedLenRef.current = 0;
+    streamIdRef.current = null;
     setChatError(null);
     setChatErrorCode(null);
     setLastFailedPrompt(null);
     setStreamingReply(null);
+    setStreamStage("reading_profile");
+    setSlashDismissed(false);
 
     const priorMessages = dedupedMessages;
     const now = new Date().toISOString();
@@ -758,10 +994,12 @@ export function AiCoachChat({
       onUpdateChat({
         id: "default",
         messages: nextMessages,
+        checklistStates: checklistStatesRef.current,
         updatedAt: now,
       });
       setInputText("");
     }
+    activeNextMessagesRef.current = nextMessages;
 
     // Do not include the pending trailing user turn in `history`; server appends `message`.
     const historyForRequest =
@@ -776,6 +1014,17 @@ export function AiCoachChat({
     const controller = new AbortController();
     chatAbortRef.current = controller;
     const myEpoch = ++requestEpochRef.current;
+
+    streamStageTimerRef.current = window.setTimeout(() => {
+      if (
+        myEpoch === requestEpochRef.current &&
+        streamTargetRef.current.length === 0
+      ) {
+        setStreamStage((prev) =>
+          prev === "reading_profile" ? "designing_reply" : prev
+        );
+      }
+    }, 900);
 
     let timedOut = false;
     const timeoutId = window.setTimeout(() => {
@@ -812,6 +1061,7 @@ export function AiCoachChat({
 
       if (res.ok && contentType.includes("text/event-stream") && res.body) {
         const streamId = nanoid(8);
+        streamIdRef.current = streamId;
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
@@ -828,6 +1078,7 @@ export function AiCoachChat({
           if (!rawJson) return;
           let evt: {
             type?: string;
+            stage?: string;
             text?: string;
             reply?: string;
             citations?: CoachChatCitation[];
@@ -841,10 +1092,22 @@ export function AiCoachChat({
             return;
           }
 
-          if (evt.type === "delta" && typeof evt.text === "string" && evt.text) {
+          if (evt.type === "stage") {
+            if (myEpoch === requestEpochRef.current && !controller.signal.aborted) {
+              if (evt.stage === "reading_profile" || evt.stage === "designing_reply") {
+                setStreamStage(evt.stage);
+              }
+            }
+          } else if (evt.type === "delta" && typeof evt.text === "string" && evt.text) {
             accumulated += evt.text;
             if (myEpoch === requestEpochRef.current && !controller.signal.aborted) {
-              setStreamingReply({ id: streamId, text: accumulated });
+              streamTargetRef.current = accumulated;
+              if (streamStageTimerRef.current !== null) {
+                window.clearTimeout(streamStageTimerRef.current);
+                streamStageTimerRef.current = null;
+              }
+              setStreamStage(null);
+              ensureTypewriterRunning(myEpoch);
             }
           } else if (evt.type === "done") {
             finalReply =
@@ -927,8 +1190,14 @@ export function AiCoachChat({
         return;
       }
 
+      cancelTypewriter();
       const cleanedFinalReply = stripFollowUpMarkerForDisplay(finalReply).trim();
       setStreamingReply(null);
+      setStreamStage(null);
+      streamTargetRef.current = "";
+      streamDisplayedLenRef.current = 0;
+      streamIdRef.current = null;
+
       const assistantMsg: CoachChatMessage = {
         id: nanoid(8),
         role: "assistant",
@@ -941,11 +1210,14 @@ export function AiCoachChat({
       onUpdateChat({
         id: "default",
         messages: [...nextMessages, assistantMsg],
+        checklistStates: checklistStatesRef.current,
         updatedAt: new Date().toISOString(),
       });
     } catch (err) {
       if (myEpoch !== requestEpochRef.current) return;
+      cancelTypewriter();
       setStreamingReply(null);
+      setStreamStage(null);
       if (err instanceof DOMException && err.name === "AbortError") {
         if (timedOut) {
           setChatError(t("coach2.chat.errorTimeout"));
@@ -968,15 +1240,33 @@ export function AiCoachChat({
         chatAbortRef.current = null;
       }
       if (myEpoch === requestEpochRef.current) {
+        cancelTypewriter();
         isSendingRef.current = false;
         setIsSending(false);
+        setStreamStage(null);
         setStreamingReply(null);
       }
     }
   };
 
+  const handleSelectSlashCommand = (cmd: SlashCommandDef) => {
+    if (cmd.id === "course") {
+      setFiltersOpen(true);
+    }
+    setInputText("");
+    setSlashDismissed(true);
+    void sendMessage(t(cmd.promptKey));
+  };
+
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (matchingSlashCommands.length > 0) {
+      const picked = matchingSlashCommands[Math.min(slashActiveIdx, matchingSlashCommands.length - 1)];
+      if (picked && inputText.trim().toLowerCase() === picked.command.toLowerCase()) {
+        handleSelectSlashCommand(picked);
+        return;
+      }
+    }
     void sendMessage(inputText);
   };
 
@@ -992,10 +1282,15 @@ export function AiCoachChat({
 
   const handleClearChat = () => {
     requestEpochRef.current += 1;
+    cancelTypewriter();
     isSendingRef.current = false;
     chatAbortRef.current?.abort();
     chatAbortRef.current = null;
+    streamTargetRef.current = "";
+    streamDisplayedLenRef.current = 0;
+    streamIdRef.current = null;
     setIsSending(false);
+    setStreamStage(null);
     setStreamingReply(null);
     setChatError(null);
     setChatErrorCode(null);
@@ -1003,6 +1298,7 @@ export function AiCoachChat({
     onUpdateChat({
       id: "default",
       messages: [],
+      checklistStates: checklistStatesRef.current,
       updatedAt: new Date().toISOString(),
     });
   };
@@ -1098,7 +1394,7 @@ export function AiCoachChat({
                     {activePersona.titleBadge}
                   </span>
                   <h2 className="text-[13px] font-bold text-white truncate">
-                    {activePersona.name[language].replace(/^GM\s+/i, "")}
+                    {activePersona.name[language].replace(/^(?:GM|IM|FM|NM|WGM|WIM)\s+/i, "")}
                   </h2>
                   <CoachCountryFlag
                     countryCode={activePersona.countryCode}
@@ -1129,7 +1425,7 @@ export function AiCoachChat({
                     {activePersona.titleBadge}
                   </span>
                   <h2 className="text-base font-bold text-white truncate">
-                    {activePersona.name[language].replace(/^GM\s+/i, "")}
+                    {activePersona.name[language].replace(/^(?:GM|IM|FM|NM|WGM|WIM)\s+/i, "")}
                   </h2>
                   <CoachCountryFlag
                     countryCode={activePersona.countryCode}
@@ -1714,6 +2010,7 @@ export function AiCoachChat({
         {/* Message List */}
         <div
           ref={messagesScrollRef}
+          onScroll={handleMessagesScroll}
           data-testid="coach-chat-messages"
           className="p-3 sm:p-5 space-y-3 sm:space-y-4 flex-1 min-h-0 overflow-y-auto"
         >
@@ -1789,7 +2086,12 @@ export function AiCoachChat({
                       </p>
                     ) : (
                       <>
-                        <CoachMessageBody text={msg.text} />
+                        <CoachMessageBody
+                          text={msg.text}
+                          checklistStates={checklistStates}
+                          onToggleChecklistItem={handleToggleChecklistItem}
+                          onTrainOpening={() => onOpenLearn()}
+                        />
 
                         {citedGames.length > 0 && (
                           <div
@@ -1862,7 +2164,13 @@ export function AiCoachChat({
                 />
               )}
               <div className="max-w-[90%] sm:max-w-[80%] rounded-xl px-4 py-3 space-y-2 bg-[var(--surface-2)]/70 border border-[#26C2A3]/45 text-[var(--text-secondary)]">
-                <CoachMessageBody text={streamingReply.text} streaming />
+                <CoachMessageBody
+                  text={streamingReply.text}
+                  streaming
+                  checklistStates={checklistStates}
+                  onToggleChecklistItem={handleToggleChecklistItem}
+                  onTrainOpening={() => onOpenLearn()}
+                />
               </div>
             </div>
           )}
@@ -1879,11 +2187,15 @@ export function AiCoachChat({
                   event="waiting_analysis"
                 />
               )}
-              <div className="rounded-xl bg-[var(--surface-2)]/70 border border-[var(--border-subtle)] px-4 py-3 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                <Loader2 className="w-4 h-4 text-[#26C2A3] animate-spin shrink-0" />
+              <div
+                data-testid="coach-stream-stage-pill"
+                className="rounded-xl bg-[var(--surface-2)]/80 border border-[#26C2A3]/35 px-3.5 py-2.5 flex items-center gap-2 text-xs font-medium text-[#D1FAE5]"
+              >
+                <Loader2 className="w-3.5 h-3.5 text-[#26C2A3] animate-spin shrink-0" />
                 <span>
-                  {activePersona.eventQuips.waiting_analysis?.[language] ||
-                    t("coach2.chat.thinking")}
+                  {streamStage === "designing_reply"
+                    ? t("coach2.stream.designingReply")
+                    : t("coach2.stream.readingProfile")}
                 </span>
               </div>
             </div>
@@ -1979,64 +2291,164 @@ export function AiCoachChat({
                 )}
           </div>
 
-          <form onSubmit={handleFormSubmit} className="flex items-end gap-1.5 sm:gap-2">
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void sendMessage(inputText);
-                }
-              }}
-              disabled={isSending}
-              placeholder={t("coach2.chat.inputPlaceholder")}
-              data-testid="coach-chat-input"
-              className="flex-1 min-w-0 min-h-[40px] max-h-24 resize-none overflow-y-auto rounded-xl bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none px-3 py-2 text-xs sm:text-sm leading-5 text-white placeholder:text-[var(--text-muted)] disabled:opacity-60"
-            />
-
-            {SpeechRecognitionCtor && (
-              <button
-                type="button"
-                disabled={isSending}
-                onClick={handleToggleVoiceInput}
-                data-testid="coach-voice-mic"
-                aria-pressed={isListening}
-                aria-label={
-                  isListening ? t("coach2.voice.stop") : t("coach2.voice.start")
-                }
-                title={
-                  isListening ? t("coach2.voice.stop") : t("coach2.voice.start")
-                }
-                className={`h-10 w-10 rounded-xl border flex items-center justify-center shrink-0 transition-colors disabled:opacity-50 ${
-                  isListening
-                    ? "bg-[#EF4444]/20 border-[#EF4444]/60 text-[#FCA5A5] animate-pulse"
-                    : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white"
-                }`}
+          <div className="relative">
+            {matchingSlashCommands.length > 0 && (
+              <div
+                role="listbox"
+                aria-label={t("coach2.slash.heading")}
+                data-testid="coach-slash-menu"
+                className="absolute bottom-full inset-x-0 mb-2 z-30 rounded-xl bg-[#21201d] border border-[#26C2A3]/40 shadow-2xl overflow-hidden"
               >
-                {isListening ? (
-                  <MicOff className="w-4 h-4 shrink-0" />
-                ) : (
-                  <Mic className="w-4 h-4 shrink-0" />
-                )}
-              </button>
+                <div className="px-3.5 py-2 bg-[#1B1A17] border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase tracking-wider text-[#6EE7B7]">
+                  {t("coach2.slash.heading")}
+                </div>
+                <ul className="divide-y divide-[var(--border-subtle)]/40 max-h-56 overflow-y-auto">
+                  {matchingSlashCommands.map((cmd, idx) => {
+                    const active = idx === slashActiveIdx;
+                    return (
+                      <li key={cmd.id}>
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          data-testid={`coach-slash-option-${cmd.id}`}
+                          onMouseEnter={() => setSlashActiveIdx(idx)}
+                          onClick={() => handleSelectSlashCommand(cmd)}
+                          className={`w-full px-3 py-2 text-start flex items-center justify-between gap-3 transition-colors ${
+                            active
+                              ? "bg-[#26C2A3]/18 text-white"
+                              : "hover:bg-[#2A2824] text-[var(--text-secondary)]"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white truncate">
+                              {t(cmd.labelKey)}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)] truncate">
+                              {t(cmd.descKey)}
+                            </div>
+                          </div>
+                          <span
+                            dir="ltr"
+                            className="px-1.5 py-0.5 rounded bg-[#181715] border border-[var(--border-subtle)] font-mono text-[11px] font-semibold text-[#A7E16C] shrink-0"
+                          >
+                            {cmd.command}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             )}
 
-            <button
-              type="submit"
-              disabled={isSending || !inputText.trim()}
-              data-testid="coach-chat-send"
-              aria-label={t("coach2.chat.sendBtn")}
-              className="btn-chess-primary h-10 w-10 sm:w-auto sm:px-4 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0 whitespace-nowrap"
-            >
-              <Send className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">
-                {t("coach2.chat.sendBtn")}
-              </span>
-            </button>
-          </form>
+            <form onSubmit={handleFormSubmit} className="flex items-end gap-1.5 sm:gap-2">
+              <textarea
+                ref={textareaRef}
+                rows={1}
+                value={inputText}
+                onChange={(e) => {
+                  setInputText(e.target.value);
+                  setSlashDismissed(false);
+                }}
+                onKeyDown={(e) => {
+                  if (matchingSlashCommands.length > 0) {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setSlashActiveIdx((prev) => (prev + 1) % matchingSlashCommands.length);
+                      return;
+                    }
+                    if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setSlashActiveIdx(
+                        (prev) =>
+                          (prev - 1 + matchingSlashCommands.length) %
+                          matchingSlashCommands.length
+                      );
+                      return;
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setSlashDismissed(true);
+                      return;
+                    }
+                    if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                      e.preventDefault();
+                      const picked =
+                        matchingSlashCommands[
+                          Math.min(slashActiveIdx, matchingSlashCommands.length - 1)
+                        ];
+                      if (picked) handleSelectSlashCommand(picked);
+                      return;
+                    }
+                  }
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void sendMessage(inputText);
+                  }
+                }}
+                disabled={isSending}
+                placeholder={t("coach2.chat.inputPlaceholder")}
+                data-testid="coach-chat-input"
+                className="flex-1 min-w-0 min-h-[40px] max-h-24 resize-none overflow-y-auto rounded-xl bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none px-3 py-2 text-xs sm:text-sm leading-5 text-white placeholder:text-[var(--text-muted)] disabled:opacity-60"
+              />
+
+              {SpeechRecognitionCtor && !isSending && (
+                <button
+                  type="button"
+                  onClick={handleToggleVoiceInput}
+                  data-testid="coach-voice-mic"
+                  aria-pressed={isListening}
+                  aria-label={
+                    isListening ? t("coach2.voice.stop") : t("coach2.voice.start")
+                  }
+                  title={
+                    isListening ? t("coach2.voice.stop") : t("coach2.voice.start")
+                  }
+                  className={`h-10 w-10 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+                    isListening
+                      ? "bg-[#EF4444]/20 border-[#EF4444]/60 text-[#FCA5A5] animate-pulse"
+                      : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white"
+                  }`}
+                >
+                  {isListening ? (
+                    <MicOff className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Mic className="w-4 h-4 shrink-0" />
+                  )}
+                </button>
+              )}
+
+              {isSending ? (
+                <button
+                  type="button"
+                  onClick={handleStopStreaming}
+                  data-testid="coach-chat-stop"
+                  aria-label={t("coach2.stream.stopBtn")}
+                  title={t("coach2.stream.stopBtn")}
+                  className="h-10 w-10 sm:w-auto sm:px-4 rounded-xl bg-[#EF4444]/20 hover:bg-[#EF4444]/35 border border-[#EF4444]/55 text-[#FECACA] text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap transition-colors"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current shrink-0" />
+                  <span className="hidden sm:inline">
+                    {t("coach2.stream.stopBtn")}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!inputText.trim()}
+                  data-testid="coach-chat-send"
+                  aria-label={t("coach2.chat.sendBtn")}
+                  className="btn-chess-primary h-10 w-10 sm:w-auto sm:px-4 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0 whitespace-nowrap"
+                >
+                  <Send className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">
+                    {t("coach2.chat.sendBtn")}
+                  </span>
+                </button>
+              )}
+            </form>
+          </div>
 
           <div className="hidden sm:block text-[11px] text-[var(--text-muted)] px-0.5">
             {t("coach2.chat.composerHint")}

@@ -25,6 +25,7 @@ import {
   type TranslationKey,
 } from "@/lib/i18n";
 import { MirqabLogo } from "@/components/MirqabLogo";
+import { PWAInstallButton } from "./PWAInstallControl";
 import { SECTION_NAV_ITEMS } from "./navConfig";
 
 interface DesktopSidebarUser {
@@ -409,6 +410,9 @@ export function DesktopSidebar({
           </button>
         </div>
 
+        {/* Dismissible One-Tap PWA Install Prompt */}
+        <PWAInstallButton variant="sidebar" />
+
         {/* Settings */}
         <button
           type="button"
@@ -533,6 +537,11 @@ export function DesktopSidebar({
                     {puzzlesCount}
                   </span>
                 </button>
+
+                <PWAInstallButton
+                  variant="menuitem"
+                  onTriggered={() => setMenuOpen(false)}
+                />
 
                 <button
                   type="button"

@@ -164,7 +164,7 @@ service cloud.firestore {
           || (
             data.selectedCoachId is string
             && data.selectedCoachId.size() <= 40
-            && data.selectedCoachId in ['ahmad_alkhatib', 'magnus_carlsen', 'hikaru_nakamura', 'mirqab_master']
+            && data.selectedCoachId in ['ahmad_alkhatib', 'magnus_carlsen', 'hikaru_nakamura', 'levy_rozman', 'mirqab_master']
           )
         )
         && (
@@ -865,7 +865,7 @@ service cloud.firestore {
     function isValidCoachChat(data, chatId) {
       return chatId == 'default'
         && data.keys().hasAll(['id', 'messages', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'messages', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'messages', 'updatedAt', 'checklistStates'])
         && data.id is string
         && data.id == 'default'
         && data.messages is list
@@ -876,6 +876,10 @@ service cloud.firestore {
             isValidCoachChatMessage(data.messages[0])
             && isValidCoachChatMessage(data.messages[data.messages.size() - 1])
           )
+        )
+        && (
+          !('checklistStates' in data)
+          || (data.checklistStates is map && data.checklistStates.size() <= 120)
         )
         && data.updatedAt is string
         && data.updatedAt.size() <= 64;
@@ -1206,6 +1210,7 @@ service cloud.firestore {
         && incoming().id == existing().id
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'messages',
+          'checklistStates',
           'updatedAt'
         ]);
       allow delete: if isValidId(userId) && chatId == 'default' && isOwner(userId);

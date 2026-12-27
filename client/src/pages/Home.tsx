@@ -43,6 +43,8 @@ import {
   analyzeGameWithStockfish,
   computeMaterialSummary,
   evaluateBranchMoveWithEngine,
+  formatEvalDisplay,
+  getLocalizedTacticalTag,
   getSharedStockfishEngine,
   StockfishWorkerEngine,
   type EngineLine,
@@ -126,7 +128,7 @@ import {
   saveAllLearningProgress,
 } from "@/lib/learningHelpers";
 import { nanoid } from "nanoid";
-import { detectOpening } from "@/lib/openingBook";
+import { detectOpening, getLocalizedOpeningName } from "@/lib/openingBook";
 import {
   exportAnnotatedPgn,
   getClocksAtPly,
@@ -188,6 +190,13 @@ import { MobileReviewActionBar } from "@/components/review/mobile/MobileReviewAc
 import { MobileReviewToolsSheet } from "@/components/review/mobile/MobileReviewToolsSheet";
 import type { PlayVsBotLaunchState } from "@/components/play/PlayVsBotModal";
 import { resolveSampleBlunderPreview } from "@/components/coach/coachMarkdownUtils";
+import { ShareCardModal } from "@/components/common/ShareCardModal";
+import {
+  detectShareSourcePlatform,
+  formatPgnDateLabel,
+  formatPgnTimeControlLabel,
+  type MoveSpotlightSharePayload,
+} from "@/lib/shareCardGenerator";
 
 const STANDARD_START_FEN = DEFAULT_POSITION;
 
@@ -368,6 +377,8 @@ export default function Home() {
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const [isPlayingFollowUp, setIsPlayingFollowUp] = useState(false);
   const [retryState, setRetryState] = useState<RetryState | null>(null);
+  const [moveSharePayload, setMoveSharePayload] =
+    useState<MoveSpotlightSharePayload | null>(null);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [engineReady, setEngineReady] = useState(false);
@@ -2948,6 +2959,98 @@ export default function Home() {
   const topIsWinner =
     (topSide === "w" && matchResult === "1-0") ||
     (topSide === "b" && matchResult === "0-1");
+
+  const currentShareUserName =
+    user?.displayName?.trim() ||
+    prefs.linkedChessComUsername?.trim() ||
+    prefs.linkedLichessUsername?.trim() ||
+    t("app.name");
+  const currentShareAvatarUrl = user?.photoURL ?? null;
+
+  const handleShareMoveCard = useCallback(
+    (move: AnalyzedMove) => {
+      const playerName =
+        move.color === "w"
+          ? review?.white.name || parsedGame.headers.White || t("board.white")
+          : review?.black.name || parsedGame.headers.Black || t("board.black");
+      const avatarUrl = move.color === "w" ? whiteAvatar : blackAvatar;
+      const opponentName =
+        move.color === "w"
+          ? review?.black.name || parsedGame.headers.Black || ""
+          : review?.white.name || parsedGame.headers.White || "";
+
+      const headers = { ...(review?.headers ?? {}), ...parsedGame.headers };
+      const siteHeader = headers.Site ?? null;
+      const linkHeader = headers.Link ?? headers.GameUrl ?? null;
+      const sourcePlatform = detectShareSourcePlatform({
+        source: gameSourceHint !== "pgn" ? gameSourceHint : null,
+        site: siteHeader,
+        link: linkHeader,
+      });
+
+      const openingInfo = review?.opening ?? detectedOpening ?? null;
+      const localizedOpening = openingInfo
+        ? getLocalizedOpeningName(openingInfo, language)
+        : null;
+      const openingTag = openingInfo
+        ? localizedOpening
+          ? `${openingInfo.eco} · ${localizedOpening}`
+          : openingInfo.eco
+        : headers.Opening
+          ? headers.ECO
+            ? `${headers.ECO} · ${headers.Opening}`
+            : headers.Opening
+          : null;
+      const motifTag = getLocalizedTacticalTag(move, language) || null;
+      const tacticalTag =
+        motifTag && openingTag
+          ? `${motifTag} · ${openingTag}`
+          : motifTag || openingTag || null;
+
+      const dateLabel = formatPgnDateLabel(headers.Date || headers.UTCDate);
+      const timeControlLabel = formatPgnTimeControlLabel(headers.TimeControl);
+
+      setMoveSharePayload({
+        template: "move",
+        fenAfter: move.fenAfter,
+        from: move.from,
+        to: move.to,
+        san: move.san,
+        moveNumber: move.moveNumber,
+        color: move.color,
+        classification: move.classification,
+        isCheckmate: move.san.includes("#"),
+        evalLabel: formatEvalDisplay(move.evalAfter),
+        playerName,
+        avatarUrl: avatarUrl ?? null,
+        subtitle: opponentName ? `vs ${opponentName}` : null,
+        tacticalTag,
+        dateLabel,
+        timeControlLabel,
+        sourcePlatform,
+        pgnSite: siteHeader,
+        pgnLink: linkHeader,
+        orientation,
+        boardTheme: prefs.boardTheme,
+        pieceStyle: prefs.pieceStyle,
+        showCoordinates: prefs.showCoordinates,
+      });
+    },
+    [
+      review,
+      parsedGame.headers,
+      gameSourceHint,
+      detectedOpening,
+      language,
+      whiteAvatar,
+      blackAvatar,
+      orientation,
+      prefs.boardTheme,
+      prefs.pieceStyle,
+      prefs.showCoordinates,
+      t,
+    ]
+  );
   const bottomIsWinner =
     (bottomSide === "w" && matchResult === "1-0") ||
     (bottomSide === "b" && matchResult === "0-1");
@@ -3342,6 +3445,8 @@ export default function Home() {
               animationsEnabled={prefs.animationsEnabled}
               showCoordinates={prefs.showCoordinates}
               isSignedIn={Boolean(user)}
+              playerName={currentShareUserName}
+              playerAvatarUrl={currentShareAvatarUrl}
               puzzleActivity={puzzleActivity}
               rushStats={puzzleRushStats}
               initialThemeId={puzzlePreferredThemeId}
@@ -3441,6 +3546,8 @@ export default function Home() {
                 prefs.linkedLichessUsername,
                 prefs.linkedChessComUsername,
               ]}
+              playerName={currentShareUserName}
+              playerAvatarUrl={currentShareAvatarUrl}
               onNavigateAnalyze={() => {
                 setActiveSection("analyze");
                 setAnalyzeSubTab("board");
@@ -3584,6 +3691,7 @@ export default function Home() {
               onShowFollowUp={handleShowFollowUp}
               onStartRetry={handleStartRetry}
               onOpenReport={() => setMobileShowReport(true)}
+              onShareMoveCard={handleShareMoveCard}
             />
 
             {/* Top Player Bar (Desktop) */}
@@ -3973,6 +4081,7 @@ export default function Home() {
             bottomColor={orientation}
             onUpdateCoachPrefs={updatePrefs}
             onPlayFromHere={handlePlayFromHere}
+            onShareMoveCard={handleShareMoveCard}
             desktopFocusMode={desktopFocusMode}
             onToggleFocusMode={handleToggleFocusMode}
           />
@@ -4308,6 +4417,14 @@ export default function Home() {
           />
         </React.Suspense>
       )}
+
+      <ShareCardModal
+        open={moveSharePayload !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setMoveSharePayload(null);
+        }}
+        payload={moveSharePayload}
+      />
     </div>
   );
 }

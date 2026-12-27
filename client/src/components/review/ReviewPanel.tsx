@@ -128,6 +128,7 @@ interface ReviewPanelProps {
     showCoachAvatar?: boolean;
   }) => void;
   onPlayFromHere?: () => void;
+  onShareMoveCard?: (move: AnalyzedMove) => void;
   desktopFocusMode?: boolean;
   onToggleFocusMode?: () => void;
 }
@@ -198,6 +199,7 @@ export const ReviewPanel = memo(function ReviewPanel({
   bottomColor = "w",
   onUpdateCoachPrefs,
   onPlayFromHere,
+  onShareMoveCard,
   desktopFocusMode = false,
   onToggleFocusMode,
 }: ReviewPanelProps) {
@@ -701,6 +703,7 @@ export const ReviewPanel = memo(function ReviewPanel({
             onDeleteVariation={onDeleteVariation}
             onExitBranch={onExitBranch}
             onPlayFromHere={onPlayFromHere}
+            onShareMoveCard={onShareMoveCard}
           />
         )}
 

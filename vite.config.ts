@@ -51,6 +51,8 @@ export default defineConfig({
       },
     },
   },
+  // Dev-only middleware settings required for AI Studio cloud preview proxies.
+  // Production runs `npm run build` -> Express serving static `dist/public` (no Vite dev server, strict route scoping).
   server: {
     host: "0.0.0.0",
     port: 3000,

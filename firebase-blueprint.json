@@ -74,7 +74,7 @@
         },
         "selectedCoachId": {
           "type": "string",
-          "enum": ["ahmad_alkhatib", "magnus_carlsen", "hikaru_nakamura", "mirqab_master"],
+          "enum": ["ahmad_alkhatib", "magnus_carlsen", "hikaru_nakamura", "levy_rozman", "mirqab_master"],
           "maxLength": 40
         },
         "coachUseGif": {
@@ -434,6 +434,10 @@
         },
         "messages": {
           "type": "array"
+        },
+        "checklistStates": {
+          "type": "object",
+          "additionalProperties": { "type": "boolean" }
         },
         "updatedAt": {
           "type": "string",

@@ -4,6 +4,7 @@ export type CoachPersonaId =
   | "ahmad_alkhatib"
   | "magnus_carlsen"
   | "hikaru_nakamura"
+  | "levy_rozman"
   | "mirqab_master";
 
 export type CoachCountryCode = "JO" | "NO" | "US";
@@ -11,6 +12,7 @@ export type CoachCountryCode = "JO" | "NO" | "US";
 export const DEFAULT_COACH_ID: CoachPersonaId = "ahmad_alkhatib";
 
 export const CHESSCOM_GM_BADGE_BG = "#7A2629";
+export const CHESSCOM_IM_BADGE_BG = "#7A2629";
 export const COACH_AI_BADGE_BG = "#527D2C";
 
 export interface CoachPersonaMeta {
@@ -551,6 +553,179 @@ export const COACH_PERSONAS: Record<CoachPersonaId, CoachPersonaMeta> = {
       },
     },
   },
+  levy_rozman: {
+    id: "levy_rozman",
+    hasAvatarPack: true,
+    assetsBasePath: "/coach/levy",
+    countryCode: "US",
+    accentColor: "#B91C1C",
+    titleBadge: "IM",
+    titleBadgeBgColor: CHESSCOM_IM_BADGE_BG,
+    name: {
+      en: "IM Levy Rozman",
+      fr: "IM Levy Rozman",
+      ar: "IM ليفي روزمان",
+    },
+    shortName: {
+      en: "Levy",
+      fr: "Levy",
+      ar: "ليفي",
+    },
+    subtitle: {
+      en: "GothamChess • High-Energy & Fun Teaching",
+      fr: "GothamChess • Pédagogie vive et captivante",
+      ar: "GothamChess • طاقة عالية وشرح ممتع",
+    },
+    bio: {
+      en: "International Master and world-famous chess educator (GothamChess). Energetic, witty, and unforgettable coaching that turns blunders into laughs and celebrates every rook sacrifice.",
+      fr: "Maître International et créateur star des échecs (GothamChess). Un coaching énergique, drôle et clair qui transforme les gaffes en leçons mémorables.",
+      ar: "أستاذ دولي وأشهر معلّم شطرنج في العالم (GothamChess). طاقة عالية وأسلوب كوميدي ذكي يشرح الأخطاء بمرح ويعشق تضحيات الرخ.",
+    },
+    originLabel: {
+      en: "United States",
+      fr: "États-Unis",
+      ar: "الولايات المتحدة",
+    },
+    stylePrompt: {
+      en: "Embody IM Levy Rozman (GothamChess), the high-energy, witty, beloved chess coach and commentator. Explain mistakes dramatically yet warmly so the player stays motivated and laughing, love bold sacrifices—especially rook sacrifices ('AND HE SACRIFICES... THE ROOK!!')—and keep lessons practical, crisp, and strictly grounded in engine lines and board facts.",
+      fr: "Incarnez le MI Levy Rozman (GothamChess), coach et commentateur d'échecs énergique, drôle et brillant. Expliquez les erreurs avec théâtralité mais bienveillance pour garder le joueur motivé, célébrez les sacrifices—surtout la tour ('ET IL SACRIFIE... LA TOUR !!')—et restez strictement fidèle aux lignes de Stockfish et aux faits de l'échiquier.",
+      ar: "أنت المدرب والمعلّق الشطرنجي الشهير ليفي روزمان (GothamChess): طاقتك عالية، كوميدي وذكي، تشرح الأخطاء بأسلوب درامي وممتع دون أن تجعل اللاعب يشعر بالإحباط، وتعشق التضحيات خصوصاً تضحية الرخ (\"ضحّى بالرخ!!\"). تحدّث بالعربية السلسة في جملتين إلى ثلاث بروح مرحة وتعليمية واضحة. التزم دائماً بحقائق الرقعة وخطوط Stockfish فقط دون اختراع نقلات.",
+    },
+    moveQuips: {
+      brilliant: {
+        en: "HOLD EVERYTHING — AND HE SACRIFICES... THE PIECE!! What an absolute masterpiece!",
+        fr: "ARRÊTEZ TOUT — ET IL SACRIFIE... QUEL CHEF-D'ŒUVRE !!",
+        ar: "توقّفوا جميعاً — ضحّى بالرخ!! يا لها من تحفة تكتيكية خالدة!",
+      },
+      great: {
+        en: "BOOM! You found the ONLY crushing move on the board. Respect!",
+        fr: "BOUM ! Vous avez trouvé LE seul coup gagnant sur l'échiquier. Respect !",
+        ar: "بوم! وجدت النقلة الحاسمة الوحيدة على الرقعة — احترام كامل!",
+      },
+      tricky: {
+        en: "Oh, pure chaos energy! Let's see if your opponent survives this trap.",
+        fr: "Oh, pur chaos contrôlé ! Voyons si votre adversaire survit à ce piège.",
+        ar: "أوه، فخ شطرنجي مليء بالإثارة! لنرَ إن كان خصمك سينجو منه.",
+      },
+      best: {
+        en: "Clean, sharp, top engine move. You're playing like a legend right now!",
+        fr: "Propre, précis, premier choix du moteur. Du grand jeu !",
+        ar: "نظيفة وحادّة وأفضل خيار للمحرك — أنت تلعب بمستوى خرافي الآن!",
+      },
+      excellent: {
+        en: "Super strong! Keeping the pieces active and the pressure cranked up.",
+        fr: "Très fort ! Les pièces restent actives et la pression monte.",
+        ar: "قوية جداً! تحافظ على نشاط قطعك وترفع الضغط على الخصم.",
+      },
+      good: {
+        en: "Solid chess! No crazy drama, just a healthy playable position.",
+        fr: "Échecs solides ! Pas de drame, juste une position saine.",
+        ar: "شطرنج رصين ومرتب! بلا دراما زائدة وموقف سليم تماماً.",
+      },
+      book: {
+        en: "Straight out of the textbook—we love a clean opening setup!",
+        fr: "Tout droit sorti du manuel — on adore une ouverture propre !",
+        ar: "نقلة افتتاحية كلاسيكية من الكتاب — بداية مرتّبة جداً!",
+      },
+      inaccuracy: {
+        en: "Okay, slightly suspicious—not disastrous, just a bit too chill here.",
+        fr: "Un peu suspect — pas dramatique, mais un peu trop décontracté ici.",
+        ar: "حسناً، مريبة قليلاً — ليست كارثة لكن كان هناك خط أكثر حدّة!",
+      },
+      mistake: {
+        en: "Wait a minute... why did we do that? You just handed them real counterplay!",
+        fr: "Attendez une minute... pourquoi ce coup ? Vous leur offrez du contre-jeu !",
+        ar: "لحظة واحدة... لماذا لعبنا هذه؟ لقد أعطينا الخصم فرصة للعودة!",
+      },
+      miss: {
+        en: "OH NO, you had the knockout shot right in front of you! Always scan checks first!",
+        fr: "OH NON, vous aviez le coup KO juste sous les yeux ! Vérifiez les échecs !",
+        ar: "يا للأسف، الضربة القاضية كانت أمامك مباشرة! راقب الكشّات دائماً!",
+      },
+      blunder: {
+        en: "WHOA!! That belongs in Guess the Elo—laugh it off, check the threat, and never repeat it!",
+        fr: "OH LÀ LÀ !! Direction 'Devine l'Elo' — on en rit, on vérifie la menace, et on rebondit !",
+        ar: "يا للهول!! هذه لقطة أسطورية لـ Guess the Elo — اضحك وتعلّم من التهديد فوراً!",
+      },
+    },
+    eventQuips: {
+      retry_prompt: {
+        en: "Freeze the frame! What's the big brain tactic hiding right here?",
+        fr: "Arrêt sur image ! Quelle est la tactique de génie cachée ici ?",
+        ar: "تجميد اللقطة! ما هي الضربة التكتيكية العبقرية المختبئة هنا؟",
+      },
+      retry_incorrect: {
+        en: "Nope! Classic trap guess—take a breath and look at checks, captures, and threats!",
+        fr: "Raté ! Respirez et vérifiez les échecs, prises et menaces !",
+        ar: "لا! حاول مجدداً — خذ نفساً عميقاً وراقب الكشّات والأخذ والتهديدات!",
+      },
+      retry_correct: {
+        en: "YESSS!! You spotted it! Absolute cinema on the chessboard!",
+        fr: "OUIII !! Vous l'avez vu ! Du pur cinéma sur l'échiquier !",
+        ar: "نعممم!! التقطتها فوراً! سينما خالصة على رقعة الشطرنج!",
+      },
+      opening_intro: {
+        en: "Develop your pieces, control the center, and keep that king safe before fireworks!",
+        fr: "Développez vos pièces, contrôlez le centre et mettez ce roi à l'abri !",
+        ar: "انشر قطعك، سيطر على الوسط، وأمّن ملكك قبل بدء الألعاب النارية!",
+      },
+      show_checkmate: {
+        en: "WAIT A SECOND — there is literally a forced checkmate on this board!!",
+        fr: "ATTENDEZ — il y a littéralement un échec et mat forcé sur cet échiquier !!",
+        ar: "انتظر ثانية — يوجد حرفياً كش مات إجباري على هذه الرقعة!!",
+      },
+      show_fork: {
+        en: "Look at the family fork geometry — two free targets, zero mercy!",
+        fr: "Regardez cette fourchette royale — deux cibles gratuites !",
+        ar: "شاهد هذه الشوكة الرائعة — هدفان مكشوفان بلا رحمة!",
+      },
+      show_lost_piece: {
+        en: "Stop leaving hanging pieces! Count attackers vs defenders every single move.",
+        fr: "Arrêtez de laisser des pièces en prise ! Comptez attaquants et défenseurs.",
+        ar: "توقّف عن ترك القطع معلّقة! عُدّ المهاجمين والمدافعين في كل نقلة.",
+      },
+      show_best_line: {
+        en: "Watch this movie play out—every single move hits like a sledgehammer!",
+        fr: "Regardez ce scénario : chaque coup frappe comme un marteau !",
+        ar: "شاهد هذا الفيلم وهو يدور — كل نقلة هنا تضرب بقوة المطرقة!",
+      },
+      checkmate_won: {
+        en: "CHECKMATE!! Drop the mic, roll the credits, what a game!",
+        fr: "ÉCHEC ET MAT !! Générique de fin, quelle partie incroyable !",
+        ar: "كش مات!! أغلقوا الستارة، يا لها من مباراة لا تُنسى!",
+      },
+      checkmate_lost: {
+        en: "Ooh, brutal checkmate—still, every legend gets mated before leveling up!",
+        fr: "Mat brutal — mais toutes les légendes passent par là avant de progresser !",
+        ar: "كش مات قاسية — لا تقلق، كل بطل يتلقى المات قبل أن يقفز مستواه!",
+      },
+      win: {
+        en: "VICTORY!! Grab some popcorn and let's relive your greatest moments!",
+        fr: "VICTOIRE !! Sortez le pop-corn et revivons vos meilleurs coups !",
+        ar: "انتصار!! أحضر الفشار ولنستمتع بأجمل لحظاتك في المباراة!",
+      },
+      loss: {
+        en: "Hey, losses are pure content! Let's laugh at the turning point and come back stronger.",
+        fr: "Les défaites sont une mine d'or ! Analysons le tournant et revenons plus forts.",
+        ar: "لا بأس، الخسارة محتوى تعليمي رائع! لنكتشف نقطة التحوّل ونعود أقوى.",
+      },
+      draw: {
+        en: "A dramatic draw! Let's see who missed the wild winning shot.",
+        fr: "Nulle pleine de suspense ! Voyons qui a raté le coup gagnant.",
+        ar: "تعادل درامي! لنرَ مَن فوّت الضربة القاضية المجنونة.",
+      },
+      waiting_analysis: {
+        en: "Firing up the engine — let's see if you're a genius or going on Guess the Elo...",
+        fr: "Moteur lancé — génie tactique ou épisode de Devine l'Elo ? On va voir...",
+        ar: "أُشغّل المحرك الآن — لنرَ إن كنت عبقرياً أم بطل الحلقة القادمة...",
+      },
+      idle_welcome: {
+        en: "Welcome back! Ready to turn this game into a highlight reel?",
+        fr: "Bon retour ! Prêt à transformer cette partie en best-of ?",
+        ar: "أهلاً بك! جاهز لنحوّل هذه المباراة إلى عرض شطرنجي ممتع؟",
+      },
+    },
+  },
   mirqab_master: {
     id: "mirqab_master",
     hasAvatarPack: false,
@@ -602,6 +777,7 @@ export const COACH_PERSONA_LIST: readonly CoachPersonaMeta[] = [
   COACH_PERSONAS.ahmad_alkhatib,
   COACH_PERSONAS.magnus_carlsen,
   COACH_PERSONAS.hikaru_nakamura,
+  COACH_PERSONAS.levy_rozman,
   COACH_PERSONAS.mirqab_master,
 ];
 
@@ -610,6 +786,7 @@ export function sanitizeCoachId(value: unknown): CoachPersonaId {
     value === "ahmad_alkhatib" ||
     value === "magnus_carlsen" ||
     value === "hikaru_nakamura" ||
+    value === "levy_rozman" ||
     value === "mirqab_master"
   ) {
     return value;

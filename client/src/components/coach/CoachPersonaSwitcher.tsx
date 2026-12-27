@@ -138,7 +138,7 @@ export function CoachPersonaSwitcher({
                         {persona.titleBadge}
                       </span>
                       <span className="text-xs font-bold truncate">
-                        {persona.name[language].replace(/^GM\s+/i, "")}
+                        {persona.name[language].replace(/^(?:GM|IM|FM|NM|WGM|WIM)\s+/i, "")}
                       </span>
                       <CoachCountryFlag
                         countryCode={persona.countryCode}

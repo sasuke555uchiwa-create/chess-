@@ -23,6 +23,7 @@ import {
   type TranslationKey,
 } from "@/lib/i18n";
 import { MirqabLogo } from "@/components/MirqabLogo";
+import { PWAInstallButton } from "./PWAInstallControl";
 import { SECTION_NAV_ITEMS } from "./navConfig";
 
 interface AppHeaderUser {
@@ -458,6 +459,11 @@ export function AppHeader({
                       {puzzlesCount}
                     </span>
                   </button>
+
+                  <PWAInstallButton
+                    variant="menuitem"
+                    onTriggered={() => setAccountMenuOpen(false)}
+                  />
 
                   <button
                     type="button"

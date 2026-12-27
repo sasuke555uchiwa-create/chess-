@@ -206,6 +206,17 @@ export const COACH_REGISTRY = {
     basePath: '/coach/hikaru',
     images: IMAGE,
     animations: ANIMATION
+  },
+  levy_rozman: {
+    id: 'levy_rozman',
+    name: 'ليفي روزمان',
+    title: 'IM',
+    countryCode: 'US',
+    stylePrompt:
+      'أنت المدرب والمعلّق الشطرنجي الشهير ليفي روزمان (GothamChess): طاقتك عالية، كوميدي وذكي، تشرح الأخطاء بأسلوب درامي وممتع دون أن تجعل اللاعب يشعر بالإحباط، وتعشق التضحيات خصوصاً تضحية الرخ ("ضحّى بالرخ!!"). تحدّث بالعربية السلسة في جملتين إلى ثلاث بروح مرحة وتعليمية واضحة.',
+    basePath: '/coach/levy',
+    images: IMAGE,
+    animations: ANIMATION
   }
 };
 
