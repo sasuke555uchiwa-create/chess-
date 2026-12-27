@@ -352,6 +352,48 @@ describe("Firestore sanitizers for coachProfile and coachChat", () => {
     expect(merged.map((t) => t.id)).toEqual(["chat_local_only", "chat_cloud1"]);
     expect(unsyncedLocal.map((t) => t.id)).toEqual(["chat_local_only"]);
   });
+
+  it("preserves existing cloud createdAt when pushing a newer local default thread", () => {
+    const cloudDefault: CoachChatSession = {
+      id: "default",
+      createdAt: "2026-05-01T08:00:00Z",
+      updatedAt: "2026-05-01T08:05:00Z",
+      messages: [
+        {
+          id: "c1",
+          role: "user",
+          text: "Initial question",
+          createdAt: "2026-05-01T08:00:00Z",
+        },
+      ],
+    };
+    const localDefault: CoachChatSession = {
+      id: "default",
+      createdAt: "2026-06-01T10:00:00Z",
+      updatedAt: "2026-06-01T10:05:00Z",
+      messages: [
+        {
+          id: "c1",
+          role: "user",
+          text: "Initial question",
+          createdAt: "2026-05-01T08:00:00Z",
+        },
+        {
+          id: "a1",
+          role: "assistant",
+          text: "Coach reply",
+          createdAt: "2026-06-01T10:05:00Z",
+        },
+      ],
+    };
+
+    const { merged, unsyncedLocal } = mergeLocalAndCloudCoachThreads(
+      [cloudDefault],
+      [localDefault]
+    );
+    expect(merged[0]?.createdAt).toBe("2026-05-01T08:00:00Z");
+    expect(unsyncedLocal[0]?.createdAt).toBe("2026-05-01T08:00:00Z");
+  });
 });
 
 describe("server coachChatHelper", () => {

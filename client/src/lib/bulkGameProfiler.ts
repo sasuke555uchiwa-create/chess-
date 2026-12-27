@@ -1451,8 +1451,11 @@ export function mergeLocalAndCloudCoachThreads(
       (clean.messages.length === existingCloud.messages.length &&
         (clean.updatedAt || "") > (existingCloud.updatedAt || ""));
     if (localNewer) {
-      byId.set(clean.id, clean);
-      unsyncedLocal.push(clean);
+      const reconciled: CoachChatSession = existingCloud.createdAt
+        ? { ...clean, createdAt: existingCloud.createdAt }
+        : clean;
+      byId.set(reconciled.id, reconciled);
+      unsyncedLocal.push(reconciled);
     }
   }
 
