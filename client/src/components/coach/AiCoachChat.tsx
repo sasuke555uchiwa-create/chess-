@@ -3,25 +3,35 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   AlertCircle,
+  ArrowUp,
+  BarChart3,
   BookOpen,
+  CalendarCheck2,
   ChevronDown,
   ChevronUp,
-  Eye,
+  Compass,
   ExternalLink,
+  Eye,
   Filter,
+  GraduationCap,
   KeyRound,
   Loader2,
+  Menu,
+  MessageSquare,
   Mic,
   MicOff,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
-  Send,
+  Slash,
   Sparkles,
   Square,
+  SquarePen,
   Swords,
   Target,
   Trash2,
+  X,
 } from "lucide-react";
 import { Chess } from "chess.js";
 import { nanoid } from "nanoid";
@@ -40,7 +50,6 @@ import {
   type CoachPersonaId,
 } from "@shared/coachPersonas";
 import { CoachAvatar } from "./CoachAvatar";
-import { CoachCountryFlag } from "./CoachCountryFlag";
 import { CoachPersonaSwitcher } from "./CoachPersonaSwitcher";
 import { useLanguage } from "@/contexts/LanguageContext";
 import {
@@ -62,6 +71,9 @@ import {
   WidgetStreamingSkeleton,
 } from "./CoachWidgets";
 import {
+  buildCompactCoachChatPayloadHistory,
+  buildCompactCoachProfileForChat,
+  deriveCoachThreadTitle,
   getMatchingSlashCommands,
   mergeLocalAndSessionChecklists,
   parseMessageWithWidgets,
@@ -90,6 +102,7 @@ type SpeechRecognitionCtorLike = new () => SpeechRecognitionInstanceLike;
 interface AiCoachChatProps {
   profile: CoachPlayerProfile;
   chatSession: CoachChatSession;
+  threads?: CoachChatSession[];
   themeKey?: BoardThemeKey;
   pieceStyle?: PieceStyleKey;
   selectedCoachId?: CoachPersonaId;
@@ -101,6 +114,9 @@ interface AiCoachChatProps {
     showCoachAvatar?: boolean;
   }) => void;
   onUpdateChat: (session: CoachChatSession) => void;
+  onSelectThread?: (threadId: string) => void;
+  onCreateNewThread?: () => void;
+  onDeleteThread?: (threadId: string) => void;
   onRequestReanalyze: () => void;
   onAnalyzeSampleGame: (game: CoachSampleGame) => void;
   onPracticeSampleGame?: (game: CoachSampleGame) => void;
@@ -562,6 +578,7 @@ function CitedSampleGameCard({
 export function AiCoachChat({
   profile,
   chatSession,
+  threads,
   themeKey = "tournament_green",
   pieceStyle = "neo",
   selectedCoachId = DEFAULT_COACH_ID,
@@ -569,6 +586,9 @@ export function AiCoachChat({
   showCoachAvatar = true,
   onUpdateCoachPrefs,
   onUpdateChat,
+  onSelectThread,
+  onCreateNewThread,
+  onDeleteThread,
   onRequestReanalyze,
   onAnalyzeSampleGame,
   onPracticeSampleGame,
@@ -578,11 +598,11 @@ export function AiCoachChat({
 }: AiCoachChatProps) {
   const { language, t } = useLanguage();
   const activePersona = getCoachPersona(selectedCoachId);
-  const [summaryExpanded, setSummaryExpanded] = useState<boolean>(() =>
-    typeof window !== "undefined" ? window.innerWidth >= 768 : true
-  );
+  const [threadsDrawerOpen, setThreadsDrawerOpen] = useState(false);
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+  const [weaknessModalOpen, setWeaknessModalOpen] = useState(false);
+  const [filtersModalOpen, setFiltersModalOpen] = useState(false);
   const [worstGamesExpanded, setWorstGamesExpanded] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [courseFilters, setCourseFilters] = useState<CoachCourseFilter>({
     language: "any",
     platform: "any",
@@ -614,7 +634,9 @@ export function AiCoachChat({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
   const latestAssistantMsgRef = useRef<HTMLDivElement | null>(null);
+  const actionsPopoverRef = useRef<HTMLDivElement | null>(null);
   const prevMsgCountRef = useRef(0);
+  const prevSessionIdRef = useRef(chatSession.id);
   const hadStreamingRef = useRef(false);
   const isNearBottomRef = useRef(true);
   const chatAbortRef = useRef<AbortController | null>(null);
@@ -653,21 +675,50 @@ export function AiCoachChat({
     return [];
   }, [dedupedMessages]);
 
+  const allThreads = useMemo(
+    () => (threads && threads.length > 0 ? threads : [chatSession]),
+    [threads, chatSession]
+  );
+
   useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const mq = window.matchMedia("(min-width: 768px)");
-    const onChange = (e: MediaQueryListEvent) => {
-      setSummaryExpanded(e.matches);
+    if (!actionsMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        actionsPopoverRef.current &&
+        !actionsPopoverRef.current.contains(e.target as Node)
+      ) {
+        setActionsMenuOpen(false);
+      }
     };
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setActionsMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [actionsMenuOpen]);
+
+  useEffect(() => {
+    if (!threadsDrawerOpen && !weaknessModalOpen && !filtersModalOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setThreadsDrawerOpen(false);
+        setWeaknessModalOpen(false);
+        setFiltersModalOpen(false);
+      }
+    };
+    document.addEventListener("keydown", handleEsc);
+    return () => document.removeEventListener("keydown", handleEsc);
+  }, [threadsDrawerOpen, weaknessModalOpen, filtersModalOpen]);
 
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
   }, [inputText]);
 
   useEffect(() => {
@@ -757,14 +808,56 @@ export function AiCoachChat({
     streamRafRef.current = window.requestAnimationFrame(step);
   };
 
+  const buildUpdatedSession = (
+    nextMessages: CoachChatMessage[],
+    nextChecklists: Record<string, boolean>,
+    updatedAt = new Date().toISOString()
+  ): CoachChatSession => {
+    const firstUser = nextMessages.find((m) => m.role === "user");
+    const derivedTitle =
+      chatSession.title?.trim() ||
+      (firstUser
+        ? deriveCoachThreadTitle(firstUser.text, t("coach2.ui.newChat"))
+        : undefined);
+    return {
+      id: chatSession.id,
+      ...(derivedTitle ? { title: derivedTitle } : {}),
+      personaId: chatSession.personaId || activePersona.id,
+      createdAt: chatSession.createdAt || updatedAt,
+      messages: nextMessages,
+      checklistStates: nextChecklists,
+      updatedAt,
+    };
+  };
+
+  useEffect(() => {
+    if (prevSessionIdRef.current !== chatSession.id) {
+      prevSessionIdRef.current = chatSession.id;
+      requestEpochRef.current += 1;
+      cancelTypewriter();
+      chatAbortRef.current?.abort();
+      chatAbortRef.current = null;
+      isSendingRef.current = false;
+      streamTargetRef.current = "";
+      streamDisplayedLenRef.current = 0;
+      streamIdRef.current = null;
+      setIsSending(false);
+      setStreamStage(null);
+      setStreamingReply(null);
+      setChatError(null);
+      setChatErrorCode(null);
+      setLastFailedPrompt(null);
+      setThreadsDrawerOpen(false);
+      prevMsgCountRef.current = dedupedMessages.length;
+      isNearBottomRef.current = true;
+    }
+  }, [chatSession.id, dedupedMessages.length]);
+
   useEffect(() => {
     if (dedupedMessages.length !== chatSession.messages.length) {
-      onUpdateChat({
-        id: "default",
-        messages: dedupedMessages,
-        checklistStates: checklistStatesRef.current,
-        updatedAt: new Date().toISOString(),
-      });
+      onUpdateChat(
+        buildUpdatedSession(dedupedMessages, checklistStatesRef.current)
+      );
     }
   }, [dedupedMessages, chatSession.messages.length, onUpdateChat]);
 
@@ -906,12 +999,7 @@ export function AiCoachChat({
     checklistStatesRef.current = next;
     setChecklistStates(next);
     saveLocalCoachChecklists(next);
-    onUpdateChat({
-      id: "default",
-      messages: dedupedMessages,
-      checklistStates: next,
-      updatedAt: new Date().toISOString(),
-    });
+    onUpdateChat(buildUpdatedSession(dedupedMessages, next));
   };
 
   const handleStopStreaming = () => {
@@ -944,12 +1032,12 @@ export function AiCoachChat({
         text: partialText,
         createdAt: new Date().toISOString(),
       };
-      onUpdateChat({
-        id: "default",
-        messages: [...activeNextMessagesRef.current, assistantMsg],
-        checklistStates: checklistStatesRef.current,
-        updatedAt: new Date().toISOString(),
-      });
+      onUpdateChat(
+        buildUpdatedSession(
+          [...activeNextMessagesRef.current, assistantMsg],
+          checklistStatesRef.current
+        )
+      );
     }
   };
 
@@ -972,6 +1060,7 @@ export function AiCoachChat({
     setStreamingReply(null);
     setStreamStage("reading_profile");
     setSlashDismissed(false);
+    setActionsMenuOpen(false);
 
     const priorMessages = dedupedMessages;
     const now = new Date().toISOString();
@@ -991,12 +1080,9 @@ export function AiCoachChat({
         createdAt: now,
       };
       nextMessages = [...priorMessages, userMsg];
-      onUpdateChat({
-        id: "default",
-        messages: nextMessages,
-        checklistStates: checklistStatesRef.current,
-        updatedAt: now,
-      });
+      onUpdateChat(
+        buildUpdatedSession(nextMessages, checklistStatesRef.current, now)
+      );
       setInputText("");
     }
     activeNextMessagesRef.current = nextMessages;
@@ -1034,6 +1120,12 @@ export function AiCoachChat({
 
     try {
       const activeFilters = options?.overrideFilters ?? courseFilters;
+      const compactProfile = buildCompactCoachProfileForChat(profile);
+      const compactHistory = buildCompactCoachChatPayloadHistory(
+        historyForRequest,
+        12,
+        2500
+      );
       const res = await fetch("/api/coach/chat", {
         method: "POST",
         headers: buildCoachRequestHeaders({
@@ -1041,12 +1133,9 @@ export function AiCoachChat({
         }),
         signal: controller.signal,
         body: JSON.stringify({
-          message: trimmed,
-          profile,
-          history: historyForRequest.slice(-10).map((m) => ({
-            role: m.role,
-            text: m.text,
-          })),
+          message: trimmed.slice(0, 6000),
+          profile: compactProfile,
+          history: compactHistory,
           language,
           courseFilters: activeFilters,
           coachId: activePersona.id,
@@ -1207,12 +1296,12 @@ export function AiCoachChat({
         followUps: finalFollowUps,
       };
 
-      onUpdateChat({
-        id: "default",
-        messages: [...nextMessages, assistantMsg],
-        checklistStates: checklistStatesRef.current,
-        updatedAt: new Date().toISOString(),
-      });
+      onUpdateChat(
+        buildUpdatedSession(
+          [...nextMessages, assistantMsg],
+          checklistStatesRef.current
+        )
+      );
     } catch (err) {
       if (myEpoch !== requestEpochRef.current) return;
       cancelTypewriter();
@@ -1250,9 +1339,6 @@ export function AiCoachChat({
   };
 
   const handleSelectSlashCommand = (cmd: SlashCommandDef) => {
-    if (cmd.id === "course") {
-      setFiltersOpen(true);
-    }
     setInputText("");
     setSlashDismissed(true);
     void sendMessage(t(cmd.promptKey));
@@ -1280,7 +1366,7 @@ export function AiCoachChat({
     void sendMessage(retryPrompt, { isRetry: true });
   };
 
-  const handleClearChat = () => {
+  const handleStartNewChat = () => {
     requestEpochRef.current += 1;
     cancelTypewriter();
     isSendingRef.current = false;
@@ -1295,8 +1381,14 @@ export function AiCoachChat({
     setChatError(null);
     setChatErrorCode(null);
     setLastFailedPrompt(null);
+    setThreadsDrawerOpen(false);
+    if (onCreateNewThread) {
+      onCreateNewThread();
+      return;
+    }
     onUpdateChat({
-      id: "default",
+      id: chatSession.id,
+      personaId: activePersona.id,
       messages: [],
       checklistStates: checklistStatesRef.current,
       updatedAt: new Date().toISOString(),
@@ -1304,9 +1396,6 @@ export function AiCoachChat({
   };
 
   const handleChipClick = (chipKey: "weaknesses" | "openings" | "course" | "plan") => {
-    if (chipKey === "course") {
-      setFiltersOpen(true);
-    }
     const prompt = t(`coach2.prompt.${chipKey}` as TranslationKey);
     void sendMessage(prompt);
   };
@@ -1321,13 +1410,13 @@ export function AiCoachChat({
       key: "opening",
       label: t("coach2.summary.phaseOpening"),
       value: profile.phaseAccuracy.opening,
-      colorClass: "bg-[#60A5FA]",
+      colorClass: "bg-[#81B64C]",
     },
     {
       key: "middlegame",
       label: t("coach2.summary.phaseMiddlegame"),
       value: profile.phaseAccuracy.middlegame,
-      colorClass: "bg-[#81B64C]",
+      colorClass: "bg-[#26C2A3]",
     },
     {
       key: "endgame",
@@ -1342,707 +1431,183 @@ export function AiCoachChat({
     courseFilters.platform !== "any" ||
     courseFilters.budget !== "any";
 
+  const welcomeCards = [
+    {
+      id: "weaknesses" as const,
+      title: t("coach2.ui.cardWeaknessesTitle"),
+      subtitle: t("coach2.ui.cardWeaknessesSub"),
+      icon: BarChart3,
+      accentClass: "text-[#26C2A3]",
+    },
+    {
+      id: "openings" as const,
+      title: t("coach2.ui.cardOpeningsTitle"),
+      subtitle: t("coach2.ui.cardOpeningsSub"),
+      icon: Compass,
+      accentClass: "text-[#A7E16C]",
+    },
+    {
+      id: "plan" as const,
+      title: t("coach2.ui.cardPlanTitle"),
+      subtitle: t("coach2.ui.cardPlanSub"),
+      icon: CalendarCheck2,
+      accentClass: "text-[#F7C631]",
+    },
+    {
+      id: "course" as const,
+      title: t("coach2.ui.cardCourseTitle"),
+      subtitle: t("coach2.ui.cardCourseSub"),
+      icon: GraduationCap,
+      accentClass: "text-[#93C5FD]",
+    },
+  ];
+
   return (
     <section
       data-testid="ai-coach-chat"
-      className="w-full max-w-[1040px] mx-auto flex-1 min-h-0 flex flex-col overflow-hidden gap-1.5 sm:gap-2.5"
+      className="relative w-full max-w-[920px] mx-auto flex-1 min-h-0 flex flex-col overflow-hidden rounded-2xl bg-[var(--surface-1)] border border-[var(--border-subtle)]"
     >
-      {/* Coach Header Strip — sleek single-row toolbar (~46px) on mobile */}
-      <div
+      {/* Single Ultra-Clean Top Bar (~48px): Drawer Toggle | Centered Persona Pill | New Chat */}
+      <header
         data-testid="coach-header-bar"
-        className="shrink-0 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-2.5 py-1.5 sm:px-5 sm:py-3 flex items-center justify-between gap-2"
+        className="shrink-0 h-12 px-2.5 sm:px-3.5 border-b border-[var(--border-subtle)] bg-[#21201d]/95 flex items-center justify-between gap-2"
       >
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-          {showCoachAvatar && (
-            <CoachAvatar
-              coachId={activePersona.id}
-              variant="portrait"
-              sizeClass="w-8 h-8 sm:w-10 sm:h-10"
-              useGif={coachUseGif}
-              isThinking={isSending && !streamingReply}
-              speaking={Boolean(streamingReply)}
-              event={isSending && !streamingReply ? "waiting_analysis" : null}
-              alt={activePersona.name[language]}
+        <div className="w-10 flex items-center justify-start shrink-0">
+          <button
+            type="button"
+            onClick={() => setThreadsDrawerOpen((v) => !v)}
+            data-testid="coach-threads-drawer-toggle"
+            aria-label={t("coach2.ui.threadsTitle")}
+            aria-expanded={threadsDrawerOpen}
+            title={t("coach2.ui.threadsTitle")}
+            className="w-9 h-9 rounded-lg hover:bg-white/[0.07] text-[var(--text-secondary)] hover:text-white flex items-center justify-center transition-colors"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="flex-1 min-w-0 flex items-center justify-center">
+          {onUpdateCoachPrefs ? (
+            <CoachPersonaSwitcher
+              selectedCoachId={activePersona.id}
+              coachUseGif={coachUseGif}
+              showCoachAvatar={showCoachAvatar}
+              compact
+              menuAlign="center"
+              onSelectCoach={(nextId) =>
+                onUpdateCoachPrefs({ selectedCoachId: nextId })
+              }
+              onToggleGif={(next) =>
+                onUpdateCoachPrefs({ coachUseGif: next })
+              }
+              onToggleAvatar={(next) =>
+                onUpdateCoachPrefs({ showCoachAvatar: next })
+              }
             />
-          )}
-          <div className="min-w-0 flex-1">
-            {/* Mobile compact single-line title + switcher */}
-            <div className="flex sm:hidden items-center gap-1.5 min-w-0">
-              {onUpdateCoachPrefs ? (
-                <CoachPersonaSwitcher
-                  selectedCoachId={activePersona.id}
-                  coachUseGif={coachUseGif}
-                  showCoachAvatar={showCoachAvatar}
-                  compact
-                  onSelectCoach={(nextId) =>
-                    onUpdateCoachPrefs({ selectedCoachId: nextId })
-                  }
-                  onToggleGif={(next) =>
-                    onUpdateCoachPrefs({ coachUseGif: next })
-                  }
-                  onToggleAvatar={(next) =>
-                    onUpdateCoachPrefs({ showCoachAvatar: next })
-                  }
-                />
-              ) : (
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    dir="ltr"
-                    className="px-1 py-[1.5px] rounded-[3px] text-[9px] font-mono font-extrabold text-white leading-none shrink-0"
-                    style={{ backgroundColor: activePersona.titleBadgeBgColor }}
-                  >
-                    {activePersona.titleBadge}
-                  </span>
-                  <h2 className="text-[13px] font-bold text-white truncate">
-                    {activePersona.name[language].replace(/^(?:GM|IM|FM|NM|WGM|WIM)\s+/i, "")}
-                  </h2>
-                  <CoachCountryFlag
-                    countryCode={activePersona.countryCode}
-                    label={activePersona.originLabel[language]}
-                    size="xs"
-                  />
-                </div>
-              )}
+          ) : (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#302E2B] border border-white/10 text-xs font-semibold text-white">
               <span
                 dir="ltr"
-                data-testid="coach-mobile-stat-badge"
-                className="px-1.5 py-0.5 rounded bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[10px] font-mono tabular-nums text-[var(--text-secondary)] shrink-0 whitespace-nowrap"
+                className="px-1 py-[1.5px] rounded-[3px] text-[9px] font-mono font-extrabold text-white leading-none shrink-0"
+                style={{ backgroundColor: activePersona.titleBadgeBgColor }}
               >
-                {profile.totalGamesAnalyzed} • {profile.overallRecord.winRatePct}%
+                {activePersona.titleBadge}
               </span>
-            </div>
-
-            {/* Desktop full title + switcher + metadata */}
-            <div className="hidden sm:block min-w-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    dir="ltr"
-                    data-testid="coach-chat-header-title-badge"
-                    className="px-1.5 py-[2px] rounded-[3px] text-[10px] font-mono font-extrabold text-white leading-none tracking-tight shrink-0"
-                    style={{ backgroundColor: activePersona.titleBadgeBgColor }}
-                  >
-                    {activePersona.titleBadge}
-                  </span>
-                  <h2 className="text-base font-bold text-white truncate">
-                    {activePersona.name[language].replace(/^(?:GM|IM|FM|NM|WGM|WIM)\s+/i, "")}
-                  </h2>
-                  <CoachCountryFlag
-                    countryCode={activePersona.countryCode}
-                    label={activePersona.originLabel[language]}
-                    size="sm"
-                  />
-                </div>
-                {onUpdateCoachPrefs && (
-                  <CoachPersonaSwitcher
-                    selectedCoachId={activePersona.id}
-                    coachUseGif={coachUseGif}
-                    showCoachAvatar={showCoachAvatar}
-                    compact
-                    onSelectCoach={(nextId) =>
-                      onUpdateCoachPrefs({ selectedCoachId: nextId })
-                    }
-                    onToggleGif={(next) =>
-                      onUpdateCoachPrefs({ coachUseGif: next })
-                    }
-                    onToggleAvatar={(next) =>
-                      onUpdateCoachPrefs({ showCoachAvatar: next })
-                    }
-                  />
-                )}
-              </div>
-              <div className="text-xs text-[var(--text-secondary)] tabular-nums flex flex-wrap items-center gap-x-1.5 min-w-0">
-                <span className="shrink-0">
-                  {t("coach2.chat.headerMeta", {
-                    games: profile.totalGamesAnalyzed,
-                    winRate: profile.overallRecord.winRatePct,
-                  })}
-                </span>
-                {handleEntries.map((entry) => (
-                  <span
-                    key={entry}
-                    className="inline-flex items-center gap-1.5 text-[var(--text-muted)] min-w-0 max-w-full"
-                  >
-                    <span aria-hidden="true">·</span>
-                    <span dir="ltr" className="truncate">
-                      {entry}
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenLearn}
-            data-testid="coach-open-learn"
-            aria-label={t("coach2.chat.openLearnBtn")}
-            title={t("coach2.chat.openLearnBtn")}
-            className="btn-chess-secondary w-8 h-8 sm:w-auto sm:h-auto p-0 sm:px-3 sm:py-1.5 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-            <span className="hidden sm:inline">
-              {t("coach2.chat.openLearnBtn")}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onRequestReanalyze}
-            data-testid="coach-reanalyze-button"
-            aria-label={t("coach2.chat.reanalyzeBtn")}
-            title={t("coach2.chat.reanalyzeBtn")}
-            className="btn-chess-secondary w-8 h-8 sm:w-auto sm:h-auto p-0 sm:px-3 sm:py-1.5 text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-[#A7E16C] shrink-0" />
-            <span className="hidden sm:inline">
-              {t("coach2.chat.reanalyzeBtn")}
-            </span>
-          </button>
-
-          {dedupedMessages.length > 0 && (
-            <button
-              type="button"
-              onClick={handleClearChat}
-              data-testid="coach-clear-chat-button"
-              aria-label={t("coach2.chat.clearChatBtn")}
-              title={t("coach2.chat.clearChatBtn")}
-              className="w-8 h-8 sm:w-auto sm:h-auto p-0 sm:px-2.5 sm:py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[#EF4444]/20 border border-[var(--border-subtle)] text-xs text-[var(--text-muted)] hover:text-[#FECACA] flex items-center justify-center gap-1 whitespace-nowrap shrink-0"
-            >
-              <Trash2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">
-                {t("coach2.chat.clearChatBtn")}
-              </span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Collapsible Pinned Weakness Summary Card — strict 1-row ~36px when collapsed on mobile */}
-      <div
-        data-testid="coach-summary-card"
-        className="shrink-0 rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] overflow-hidden"
-      >
-        <button
-          type="button"
-          onClick={() => setSummaryExpanded((prev) => !prev)}
-          data-testid="coach-summary-toggle"
-          aria-expanded={summaryExpanded}
-          className="w-full px-3 py-1.5 sm:px-5 sm:py-2.5 min-h-[36px] flex items-center justify-between gap-2 text-start rounded-xl hover:bg-[var(--surface-2)]/40 transition-colors"
-        >
-          <div className="flex items-center gap-x-2.5 min-w-0 flex-1">
-            <span className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5 min-w-0 truncate">
-              <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#F7C631] shrink-0" />
-              <span className="truncate">{t("coach2.summary.title")}</span>
-            </span>
-
-            {summaryExpanded ? (
-              <span className="hidden sm:inline text-xs tabular-nums text-[var(--text-secondary)] shrink-0">
-                {t("coach2.summary.overallRecord", {
-                  w: profile.overallRecord.wins,
-                  d: profile.overallRecord.draws,
-                  l: profile.overallRecord.losses,
-                })}
-              </span>
-            ) : (
-              <div
-                data-testid="coach-collapsed-kpis"
-                className="hidden sm:flex flex-wrap items-center gap-1.5 min-w-0"
-              >
-                <span className="px-2 py-0.5 rounded-md bg-[#81B64C]/15 border border-[#81B64C]/35 text-[11px] font-semibold tabular-nums text-[#A7E16C] shrink-0">
-                  {t("coach2.summary.kpiWinRate", {
-                    pct: profile.overallRecord.winRatePct,
-                  })}
-                </span>
-                {profile.topMistakePatterns[0] && (
-                  <span className="px-2 py-0.5 rounded-md bg-[#F7C631]/12 border border-[#F7C631]/30 text-[11px] font-medium text-[#FDE68A] truncate max-w-[140px] sm:max-w-[200px]">
-                    {t("coach2.summary.kpiTopWeakness", {
-                      label: t(
-                        `coach2.pattern.${profile.topMistakePatterns[0].patternKey}` as TranslationKey
-                      ),
-                    })}
-                  </span>
-                )}
-                {profile.weakestOpenings[0] && (
-                  <span className="inline-flex px-2 py-0.5 rounded-md bg-[#EF4444]/12 border border-[#EF4444]/30 text-[11px] font-medium text-[#FECACA] truncate max-w-[150px] sm:max-w-[210px]">
-                    <span dir="ltr" className="truncate">
-                      {profile.weakestOpenings[0].eco}{" "}
-                      {profile.weakestOpenings[0].openingName}
-                    </span>
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-          <span className="text-xs text-[var(--text-muted)] flex items-center gap-1 shrink-0">
-            <span className="hidden sm:inline">
-              {summaryExpanded
-                ? t("coach2.summary.toggleCollapse")
-                : t("coach2.summary.toggleExpand")}
-            </span>
-            {summaryExpanded ? (
-              <ChevronUp className="w-4 h-4" />
-            ) : (
-              <ChevronDown className="w-4 h-4" />
-            )}
-          </span>
-        </button>
-
-        {summaryExpanded && (
-          <div className="px-3.5 pb-3.5 sm:px-5 sm:pb-4 pt-2 border-t border-[var(--border-subtle)] space-y-3 max-h-[25dvh] sm:max-h-[30dvh] overflow-y-auto">
-            {/* Mobile-only KPI pills + linked account handles inside expanded panel */}
-            <div className="sm:hidden space-y-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="px-2 py-0.5 rounded-md bg-[#81B64C]/15 border border-[#81B64C]/35 text-[11px] font-semibold tabular-nums text-[#A7E16C] shrink-0">
-                  {t("coach2.summary.kpiWinRate", {
-                    pct: profile.overallRecord.winRatePct,
-                  })}
-                </span>
-                {profile.topMistakePatterns[0] && (
-                  <span className="px-2 py-0.5 rounded-md bg-[#F7C631]/12 border border-[#F7C631]/30 text-[11px] font-medium text-[#FDE68A] truncate max-w-[180px]">
-                    {t("coach2.summary.kpiTopWeakness", {
-                      label: t(
-                        `coach2.pattern.${profile.topMistakePatterns[0].patternKey}` as TranslationKey
-                      ),
-                    })}
-                  </span>
-                )}
-                {profile.weakestOpenings[0] && (
-                  <span className="inline-flex px-2 py-0.5 rounded-md bg-[#EF4444]/12 border border-[#EF4444]/30 text-[11px] font-medium text-[#FECACA] truncate max-w-[200px]">
-                    <span dir="ltr" className="truncate">
-                      {profile.weakestOpenings[0].eco}{" "}
-                      {profile.weakestOpenings[0].openingName}
-                    </span>
-                  </span>
-                )}
-              </div>
-              {handleEntries.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
-                  {handleEntries.map((entry) => (
-                    <span key={entry} dir="ltr" className="truncate font-mono">
-                      {entry}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Compact key metrics strip */}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs tabular-nums text-[var(--text-secondary)]">
-              <span className="sm:hidden">
-                {t("coach2.summary.overallRecord", {
-                  w: profile.overallRecord.wins,
-                  d: profile.overallRecord.draws,
-                  l: profile.overallRecord.losses,
-                })}
-              </span>
-              <span>
-                {t("coach2.summary.avgLength", {
-                  moves: profile.avgGameLengthMoves,
-                })}
-              </span>
-              <span>
-                {t("coach2.summary.earlyLosses", {
-                  count: profile.earlyLossesBeforeMove15,
-                })}
-              </span>
-              <span>
-                {t("coach2.summary.timeTrouble", {
-                  count: profile.timeTroubleBlunders,
-                })}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              {/* Phase Accuracy Bars */}
-              <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-3.5 space-y-3">
-                <h3 className="text-xs font-bold text-white">
-                  {t("coach2.summary.phaseAccuracy")}
-                </h3>
-                <div className="space-y-2.5">
-                  {phaseBars.map((bar) => (
-                    <div key={bar.key} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-[var(--text-secondary)]">
-                          {bar.label}
-                        </span>
-                        <span className="font-mono tabular-nums font-bold text-white">
-                          {bar.value !== null ? `${bar.value}%` : "—"}
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 rounded-full bg-[var(--surface-1)] overflow-hidden">
-                        <div
-                          className={`h-full ${bar.colorClass} rounded-full`}
-                          style={{
-                            width:
-                              bar.value !== null
-                                ? `${Math.max(4, bar.value)}%`
-                                : "0%",
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Weakest Openings */}
-              <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-3.5 space-y-2.5">
-                <h3 className="text-xs font-bold text-white">
-                  {t("coach2.summary.weakestOpenings")}
-                </h3>
-                {profile.weakestOpenings.length === 0 ? (
-                  <p className="text-xs text-[var(--text-muted)]">
-                    {t("coach2.summary.noWeakOpenings")}
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {profile.weakestOpenings.slice(0, 5).map((o, idx) => (
-                      <li
-                        key={`${o.eco}-${o.color}-${idx}`}
-                        className="flex items-start justify-between gap-2 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <div
-                            dir="ltr"
-                            className="flex items-baseline gap-1.5 font-medium text-white truncate"
-                          >
-                            <span className="font-mono text-[#A7E16C] shrink-0">
-                              {o.eco}
-                            </span>
-                            <span className="truncate">{o.openingName}</span>
-                          </div>
-                          <div className="text-[11px] text-[var(--text-muted)]">
-                            {o.color === "w"
-                              ? t("board.white")
-                              : t("board.black")}
-                            {o.avgEvalAfter12Cp !== null ? (
-                              <>
-                                {" · "}
-                                <bdi
-                                  dir="ltr"
-                                  style={{
-                                    direction: "ltr",
-                                    unicodeBidi: "isolate-override",
-                                  }}
-                                  className="inline-block font-mono"
-                                >
-                                  {(o.avgEvalAfter12Cp / 100).toFixed(1)}
-                                </bdi>{" "}
-                                <bdi
-                                  dir="ltr"
-                                  style={{
-                                    direction: "ltr",
-                                    unicodeBidi: "isolate-override",
-                                  }}
-                                  className="inline-block font-mono"
-                                >
-                                  @ 12
-                                </bdi>
-                              </>
-                            ) : null}
-                          </div>
-                        </div>
-                        <span className="tabular-nums text-[11px] font-bold text-[#FCA5A5] shrink-0">
-                          {t("coach2.summary.openingStats", {
-                            games: o.gamesCount,
-                            winRate: o.winRatePct,
-                          })}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              {/* Top Mistake Patterns */}
-              <div className="rounded-lg bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-3.5 space-y-2.5">
-                <h3 className="text-xs font-bold text-white">
-                  {t("coach2.summary.topMistakes")}
-                </h3>
-                {profile.topMistakePatterns.length === 0 ? (
-                  <p className="text-xs text-[var(--text-muted)]">
-                    {t("coach2.summary.noMistakes")}
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {profile.topMistakePatterns.slice(0, 5).map((m) => (
-                      <li key={m.patternKey} className="space-y-0.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-white truncate">
-                            {t(
-                              `coach2.pattern.${m.patternKey}` as TranslationKey
-                            )}
-                          </span>
-                          <span className="font-mono tabular-nums text-[11px] text-[#F7C631] shrink-0">
-                            {renderBidiText(
-                              t("coach2.summary.mistakeDetail", {
-                                count: m.count,
-                                loss: `-${formatCpAsPawns(m.avgCpLoss)}`,
-                              })
-                            )}
-                          </span>
-                        </div>
-                        {m.sampleMoves.length > 0 && (
-                          <div
-                            dir="ltr"
-                            className="text-[11px] font-mono text-[var(--text-muted)] truncate"
-                          >
-                            {m.sampleMoves.slice(0, 3).join(", ")}
-                          </div>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-
-            {/* Expandable Worst Sample Games */}
-            {profile.worstSampleGames.length > 0 && (
-              <div className="pt-1 border-t border-[var(--border-subtle)]">
-                <button
-                  type="button"
-                  onClick={() => setWorstGamesExpanded((v) => !v)}
-                  data-testid="coach-worst-games-toggle"
-                  className="text-xs font-semibold text-[#A7E16C] hover:text-white flex items-center gap-1.5 py-1"
-                >
-                  <Swords className="w-3.5 h-3.5" />
-                  <span>
-                    {t("coach2.summary.worstGames")} (
-                    {profile.worstSampleGames.length})
-                  </span>
-                  {worstGamesExpanded ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
-                </button>
-
-                {worstGamesExpanded && (
-                  <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {profile.worstSampleGames.map((game) => (
-                      <div
-                        key={game.id}
-                        className="rounded-lg bg-[var(--surface-2)]/60 border border-[var(--border-subtle)] px-3 py-2.5 flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div
-                            dir="ltr"
-                            className="flex items-baseline gap-1.5 text-xs font-semibold text-white truncate"
-                          >
-                            <span className="font-mono text-[#A7E16C] shrink-0">
-                              {game.eco}
-                            </span>
-                            <span className="truncate">{game.openingName}</span>
-                          </div>
-                          <div className="text-[11px] text-[var(--text-muted)] truncate">
-                            <span dir="ltr" className="inline-block font-mono text-[#FCA5A5]">
-                              {game.worstBlunderMove}
-                            </span>{" "}
-                            <span
-                              dir="ltr"
-                              className="inline-block font-mono tabular-nums"
-                            >
-                              (-{formatCpAsPawns(game.worstCpLoss)})
-                            </span>{" "}
-                            ·{" "}
-                            {t(
-                              `coach2.pattern.${game.reasonTag}` as TranslationKey
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => onAnalyzeSampleGame(game)}
-                            data-testid={`coach-sample-analyze-${game.id}`}
-                            className="px-2.5 py-1 rounded bg-[#81B64C] hover:brightness-105 text-[11px] font-bold text-[#141711] whitespace-nowrap inline-flex items-center gap-1"
-                          >
-                            <Play className="w-3 h-3 fill-current shrink-0" />
-                            <span>{t("coach2.summary.analyzeOnBoard")}</span>
-                          </button>
-                          {onPlaySampleGameVsBot && (
-                            <button
-                              type="button"
-                              onClick={() => onPlaySampleGameVsBot(game)}
-                              data-testid={`coach-sample-bot-${game.id}`}
-                              className="px-2 py-1 rounded bg-[var(--surface-1)] hover:bg-[var(--surface-3)] border border-[#81B64C]/40 text-[11px] font-semibold text-[#A7E16C] whitespace-nowrap inline-flex items-center gap-1"
-                            >
-                              <Swords className="w-3 h-3 shrink-0" />
-                              <span>{t("playBot.launchShort")}</span>
-                            </button>
-                          )}
-                          {game.url && (
-                            <a
-                              href={game.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              aria-label={t("coach2.summary.viewExternal")}
-                              title={t("coach2.summary.viewExternal")}
-                              className="p-1.5 rounded bg-[var(--surface-1)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-white"
-                            >
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Main Interactive Chat Container */}
-      <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] min-h-0 flex-1 flex flex-col overflow-hidden">
-        {/* Course Filters Drawer / Bar */}
-        <div
-          data-testid="coach-course-filters-bar"
-          className="px-3 py-1.5 sm:px-4 sm:py-2.5 border-b border-[var(--border-subtle)] bg-[var(--surface-2)]/30 shrink-0 rounded-t-xl flex flex-wrap items-center justify-between gap-2"
-        >
-          <button
-            type="button"
-            onClick={() => setFiltersOpen((prev) => !prev)}
-            data-testid="coach-course-filters-toggle"
-            className={`text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-              hasActiveFilter || filtersOpen
-                ? "text-[#A7E16C]"
-                : "text-[var(--text-secondary)] hover:text-white"
-            }`}
-          >
-            <Filter className="w-3.5 h-3.5" />
-            <span>{t("coach2.filters.title")}</span>
-            {filtersOpen ? (
-              <ChevronUp className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5" />
-            )}
-          </button>
-
-          {filtersOpen && (
-            <div
-              data-testid="coach-course-filters"
-              className="w-full pt-2 grid grid-cols-1 sm:grid-cols-3 gap-2.5"
-            >
-              <label className="space-y-1 block">
-                <span className="block text-[11px] text-[var(--text-muted)]">
-                  {t("coach2.filters.language")}
-                </span>
-                <select
-                  value={courseFilters.language}
-                  onChange={(e) =>
-                    setCourseFilters((prev) => ({
-                      ...prev,
-                      language: e.target.value as CoachCourseFilter["language"],
-                    }))
-                  }
-                  data-testid="coach-filter-language"
-                  className="w-full rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[var(--accent-primary)]"
-                >
-                  <option value="any">{t("coach2.filters.any")}</option>
-                  <option value="en">English</option>
-                  <option value="ar">العربية</option>
-                  <option value="fr">Français</option>
-                </select>
-              </label>
-
-              <label className="space-y-1 block">
-                <span className="block text-[11px] text-[var(--text-muted)]">
-                  {t("coach2.filters.platform")}
-                </span>
-                <select
-                  value={courseFilters.platform}
-                  onChange={(e) =>
-                    setCourseFilters((prev) => ({
-                      ...prev,
-                      platform: e.target.value as CoachCourseFilter["platform"],
-                    }))
-                  }
-                  data-testid="coach-filter-platform"
-                  className="w-full rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[var(--accent-primary)]"
-                >
-                  <option value="any">{t("coach2.filters.any")}</option>
-                  <option value="Chessable">Chessable</option>
-                  <option value="Lichess Studies">Lichess Studies</option>
-                  <option value="YouTube">YouTube</option>
-                  <option value="Udemy">Udemy</option>
-                  <option value="Chess.com">Chess.com</option>
-                </select>
-              </label>
-
-              <label className="space-y-1 block">
-                <span className="block text-[11px] text-[var(--text-muted)]">
-                  {t("coach2.filters.budget")}
-                </span>
-                <select
-                  value={courseFilters.budget}
-                  onChange={(e) =>
-                    setCourseFilters((prev) => ({
-                      ...prev,
-                      budget: e.target.value as CoachCourseFilter["budget"],
-                    }))
-                  }
-                  data-testid="coach-filter-budget"
-                  className="w-full rounded-lg bg-[var(--surface-2)] border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[var(--accent-primary)]"
-                >
-                  <option value="any">{t("coach2.filters.any")}</option>
-                  <option value="free">{t("coach2.filters.budgetFree")}</option>
-                  <option value="under_20">
-                    {t("coach2.filters.budgetUnder20")}
-                  </option>
-                  <option value="under_50">
-                    {t("coach2.filters.budgetUnder50")}
-                  </option>
-                  <option value="paid">{t("coach2.filters.budgetPaid")}</option>
-                </select>
-              </label>
+              <span className="truncate">{activePersona.shortName[language]}</span>
             </div>
           )}
         </div>
 
-        {/* Message List */}
+        <div className="w-10 flex items-center justify-end shrink-0">
+          <button
+            type="button"
+            onClick={handleStartNewChat}
+            data-testid="coach-new-chat-button"
+            aria-label={t("coach2.ui.newChat")}
+            title={t("coach2.ui.newChat")}
+            className="w-9 h-9 rounded-lg hover:bg-white/[0.07] text-[var(--text-secondary)] hover:text-white flex items-center justify-center transition-colors"
+          >
+            <SquarePen className="w-[18px] h-[18px]" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Message Stream + Clean Centered Welcome State */}
+      <div className="min-h-0 flex-1 flex flex-col overflow-hidden">
         <div
           ref={messagesScrollRef}
           onScroll={handleMessagesScroll}
           data-testid="coach-chat-messages"
-          className="p-3 sm:p-5 space-y-3 sm:space-y-4 flex-1 min-h-0 overflow-y-auto"
+          className="px-3 sm:px-6 py-4 space-y-4 flex-1 min-h-0 overflow-y-auto flex flex-col"
         >
           {dedupedMessages.length === 0 && !streamingReply ? (
-            <div className="my-4 p-5 sm:p-6 text-center max-w-lg mx-auto rounded-2xl bg-[#262522] border border-[#26C2A3]/30 shadow-[var(--shadow-card)] chess-pattern-texture space-y-2.5">
-              {showCoachAvatar ? (
-                <div className="flex justify-center">
+            <div
+              data-testid="coach-welcome-screen"
+              className="my-auto py-4 w-full max-w-[460px] mx-auto flex flex-col items-center text-center gap-4"
+            >
+              <div className="flex flex-col items-center gap-2.5">
+                {showCoachAvatar ? (
                   <CoachAvatar
                     coachId={activePersona.id}
-                    variant="bust"
-                    sizeClass="w-[126px] h-[86px]"
+                    variant="portrait"
+                    sizeClass="w-16 h-16"
                     useGif={coachUseGif}
                     classification="best"
-                    triggerKey="empty-welcome"
+                    triggerKey={`welcome-${chatSession.id}-${activePersona.id}`}
                     alt={activePersona.name[language]}
                   />
+                ) : (
+                  <div className="w-12 h-12 rounded-2xl bg-[#26C2A3]/15 border border-[#26C2A3]/35 flex items-center justify-center text-[#26C2A3]">
+                    <Sparkles className="w-6 h-6" />
+                  </div>
+                )}
+                <div className="space-y-1">
+                  <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                    {t("coach2.ui.welcomeHeadline")}
+                  </h2>
+                  <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                    {activePersona.name[language]} ·{" "}
+                    {t("coach2.chat.headerMeta", {
+                      games: profile.totalGamesAnalyzed,
+                      winRate: profile.overallRecord.winRatePct,
+                    })}
+                  </p>
                 </div>
-              ) : (
-                <div className="w-11 h-11 rounded-xl bg-[#8B95F6]/15 border border-[#8B95F6]/35 flex items-center justify-center text-[#C7CEFF] mx-auto">
-                  <Sparkles className="w-5 h-5" />
-                </div>
-              )}
-              <div className="space-y-1">
-                <h3 className="text-sm sm:text-base font-bold text-white">
-                  {activePersona.hasAvatarPack
-                    ? activePersona.eventQuips.idle_welcome?.[language] ||
-                      t("coach2.chat.emptyTitle")
-                    : t("coach2.chat.emptyTitle")}
-                </h3>
-                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                  {t("coach2.chat.emptyBody")}
-                </p>
+              </div>
+
+              {/* 4 Sleek Vertical Prompt Cards */}
+              <div
+                data-testid="coach-welcome-cards"
+                className="w-full flex flex-col gap-2"
+              >
+                {welcomeCards.map((card) => {
+                  const Icon = card.icon;
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      disabled={isSending}
+                      onClick={() => handleChipClick(card.id)}
+                      data-testid={`coach-chip-${card.id}`}
+                      className="w-full rounded-xl px-3.5 py-2.5 bg-[#262522]/90 hover:bg-[#302E2B] border border-white/10 hover:border-[#26C2A3]/45 text-start flex items-center justify-between gap-3 disabled:opacity-50 transition-colors group"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-center shrink-0">
+                          <Icon className={`w-4 h-4 ${card.accentClass}`} />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-[13px] font-semibold text-white truncate">
+                            {card.title}
+                          </div>
+                          <div className="text-[11px] text-[var(--text-muted)] truncate">
+                            {card.subtitle}
+                          </div>
+                        </div>
+                      </div>
+                      <ArrowUp className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-white rotate-45 shrink-0 transition-colors" />
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : (
@@ -2256,48 +1821,141 @@ export function AiCoachChat({
           <div ref={scrollAnchorRef} />
         </div>
 
-        {/* Dynamic Follow-Up Chips (or Default 4 Chips) + Composer */}
-        <div className="px-2.5 pb-2 pt-1.5 sm:p-3.5 border-t border-[var(--border-subtle)] bg-[var(--surface-2)]/25 space-y-1.5 sm:space-y-2 shrink-0 rounded-b-xl">
-          <div
-            data-testid="coach-chips-row"
-            className="flex flex-nowrap items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5"
-          >
-            {!streamingReply && latestAssistantFollowUps.length > 0
-              ? latestAssistantFollowUps.map((followUpText, idx) => (
-                  <button
-                    key={`${idx}-${followUpText}`}
-                    type="button"
-                    disabled={isSending}
-                    onClick={() => void sendMessage(followUpText)}
-                    data-testid={`coach-followup-chip-${idx}`}
-                    className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[#81B64C]/12 hover:bg-[#81B64C]/22 border border-[#81B64C]/35 text-[11px] sm:text-xs font-medium text-[#D9F99D] disabled:opacity-50 transition-colors shrink-0 whitespace-nowrap"
-                  >
-                    {followUpText}
-                  </button>
-                ))
-              : (["weaknesses", "openings", "course", "plan"] as const).map(
-                  (chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      disabled={isSending}
-                      onClick={() => handleChipClick(chip)}
-                      data-testid={`coach-chip-${chip}`}
-                      className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-subtle)] text-[11px] sm:text-xs font-medium text-[var(--text-primary)] disabled:opacity-50 transition-colors shrink-0 whitespace-nowrap"
-                    >
-                      {t(`coach2.chip.${chip}` as TranslationKey)}
-                    </button>
-                  )
-                )}
-          </div>
+        {/* Floating Pill Composer + Dynamic Follow-Ups */}
+        <div
+          data-testid="coach-composer-pill"
+          className="px-2.5 pb-2.5 pt-1.5 sm:px-5 sm:pb-4 space-y-2 shrink-0"
+        >
+          {!streamingReply && latestAssistantFollowUps.length > 0 && (
+            <div
+              data-testid="coach-chips-row"
+              className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+            >
+              {latestAssistantFollowUps.map((followUpText, idx) => (
+                <button
+                  key={`${idx}-${followUpText}`}
+                  type="button"
+                  disabled={isSending}
+                  onClick={() => void sendMessage(followUpText)}
+                  data-testid={`coach-followup-chip-${idx}`}
+                  className="px-3 py-1.5 rounded-full bg-[#81B64C]/12 hover:bg-[#81B64C]/22 border border-[#81B64C]/35 text-[11px] sm:text-xs font-medium text-[#D9F99D] disabled:opacity-50 transition-colors shrink-0 whitespace-nowrap"
+                >
+                  {followUpText}
+                </button>
+              ))}
+            </div>
+          )}
 
-          <div className="relative">
+          <div ref={actionsPopoverRef} className="relative">
+            {actionsMenuOpen && (
+              <div
+                role="menu"
+                aria-label={t("coach2.ui.actionsMenu")}
+                data-testid="coach-actions-menu"
+                className="absolute bottom-full start-0 mb-2 z-30 w-[264px] rounded-2xl bg-[#24221F] border border-white/15 shadow-2xl p-1.5 space-y-0.5"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="coach-action-weakness-summary"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    setWeaknessModalOpen(true);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-white/[0.06] text-start text-xs text-white flex items-center justify-between gap-2 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Sparkles className="w-4 h-4 text-[#F7C631] shrink-0" />
+                    <span className="truncate font-medium">
+                      {t("coach2.ui.weaknessSummaryAction")}
+                    </span>
+                  </span>
+                  <span className="text-[10px] font-mono tabular-nums text-[#A7E16C] shrink-0">
+                    {profile.overallRecord.winRatePct}%
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="coach-action-course-filters"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    setFiltersModalOpen(true);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-white/[0.06] text-start text-xs text-white flex items-center justify-between gap-2 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Filter className="w-4 h-4 text-[#93C5FD] shrink-0" />
+                    <span className="truncate font-medium">
+                      {t("coach2.ui.courseFiltersAction")}
+                    </span>
+                  </span>
+                  {hasActiveFilter && (
+                    <span className="w-2 h-2 rounded-full bg-[#26C2A3] shrink-0" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="coach-action-reanalyze"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    onRequestReanalyze();
+                  }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-white/[0.06] text-start text-xs text-white flex items-center gap-2.5 transition-colors"
+                >
+                  <RefreshCw className="w-4 h-4 text-[#A7E16C] shrink-0" />
+                  <span className="truncate font-medium">
+                    {t("coach2.ui.reanalyzeRangeAction")}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="coach-action-train-openings"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    onOpenLearn();
+                  }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-white/[0.06] text-start text-xs text-white flex items-center gap-2.5 transition-colors"
+                >
+                  <BookOpen className="w-4 h-4 text-[#26C2A3] shrink-0" />
+                  <span className="truncate font-medium">
+                    {t("coach2.ui.trainOpeningsAction")}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="coach-action-slash"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    setSlashDismissed(false);
+                    setInputText("/");
+                    window.requestAnimationFrame(() => {
+                      textareaRef.current?.focus();
+                    });
+                  }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-white/[0.06] text-start text-xs text-white flex items-center gap-2.5 transition-colors"
+                >
+                  <Slash className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
+                  <span className="truncate font-medium">
+                    {t("coach2.ui.slashCommandsAction")}
+                  </span>
+                </button>
+              </div>
+            )}
+
             {matchingSlashCommands.length > 0 && (
               <div
                 role="listbox"
                 aria-label={t("coach2.slash.heading")}
                 data-testid="coach-slash-menu"
-                className="absolute bottom-full inset-x-0 mb-2 z-30 rounded-xl bg-[#21201d] border border-[#26C2A3]/40 shadow-2xl overflow-hidden"
+                className="absolute bottom-full inset-x-0 mb-2 z-30 rounded-2xl bg-[#21201d] border border-[#26C2A3]/40 shadow-2xl overflow-hidden"
               >
                 <div className="px-3.5 py-2 bg-[#1B1A17] border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase tracking-wider text-[#6EE7B7]">
                   {t("coach2.slash.heading")}
@@ -2342,7 +2000,29 @@ export function AiCoachChat({
               </div>
             )}
 
-            <form onSubmit={handleFormSubmit} className="flex items-end gap-1.5 sm:gap-2">
+            <form
+              onSubmit={handleFormSubmit}
+              className="rounded-[26px] bg-[#2B2926] border border-white/12 shadow-lg px-2 py-1.5 flex items-end gap-1.5 focus-within:border-[#26C2A3]/60 transition-colors"
+            >
+              <button
+                type="button"
+                onClick={() => setActionsMenuOpen((v) => !v)}
+                data-testid="coach-actions-toggle"
+                aria-haspopup="menu"
+                aria-expanded={actionsMenuOpen}
+                aria-label={t("coach2.ui.actionsMenu")}
+                title={t("coach2.ui.actionsMenu")}
+                className="relative w-9 h-9 rounded-full hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-white flex items-center justify-center shrink-0 transition-colors"
+              >
+                <Plus className="w-5 h-5" />
+                {hasActiveFilter && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1.5 end-1.5 w-2 h-2 rounded-full bg-[#26C2A3]"
+                  />
+                )}
+              </button>
+
               <textarea
                 ref={textareaRef}
                 rows={1}
@@ -2388,9 +2068,9 @@ export function AiCoachChat({
                   }
                 }}
                 disabled={isSending}
-                placeholder={t("coach2.chat.inputPlaceholder")}
+                placeholder={t("coach2.ui.inputPlaceholderShort")}
                 data-testid="coach-chat-input"
-                className="flex-1 min-w-0 min-h-[40px] max-h-24 resize-none overflow-y-auto rounded-xl bg-[var(--surface-2)]/80 border border-[var(--border-subtle)] focus:border-[var(--accent-primary)] focus:outline-none px-3 py-2 text-xs sm:text-sm leading-5 text-white placeholder:text-[var(--text-muted)] disabled:opacity-60"
+                className="flex-1 min-w-0 min-h-[36px] max-h-28 resize-none overflow-y-auto bg-transparent px-2 py-1.5 text-xs sm:text-sm leading-5 text-white placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-60"
               />
 
               {SpeechRecognitionCtor && !isSending && (
@@ -2405,10 +2085,10 @@ export function AiCoachChat({
                   title={
                     isListening ? t("coach2.voice.stop") : t("coach2.voice.start")
                   }
-                  className={`h-10 w-10 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors ${
                     isListening
-                      ? "bg-[#EF4444]/20 border-[#EF4444]/60 text-[#FCA5A5] animate-pulse"
-                      : "bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white"
+                      ? "bg-[#EF4444]/20 text-[#FCA5A5] animate-pulse"
+                      : "hover:bg-white/[0.08] text-[var(--text-secondary)] hover:text-white"
                   }`}
                 >
                   {isListening ? (
@@ -2426,12 +2106,9 @@ export function AiCoachChat({
                   data-testid="coach-chat-stop"
                   aria-label={t("coach2.stream.stopBtn")}
                   title={t("coach2.stream.stopBtn")}
-                  className="h-10 w-10 sm:w-auto sm:px-4 rounded-xl bg-[#EF4444]/20 hover:bg-[#EF4444]/35 border border-[#EF4444]/55 text-[#FECACA] text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap transition-colors"
+                  className="w-9 h-9 rounded-full bg-[#EF4444]/25 hover:bg-[#EF4444]/40 border border-[#EF4444]/55 text-[#FECACA] flex items-center justify-center shrink-0 transition-colors"
                 >
                   <Square className="w-3.5 h-3.5 fill-current shrink-0" />
-                  <span className="hidden sm:inline">
-                    {t("coach2.stream.stopBtn")}
-                  </span>
                 </button>
               ) : (
                 <button
@@ -2439,22 +2116,583 @@ export function AiCoachChat({
                   disabled={!inputText.trim()}
                   data-testid="coach-chat-send"
                   aria-label={t("coach2.chat.sendBtn")}
-                  className="btn-chess-primary h-10 w-10 sm:w-auto sm:px-4 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0 whitespace-nowrap"
+                  title={t("coach2.chat.sendBtn")}
+                  className="w-9 h-9 rounded-full bg-[#81B64C] hover:brightness-110 disabled:bg-white/10 disabled:text-white/30 text-[#141711] flex items-center justify-center shrink-0 transition-all"
                 >
-                  <Send className="w-4 h-4 shrink-0" />
-                  <span className="hidden sm:inline">
-                    {t("coach2.chat.sendBtn")}
-                  </span>
+                  <ArrowUp className="w-4 h-4 stroke-[2.5] shrink-0" />
                 </button>
               )}
             </form>
           </div>
-
-          <div className="hidden sm:block text-[11px] text-[var(--text-muted)] px-0.5">
-            {t("coach2.chat.composerHint")}
-          </div>
         </div>
       </div>
+
+      {/* Slide-out Conversations Drawer */}
+      {threadsDrawerOpen && (
+        <div
+          data-testid="coach-threads-drawer"
+          className="absolute inset-0 z-40 flex"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("coach2.ui.threadsTitle")}
+            className="w-[280px] sm:w-[300px] max-w-[85%] h-full bg-[#1C1B18] border-e border-white/12 shadow-2xl flex flex-col z-10"
+          >
+            <div className="h-12 px-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+              <span className="text-xs font-bold text-white truncate">
+                {t("coach2.ui.threadsTitle")}
+              </span>
+              <button
+                type="button"
+                onClick={() => setThreadsDrawerOpen(false)}
+                aria-label={t("coach2.ui.closeModal")}
+                className="w-8 h-8 rounded-lg hover:bg-white/[0.08] text-[var(--text-muted)] hover:text-white flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-2.5 border-b border-white/10 shrink-0">
+              <button
+                type="button"
+                onClick={handleStartNewChat}
+                data-testid="coach-drawer-new-chat"
+                className="w-full px-3 py-2 rounded-xl bg-[#81B64C]/18 hover:bg-[#81B64C]/28 border border-[#81B64C]/40 text-xs font-bold text-[#D9F99D] flex items-center justify-center gap-2 transition-colors"
+              >
+                <SquarePen className="w-3.5 h-3.5" />
+                <span>{t("coach2.ui.newChat")}</span>
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
+              {allThreads.map((thread) => {
+                const isActive = thread.id === chatSession.id;
+                const firstUser = thread.messages.find((m) => m.role === "user");
+                const threadTitle =
+                  thread.title ||
+                  (firstUser
+                    ? deriveCoachThreadTitle(firstUser.text, t("coach2.ui.newChat"))
+                    : t("coach2.ui.newChat"));
+                const threadPersona = getCoachPersona(
+                  thread.personaId || activePersona.id
+                );
+                return (
+                  <div
+                    key={thread.id}
+                    className={`group rounded-xl border flex items-center gap-1 transition-colors ${
+                      isActive
+                        ? "bg-[#26C2A3]/15 border-[#26C2A3]/45 text-white"
+                        : "bg-transparent hover:bg-white/[0.05] border-transparent text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectThread?.(thread.id);
+                        setThreadsDrawerOpen(false);
+                      }}
+                      data-testid={`coach-thread-item-${thread.id}`}
+                      className="flex-1 min-w-0 px-2.5 py-2 text-start flex items-start gap-2"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5 mt-0.5 shrink-0 opacity-75" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold truncate">
+                          {threadTitle}
+                        </div>
+                        <div className="text-[10px] text-[var(--text-muted)] truncate flex items-center gap-1.5">
+                          <span>{threadPersona.shortName[language]}</span>
+                          <span>·</span>
+                          <span className="tabular-nums">
+                            {t("coach2.ui.messageCount", {
+                              count: thread.messages.length,
+                            })}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+
+                    {onDeleteThread && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteThread(thread.id)}
+                        data-testid={`coach-thread-delete-${thread.id}`}
+                        aria-label={`${t("coach2.ui.deleteThread")}: ${threadTitle}`}
+                        title={t("coach2.ui.deleteThread")}
+                        className="me-1.5 w-7 h-7 rounded-lg hover:bg-[#EF4444]/20 text-[var(--text-muted)] hover:text-[#FCA5A5] flex items-center justify-center shrink-0 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            aria-label={t("coach2.ui.closeModal")}
+            onClick={() => setThreadsDrawerOpen(false)}
+            className="flex-1 bg-black/55"
+          />
+        </div>
+      )}
+
+      {/* Weakness Profile Modal (moved out of the stacked header bars) */}
+      {weaknessModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("coach2.summary.title")}
+          data-testid="coach-weakness-modal"
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-3 sm:p-5"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setWeaknessModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-3xl max-h-[85dvh] rounded-2xl bg-[#21201d] border border-white/15 shadow-2xl flex flex-col overflow-hidden">
+            <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-4 h-4 text-[#F7C631] shrink-0" />
+                <h3 className="text-sm font-bold text-white truncate">
+                  {t("coach2.summary.title")}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWeaknessModalOpen(false)}
+                data-testid="coach-weakness-modal-close"
+                aria-label={t("coach2.ui.closeModal")}
+                className="w-8 h-8 rounded-lg hover:bg-white/[0.08] text-[var(--text-muted)] hover:text-white flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+              {handleEntries.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+                  {handleEntries.map((entry) => (
+                    <span
+                      key={entry}
+                      dir="ltr"
+                      className="px-2 py-0.5 rounded-md bg-[var(--surface-2)] border border-[var(--border-subtle)] font-mono"
+                    >
+                      {entry}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs tabular-nums text-[var(--text-secondary)]">
+                <span className="font-semibold text-[#A7E16C]">
+                  {t("coach2.summary.kpiWinRate", {
+                    pct: profile.overallRecord.winRatePct,
+                  })}
+                </span>
+                <span>
+                  {t("coach2.summary.overallRecord", {
+                    w: profile.overallRecord.wins,
+                    d: profile.overallRecord.draws,
+                    l: profile.overallRecord.losses,
+                  })}
+                </span>
+                <span>
+                  {t("coach2.summary.avgLength", {
+                    moves: profile.avgGameLengthMoves,
+                  })}
+                </span>
+                <span>
+                  {t("coach2.summary.earlyLosses", {
+                    count: profile.earlyLossesBeforeMove15,
+                  })}
+                </span>
+                <span>
+                  {t("coach2.summary.timeTrouble", {
+                    count: profile.timeTroubleBlunders,
+                  })}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                <div className="rounded-xl bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-3.5 space-y-3">
+                  <h4 className="text-xs font-bold text-white">
+                    {t("coach2.summary.phaseAccuracy")}
+                  </h4>
+                  <div className="space-y-2.5">
+                    {phaseBars.map((bar) => (
+                      <div key={bar.key} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-[var(--text-secondary)]">
+                            {bar.label}
+                          </span>
+                          <span className="font-mono tabular-nums font-bold text-white">
+                            {bar.value !== null ? `${bar.value}%` : "—"}
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-[var(--surface-1)] overflow-hidden">
+                          <div
+                            className={`h-full ${bar.colorClass} rounded-full`}
+                            style={{
+                              width:
+                                bar.value !== null
+                                  ? `${Math.max(4, bar.value)}%`
+                                  : "0%",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-3.5 space-y-2.5">
+                  <h4 className="text-xs font-bold text-white">
+                    {t("coach2.summary.weakestOpenings")}
+                  </h4>
+                  {profile.weakestOpenings.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {t("coach2.summary.noWeakOpenings")}
+                    </p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {profile.weakestOpenings.slice(0, 5).map((o, idx) => (
+                        <li
+                          key={`${o.eco}-${o.color}-${idx}`}
+                          className="flex items-start justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div
+                              dir="ltr"
+                              className="flex items-baseline gap-1.5 font-medium text-white truncate"
+                            >
+                              <span className="font-mono text-[#A7E16C] shrink-0">
+                                {o.eco}
+                              </span>
+                              <span className="truncate">{o.openingName}</span>
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              {o.color === "w"
+                                ? t("board.white")
+                                : t("board.black")}
+                              {o.avgEvalAfter12Cp !== null ? (
+                                <>
+                                  {" · "}
+                                  <bdi
+                                    dir="ltr"
+                                    style={{
+                                      direction: "ltr",
+                                      unicodeBidi: "isolate-override",
+                                    }}
+                                    className="inline-block font-mono"
+                                  >
+                                    {(o.avgEvalAfter12Cp / 100).toFixed(1)}
+                                  </bdi>{" "}
+                                  <bdi
+                                    dir="ltr"
+                                    style={{
+                                      direction: "ltr",
+                                      unicodeBidi: "isolate-override",
+                                    }}
+                                    className="inline-block font-mono"
+                                  >
+                                    @ 12
+                                  </bdi>
+                                </>
+                              ) : null}
+                            </div>
+                          </div>
+                          <span className="tabular-nums text-[11px] font-bold text-[#FCA5A5] shrink-0">
+                            {t("coach2.summary.openingStats", {
+                              games: o.gamesCount,
+                              winRate: o.winRatePct,
+                            })}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="rounded-xl bg-[var(--surface-2)]/50 border border-[var(--border-subtle)] p-3.5 space-y-2.5">
+                  <h4 className="text-xs font-bold text-white">
+                    {t("coach2.summary.topMistakes")}
+                  </h4>
+                  {profile.topMistakePatterns.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {t("coach2.summary.noMistakes")}
+                    </p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {profile.topMistakePatterns.slice(0, 5).map((m) => (
+                        <li key={m.patternKey} className="space-y-0.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-white truncate">
+                              {t(
+                                `coach2.pattern.${m.patternKey}` as TranslationKey
+                              )}
+                            </span>
+                            <span className="font-mono tabular-nums text-[11px] text-[#F7C631] shrink-0">
+                              {renderBidiText(
+                                t("coach2.summary.mistakeDetail", {
+                                  count: m.count,
+                                  loss: `-${formatCpAsPawns(m.avgCpLoss)}`,
+                                })
+                              )}
+                            </span>
+                          </div>
+                          {m.sampleMoves.length > 0 && (
+                            <div
+                              dir="ltr"
+                              className="text-[11px] font-mono text-[var(--text-muted)] truncate"
+                            >
+                              {m.sampleMoves.slice(0, 3).join(", ")}
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+
+              {profile.worstSampleGames.length > 0 && (
+                <div className="pt-2 border-t border-[var(--border-subtle)]">
+                  <button
+                    type="button"
+                    onClick={() => setWorstGamesExpanded((v) => !v)}
+                    data-testid="coach-worst-games-toggle"
+                    className="text-xs font-semibold text-[#A7E16C] hover:text-white flex items-center gap-1.5 py-1"
+                  >
+                    <Swords className="w-3.5 h-3.5" />
+                    <span>
+                      {t("coach2.summary.worstGames")} (
+                      {profile.worstSampleGames.length})
+                    </span>
+                    {worstGamesExpanded ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+
+                  {worstGamesExpanded && (
+                    <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {profile.worstSampleGames.map((game) => (
+                        <div
+                          key={game.id}
+                          className="rounded-lg bg-[var(--surface-2)]/60 border border-[var(--border-subtle)] px-3 py-2.5 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div
+                              dir="ltr"
+                              className="flex items-baseline gap-1.5 text-xs font-semibold text-white truncate"
+                            >
+                              <span className="font-mono text-[#A7E16C] shrink-0">
+                                {game.eco}
+                              </span>
+                              <span className="truncate">{game.openingName}</span>
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)] truncate">
+                              <span dir="ltr" className="inline-block font-mono text-[#FCA5A5]">
+                                {game.worstBlunderMove}
+                              </span>{" "}
+                              <span
+                                dir="ltr"
+                                className="inline-block font-mono tabular-nums"
+                              >
+                                (-{formatCpAsPawns(game.worstCpLoss)})
+                              </span>{" "}
+                              ·{" "}
+                              {t(
+                                `coach2.pattern.${game.reasonTag}` as TranslationKey
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setWeaknessModalOpen(false);
+                                onAnalyzeSampleGame(game);
+                              }}
+                              data-testid={`coach-sample-analyze-${game.id}`}
+                              className="px-2.5 py-1 rounded bg-[#81B64C] hover:brightness-105 text-[11px] font-bold text-[#141711] whitespace-nowrap inline-flex items-center gap-1"
+                            >
+                              <Play className="w-3 h-3 fill-current shrink-0" />
+                              <span>{t("coach2.summary.analyzeOnBoard")}</span>
+                            </button>
+                            {onPlaySampleGameVsBot && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setWeaknessModalOpen(false);
+                                  onPlaySampleGameVsBot(game);
+                                }}
+                                data-testid={`coach-sample-bot-${game.id}`}
+                                className="px-2 py-1 rounded bg-[var(--surface-1)] hover:bg-[var(--surface-3)] border border-[#81B64C]/40 text-[11px] font-semibold text-[#A7E16C] whitespace-nowrap inline-flex items-center gap-1"
+                              >
+                                <Swords className="w-3 h-3 shrink-0" />
+                                <span>{t("playBot.launchShort")}</span>
+                              </button>
+                            )}
+                            {game.url && (
+                              <a
+                                href={game.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={t("coach2.summary.viewExternal")}
+                                title={t("coach2.summary.viewExternal")}
+                                className="p-1.5 rounded bg-[var(--surface-1)] border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-white"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Course Filters Modal */}
+      {filtersModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("coach2.filters.title")}
+          data-testid="coach-filters-modal"
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-3 sm:p-5"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setFiltersModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl bg-[#21201d] border border-white/15 shadow-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Filter className="w-4 h-4 text-[#93C5FD] shrink-0" />
+                <h3 className="text-sm font-bold text-white truncate">
+                  {t("coach2.filters.title")}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFiltersModalOpen(false)}
+                data-testid="coach-filters-modal-close"
+                aria-label={t("coach2.ui.closeModal")}
+                className="w-8 h-8 rounded-lg hover:bg-white/[0.08] text-[var(--text-muted)] hover:text-white flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3">
+              <label className="space-y-1 block">
+                <span className="block text-xs text-[var(--text-muted)]">
+                  {t("coach2.filters.language")}
+                </span>
+                <select
+                  value={courseFilters.language}
+                  onChange={(e) =>
+                    setCourseFilters((prev) => ({
+                      ...prev,
+                      language: e.target.value as CoachCourseFilter["language"],
+                    }))
+                  }
+                  data-testid="coach-filter-language"
+                  className="w-full rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-white focus:outline-none focus:border-[var(--accent-primary)]"
+                >
+                  <option value="any">{t("coach2.filters.any")}</option>
+                  <option value="en">English</option>
+                  <option value="ar">العربية</option>
+                  <option value="fr">Français</option>
+                </select>
+              </label>
+
+              <label className="space-y-1 block">
+                <span className="block text-xs text-[var(--text-muted)]">
+                  {t("coach2.filters.platform")}
+                </span>
+                <select
+                  value={courseFilters.platform}
+                  onChange={(e) =>
+                    setCourseFilters((prev) => ({
+                      ...prev,
+                      platform: e.target.value as CoachCourseFilter["platform"],
+                    }))
+                  }
+                  data-testid="coach-filter-platform"
+                  className="w-full rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-white focus:outline-none focus:border-[var(--accent-primary)]"
+                >
+                  <option value="any">{t("coach2.filters.any")}</option>
+                  <option value="Chessable">Chessable</option>
+                  <option value="Lichess Studies">Lichess Studies</option>
+                  <option value="YouTube">YouTube</option>
+                  <option value="Udemy">Udemy</option>
+                  <option value="Chess.com">Chess.com</option>
+                </select>
+              </label>
+
+              <label className="space-y-1 block">
+                <span className="block text-xs text-[var(--text-muted)]">
+                  {t("coach2.filters.budget")}
+                </span>
+                <select
+                  value={courseFilters.budget}
+                  onChange={(e) =>
+                    setCourseFilters((prev) => ({
+                      ...prev,
+                      budget: e.target.value as CoachCourseFilter["budget"],
+                    }))
+                  }
+                  data-testid="coach-filter-budget"
+                  className="w-full rounded-xl bg-[var(--surface-2)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-white focus:outline-none focus:border-[var(--accent-primary)]"
+                >
+                  <option value="any">{t("coach2.filters.any")}</option>
+                  <option value="free">{t("coach2.filters.budgetFree")}</option>
+                  <option value="under_20">
+                    {t("coach2.filters.budgetUnder20")}
+                  </option>
+                  <option value="under_50">
+                    {t("coach2.filters.budgetUnder50")}
+                  </option>
+                  <option value="paid">{t("coach2.filters.budgetPaid")}</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="px-4 py-3 border-t border-white/10 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setCourseFilters({
+                    language: "any",
+                    platform: "any",
+                    budget: "any",
+                  })
+                }
+                className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-xs font-medium text-[var(--text-secondary)] hover:text-white"
+              >
+                {t("coach2.ui.resetFilters")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setFiltersModalOpen(false)}
+                className="px-4 py-1.5 rounded-lg bg-[#81B64C] hover:brightness-105 text-xs font-bold text-[#141711]"
+              >
+                {t("coach2.ui.applyDone")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

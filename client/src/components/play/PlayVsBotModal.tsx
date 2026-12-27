@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Chess } from "chess.js";
+import { Chess, type Square } from "chess.js";
 import {
   BarChart2,
   Bot,
@@ -36,6 +36,11 @@ import {
   type PieceStyleKey,
   type SoundPackKey,
 } from "@/lib/preferences";
+import {
+  tryValidateQueuedPremove,
+  type PremovePromotionPiece,
+  type QueuedPremove,
+} from "@/lib/premove";
 
 export const STANDARD_START_FEN =
   "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -184,6 +189,8 @@ export interface PlayVsBotModalProps {
   showCoordinates: boolean;
   selectedCoachId?: CoachPersonaId;
   coachUseGif?: boolean;
+  premovesEnabled?: boolean;
+  onTogglePremoves?: (enabled: boolean) => void;
   onClose: () => void;
   onReviewPlayedGame?: (pgn: string) => void;
 }
@@ -293,6 +300,8 @@ export function PlayVsBotModal({
   showCoordinates,
   selectedCoachId = DEFAULT_COACH_ID,
   coachUseGif = true,
+  premovesEnabled: premovesEnabledProp,
+  onTogglePremoves,
   onClose,
   onReviewPlayedGame,
 }: PlayVsBotModalProps) {
@@ -318,11 +327,27 @@ export function PlayVsBotModal({
   const [showEvalBar, setShowEvalBar] = useState<boolean>(() =>
     readStoredShowEvalBar()
   );
+  const [localPremovesEnabled, setLocalPremovesEnabled] = useState<boolean>(
+    premovesEnabledProp ?? true
+  );
+  useEffect(() => {
+    if (typeof premovesEnabledProp === "boolean") {
+      setLocalPremovesEnabled(premovesEnabledProp);
+    }
+  }, [premovesEnabledProp]);
+
+  const premovesActive =
+    onTogglePremoves && typeof premovesEnabledProp === "boolean"
+      ? premovesEnabledProp
+      : localPremovesEnabled;
+
+
   const [fenHistory, setFenHistory] = useState<string[]>([safeStartFen]);
   const [sanHistory, setSanHistory] = useState<string[]>([]);
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(
     null
   );
+  const [queuedPremove, setQueuedPremove] = useState<QueuedPremove | null>(null);
   const [evalScore, setEvalScore] = useState<EvalScore>(() =>
     normalizeFenEval(safeStartFen)
   );
@@ -346,6 +371,10 @@ export function PlayVsBotModal({
 
   const botAbortRef = useRef<AbortController | null>(null);
   const hintAbortRef = useRef<AbortController | null>(null);
+  const premoveTimerRef = useRef<number | null>(null);
+  const queuedPremoveRef = useRef<QueuedPremove | null>(null);
+  const premovesActiveRef = useRef<boolean>(premovesActive);
+  premovesActiveRef.current = premovesActive;
   const mobileMoveStripRef = useRef<HTMLDivElement | null>(null);
   const desktopMoveListRef = useRef<HTMLDivElement | null>(null);
   const confirmTimerRef = useRef<number | null>(null);
@@ -448,7 +477,45 @@ export function PlayVsBotModal({
     }, 3000);
   }, []);
 
+  const clearPremove = useCallback(() => {
+    if (premoveTimerRef.current !== null) {
+      window.clearTimeout(premoveTimerRef.current);
+      premoveTimerRef.current = null;
+    }
+    queuedPremoveRef.current = null;
+    setQueuedPremove(null);
+  }, []);
+
+  const handleTogglePremoves = useCallback(
+    (next: boolean) => {
+      if (!next) {
+        clearPremove();
+      }
+      setLocalPremovesEnabled(next);
+      onTogglePremoves?.(next);
+    },
+    [clearPremove, onTogglePremoves]
+  );
+
+  const setPremove = useCallback(
+    (from: string, to: string, promotion?: string) => {
+      if (!premovesActiveRef.current) return;
+      const next: QueuedPremove = {
+        from: from as Square,
+        to: to as Square,
+        promotion: (promotion as PremovePromotionPiece | undefined) ?? undefined,
+      };
+      queuedPremoveRef.current = next;
+      setQueuedPremove(next);
+    },
+    []
+  );
+
   const cancelPendingEngine = useCallback(() => {
+    if (premoveTimerRef.current !== null) {
+      window.clearTimeout(premoveTimerRef.current);
+      premoveTimerRef.current = null;
+    }
     botAbortRef.current?.abort();
     botAbortRef.current = null;
     hintAbortRef.current?.abort();
@@ -519,21 +586,27 @@ export function PlayVsBotModal({
         if (controller.signal.aborted) return;
       }
 
+      let afterFen: string | null = null;
+      let botFinalEval: EvalScore | null = null;
+      let botEndedGame = false;
+
       if (chosenSan) {
         try {
           const chess = new Chess(fenForBot);
           const mv = chess.move(chosenSan);
           if (mv) {
-            const afterFen = chess.fen();
+            afterFen = chess.fen();
+            botEndedGame = chess.isGameOver();
             const prevEval = normalizeFenEval(fenForBot);
             const finalEval = nextScore ?? normalizeFenEval(afterFen);
+            botFinalEval = finalEval;
             const wBefore = evalToWinProbability(prevEval);
             const wAfter = evalToWinProbability(finalEval);
             const humanBefore = humanColor === "w" ? wBefore : 100 - wBefore;
             const humanAfter = humanColor === "w" ? wAfter : 100 - wAfter;
             const drop = humanBefore - humanAfter;
 
-            setFenHistory((prev) => [...prev, afterFen]);
+            setFenHistory((prev) => [...prev, afterFen!]);
             setSanHistory((prev) => [...prev, mv.san]);
             setLastMove({ from: mv.from, to: mv.to });
             setEvalScore(finalEval);
@@ -555,6 +628,86 @@ export function PlayVsBotModal({
         }
       }
       setThinking(false);
+
+      // Consume any queued premove right after the bot's reply
+      const pendingPremove = queuedPremoveRef.current;
+      queuedPremoveRef.current = null;
+      setQueuedPremove(null);
+
+      if (
+        afterFen &&
+        !botEndedGame &&
+        pendingPremove &&
+        premovesActiveRef.current
+      ) {
+        const validation = tryValidateQueuedPremove(
+          afterFen,
+          pendingPremove,
+          humanColor
+        );
+        if (validation.legal) {
+          if (premoveTimerRef.current !== null) {
+            window.clearTimeout(premoveTimerRef.current);
+          }
+          const fenSnapshot = afterFen;
+          const baseEval = botFinalEval ?? normalizeFenEval(afterFen);
+          premoveTimerRef.current = window.setTimeout(() => {
+            premoveTimerRef.current = null;
+            if (controller.signal.aborted || !premovesActiveRef.current) return;
+            try {
+              const playerChess = new Chess(fenSnapshot);
+              const playerMv = playerChess.move({
+                from: validation.from,
+                to: validation.to,
+                promotion: validation.promotion ?? "q",
+              });
+              if (!playerMv) return;
+
+              const postPremoveFen = playerChess.fen();
+              const beforeProb = evalToWinProbability(baseEval);
+              const afterEval = normalizeFenEval(postPremoveFen);
+              const afterProb = evalToWinProbability(afterEval);
+              const humanBefore =
+                humanColor === "w" ? beforeProb : 100 - beforeProb;
+              const humanAfter =
+                humanColor === "w" ? afterProb : 100 - afterProb;
+              const drop = humanBefore - humanAfter;
+
+              setFenHistory((prev) => [...prev, postPremoveFen]);
+              setSanHistory((prev) => [...prev, playerMv.san]);
+              setLastMove({ from: playerMv.from, to: playerMv.to });
+              setEvalScore(afterEval);
+
+              if (playerChess.isCheckmate()) {
+                setCoachCls("brilliant");
+                setCoachTrigger(`mate-premove-${Date.now()}`);
+              } else if (drop <= 1.2 && playerMv.san.includes("x")) {
+                setCoachCls("best");
+                setCoachTrigger(`good-premove-${Date.now()}`);
+              } else if (drop >= 14) {
+                setCoachCls("mistake");
+                setCoachTrigger(`drop-premove-${Date.now()}`);
+              }
+
+              playChessSound(
+                playerMv.san.includes("x")
+                  ? "capture"
+                  : playerChess.isCheck()
+                    ? "check"
+                    : "move",
+                soundEnabled,
+                soundPack
+              );
+
+              if (!playerChess.isGameOver()) {
+                void runBotMove(postPremoveFen, preset, humanColor);
+              }
+            } catch {
+              // ignore invalid premove execution
+            }
+          }, 60);
+        }
+      }
     },
     [soundEnabled, soundPack]
   );
@@ -566,6 +719,7 @@ export function PlayVsBotModal({
       autoStartBot = true
     ) => {
       clearConfirm();
+      clearPremove();
       cancelPendingEngine();
       const resolvedPlayerColor =
         nextSide === "current" ? getTurnFromFen(safeStartFen) : nextSide;
@@ -594,6 +748,7 @@ export function PlayVsBotModal({
       activePreset,
       cancelPendingEngine,
       clearConfirm,
+      clearPremove,
       runBotMove,
       safeStartFen,
       sideChoice,
@@ -611,16 +766,21 @@ export function PlayVsBotModal({
       resetGame(defaultSide, activePreset, isDesktop);
     } else if (!open && prevOpenRef.current) {
       clearConfirm();
+      clearPremove();
       setSettingsOpen(false);
       cancelPendingEngine();
     }
     prevOpenRef.current = open;
-  }, [open, defaultSide, activePreset, resetGame, cancelPendingEngine, clearConfirm]);
+  }, [open, defaultSide, activePreset, resetGame, cancelPendingEngine, clearConfirm, clearPremove]);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (queuedPremoveRef.current) {
+          clearPremove();
+          return;
+        }
         if (settingsOpen) {
           setSettingsOpen(false);
           return;
@@ -632,21 +792,29 @@ export function PlayVsBotModal({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, settingsOpen, cancelPendingEngine, clearConfirm, onClose]);
+  }, [open, settingsOpen, cancelPendingEngine, clearConfirm, clearPremove, onClose]);
 
   useEffect(() => {
     return () => {
       clearConfirm();
+      clearPremove();
       cancelPendingEngine();
     };
-  }, [cancelPendingEngine, clearConfirm]);
+  }, [cancelPendingEngine, clearConfirm, clearPremove]);
 
-  // Clear any pending confirmation once the game finishes
+  // Clear any queued premove or pending confirmation once the game finishes or premoves are turned off
   useEffect(() => {
     if (gameOutcome.status !== "playing") {
       clearConfirm();
+      clearPremove();
     }
-  }, [clearConfirm, gameOutcome.status]);
+  }, [clearConfirm, clearPremove, gameOutcome.status]);
+
+  useEffect(() => {
+    if (!premovesActive) {
+      clearPremove();
+    }
+  }, [clearPremove, premovesActive]);
 
   // Strictly container-only scrolling so outer page/modal never jumps
   useEffect(() => {
@@ -727,6 +895,7 @@ export function PlayVsBotModal({
   const handleTakeback = useCallback(() => {
     if (fenHistory.length <= 1) return;
     clearConfirm();
+    clearPremove();
     cancelPendingEngine();
     setResigned(false);
     setHintArrow(null);
@@ -738,7 +907,7 @@ export function PlayVsBotModal({
     setLastMove(null);
     const targetFen = nextFens[nextFens.length - 1] ?? safeStartFen;
     setEvalScore(normalizeFenEval(targetFen));
-  }, [cancelPendingEngine, clearConfirm, fenHistory, isPlayerTurn, safeStartFen, sanHistory]);
+  }, [cancelPendingEngine, clearConfirm, clearPremove, fenHistory, isPlayerTurn, safeStartFen, sanHistory]);
 
   const handleHint = useCallback(async () => {
     if (!isPlayerTurn || thinking || hintLoading) return;
@@ -812,11 +981,13 @@ export function PlayVsBotModal({
 
   const statusText = isFinished && gameOutcome.reasonKey
     ? t(gameOutcome.reasonKey)
-    : thinking
-      ? t("playBot.botThinking")
-      : hintLoading
-        ? t("playBot.hintLoading")
-        : t("playBot.yourTurn");
+    : queuedPremove
+      ? t("playBot.premoveQueued")
+      : thinking
+        ? t("playBot.botThinking")
+        : hintLoading
+          ? t("playBot.hintLoading")
+          : t("playBot.yourTurn");
 
   const handleStartPlaying = () => {
     setSettingsOpen(false);
@@ -840,6 +1011,7 @@ export function PlayVsBotModal({
     if (isFinished) return;
     if (confirmingAction === "resign") {
       clearConfirm();
+      clearPremove();
       cancelPendingEngine();
       setResigned(true);
     } else {
@@ -992,7 +1164,7 @@ export function PlayVsBotModal({
       role="dialog"
       aria-modal="true"
       aria-label={t("playBot.title")}
-      className="fixed inset-0 z-50 bg-[#141311]/95 lg:bg-black/80 lg:backdrop-blur-xs flex flex-col lg:items-center lg:justify-center lg:p-4 overflow-hidden"
+      className="fixed inset-0 z-50 bg-[#141311]/95 lg:bg-black/85 flex flex-col lg:items-center lg:justify-center lg:p-4 overflow-hidden"
     >
       <div
         data-testid="play-vs-bot-shell"
@@ -1000,7 +1172,7 @@ export function PlayVsBotModal({
       >
         {/* Top Header */}
         <div className="relative shrink-0">
-          <header className="px-2.5 py-2 sm:px-4 sm:py-2.5 border-b border-[var(--border-subtle)] bg-[#21201C] flex items-center justify-between gap-2">
+          <header className="relative z-30 px-2.5 py-2 sm:px-4 sm:py-2.5 border-b border-[var(--border-subtle)] bg-[#21201C] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
@@ -1102,7 +1274,7 @@ export function PlayVsBotModal({
                   aria-label={t("playBot.settings")}
                   title={t("playBot.settings")}
                   data-testid="play-bot-settings-toggle"
-                  className={`lg:hidden p-1.5 rounded-lg border transition-colors ${
+                  className={`p-1.5 rounded-lg border transition-colors ${
                     settingsOpen
                       ? "bg-[#81B64C]/20 border-[#81B64C]/55 text-[#A7E16C]"
                       : "bg-[var(--surface-2)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-white"
@@ -1127,21 +1299,41 @@ export function PlayVsBotModal({
             </div>
           </header>
 
-          {/* Mobile Settings Popover (never pushes layout vertically) */}
+          {/* Mid-Game Settings Popover (Desktop + Mobile; never pushes layout vertically) */}
           {settingsOpen && (
             <>
               <button
                 type="button"
                 aria-label={t("playBot.exit")}
                 onClick={() => setSettingsOpen(false)}
-                className="lg:hidden fixed inset-0 top-[49px] z-20 bg-black/50"
+                className="fixed inset-0 z-20 bg-black/45"
               />
               <div
                 data-testid="play-bot-settings-popover"
-                className="lg:hidden absolute inset-x-2 top-[calc(100%+6px)] z-30 rounded-xl bg-[#21201C] border border-white/15 shadow-2xl p-3 space-y-3"
+                className="absolute inset-x-2 lg:inset-x-auto lg:end-4 lg:w-80 top-[calc(100%+6px)] z-30 rounded-xl bg-[#21201C] border border-white/15 shadow-2xl p-3 space-y-3"
               >
-                {renderStrengthGrid(true)}
-                {renderSidePicker(true, true)}
+                <div className="lg:hidden space-y-3">
+                  {renderStrengthGrid(true)}
+                  {renderSidePicker(true, true)}
+                </div>
+
+                <label className="flex items-center justify-between gap-3 pt-1 lg:pt-0 border-t border-[var(--border-subtle)] lg:border-t-0 cursor-pointer">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white">
+                      {t("playBot.premovesToggle")}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] leading-snug">
+                      {t("playBot.premovesDesc")}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={premovesActive}
+                    onChange={(e) => handleTogglePremoves(e.target.checked)}
+                    data-testid="play-bot-premoves-toggle"
+                    className="accent-[#81B64C] w-4 h-4 shrink-0"
+                  />
+                </label>
               </div>
             </>
           )}
@@ -1229,6 +1421,12 @@ export function PlayVsBotModal({
                         : gameOutcome.pgnResult
                     }
                     onMoveAttempt={handlePlayerMove}
+                    premoveColor={
+                      premovesActive && !isFinished ? playerColor : null
+                    }
+                    premove={queuedPremove}
+                    onPremoveSet={setPremove}
+                    onPremoveClear={clearPremove}
                   />
                 </div>
               </div>

@@ -36,6 +36,7 @@ import {
   classifyGeminiError,
   DEFAULT_GEMINI_MODEL,
   generateCoachContentWithFallback,
+  normalizeCoachPersonaAlias,
   parseCoachFollowUpsFromText,
   sanitizeGeminiModelName,
   streamCoachContentWithFallback,
@@ -527,14 +528,14 @@ const CoachSampleGameSchema = z
   .object({
     id: z.string().max(128),
     platform: z.enum(["lichess", "chesscom"]),
-    url: z.string().max(300),
-    pgn: z.string().max(65536),
+    url: z.string().max(400),
+    pgn: z.string().max(65536).optional().default(""),
     openingName: z.string().max(160),
     eco: z.string().max(16),
     userColor: z.enum(["w", "b"]),
     userOutcome: z.enum(["win", "loss", "draw"]),
     playedAt: z.string().max(64),
-    worstBlunderMove: z.string().max(24),
+    worstBlunderMove: z.string().max(48),
     worstBlunderPly: z.number().int().finite().min(0).max(1000).optional(),
     worstCpLoss: z.number().finite().min(0).max(100_000),
     reasonTag: CoachMistakePatternKeySchema,
@@ -586,18 +587,19 @@ const CoachCourseFiltersSchema = z
 const CoachChatHistoryItemSchema = z
   .object({
     role: z.enum(["user", "assistant"]),
-    text: z.string().max(4000),
+    text: z.string().max(6000),
   })
   .strict();
 
 const CoachChatSchema = z
   .object({
-    message: z.string().trim().min(1).max(4000),
+    message: z.string().trim().min(1).max(6000),
     profile: CoachProfileSchema.nullable().optional(),
-    history: z.array(CoachChatHistoryItemSchema).max(10).optional(),
+    history: z.array(CoachChatHistoryItemSchema).max(20).optional(),
     language: z.enum(["en", "fr", "ar"]).optional(),
     courseFilters: CoachCourseFiltersSchema.optional(),
     coachId: z.string().trim().max(40).optional(),
+    persona: z.string().trim().max(40).optional(),
     stream: z.boolean().optional(),
   })
   .strict();
@@ -686,6 +688,7 @@ export function createApp() {
 
   // Scope larger JSON limits exclusively to routes expecting large review/chat payloads
   app.use("/api/reviews/share", express.json({ limit: "512kb" }));
+  app.use("/api/coach/chat", express.json({ limit: "1mb" }));
   app.use("/api/coach", express.json({ limit: "2mb" }));
   app.use(express.json({ limit: "128kb" }));
 
@@ -1348,6 +1351,14 @@ export function createApp() {
     const langFallback = resolveRequestLanguage(req);
     const parsed = CoachChatSchema.safeParse(req.body);
     if (!parsed.success) {
+      console.warn(
+        "[Coach Chat Validation Error]",
+        parsed.error.issues.slice(0, 8).map((issue) => ({
+          path: issue.path.join(".") || "(root)",
+          code: issue.code,
+          message: issue.message,
+        }))
+      );
       return res.status(400).json({
         error:
           langFallback === "ar"
@@ -1365,11 +1376,14 @@ export function createApp() {
       language: rawLanguage,
       courseFilters: rawCourseFilters,
       coachId: rawCoachId,
+      persona: rawPersona,
       stream: rawStream,
     } = parsed.data;
 
     const lang = normalizeCoachLanguage(rawLanguage ?? langFallback);
-    const coachId = sanitizeCoachId(rawCoachId);
+    const coachId = sanitizeCoachId(
+      normalizeCoachPersonaAlias(rawCoachId || rawPersona)
+    );
 
     const keyInfo = extractGeminiApiKeyFromRequest(req);
     if (keyInfo.invalidHeader) {

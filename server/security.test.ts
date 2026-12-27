@@ -726,6 +726,61 @@ describe("Server security, rate limits, share validation, and API key handling",
       }),
     });
     expect(tooManyOpeningsRes.status).toBe(400);
+
+    // Accepts compacted payloads with persona aliases, empty sample PGNs, 15 history turns, and 5000-char messages
+    process.env.GEMINI_API_KEY = "server_valid_payload_key_12345";
+    vi.spyOn(coachChatHelper, "generateCoachContentWithFallback").mockResolvedValue({
+      text: "Here is your plan.",
+      citations: [],
+      usedGoogleSearch: false,
+      modelUsed: "gemini-3.5-flash-lite",
+    });
+    const compactPayloadRes = await fetch(`${baseUrl}/api/coach/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: "Build my training plan",
+        persona: "hikaru",
+        language: "en",
+        history: Array.from({ length: 15 }, (_, idx) => ({
+          role: idx % 2 === 0 ? "user" : "assistant",
+          text: idx === 1 ? "x".repeat(5000) : `Turn ${idx}`,
+        })),
+        profile: {
+          id: "latest",
+          sourcePlatform: "lichess",
+          lichessUsername: "player1",
+          chessComUsername: null,
+          targetGamesCount: 100,
+          totalGamesAnalyzed: 100,
+          overallRecord: { wins: 50, draws: 10, losses: 40, winRatePct: 50 },
+          avgGameLengthMoves: 30,
+          earlyLossesBeforeMove15: 2,
+          timeTroubleBlunders: 1,
+          phaseAccuracy: { opening: 80, middlegame: 75, endgame: 70 },
+          weakestOpenings: [],
+          topMistakePatterns: [],
+          worstSampleGames: [
+            {
+              id: "g1",
+              platform: "lichess",
+              url: "https://lichess.org/g1",
+              pgn: "",
+              openingName: "Italian Game",
+              eco: "C50",
+              userColor: "w",
+              userOutcome: "loss",
+              playedAt: "2026-12-17T00:00:00.000Z",
+              worstBlunderMove: "12.Bg5",
+              worstCpLoss: 250,
+              reasonTag: "tactical_oversight",
+            },
+          ],
+          analyzedAt: "2026-12-17T00:00:00.000Z",
+        },
+      }),
+    });
+    expect(compactPayloadRes.status).toBe(200);
   });
 
   it("prevents custom x-gemini-api-key responses from poisoning shared coachCache", async () => {

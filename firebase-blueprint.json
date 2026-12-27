@@ -83,6 +83,13 @@
         "showCoachAvatar": {
           "type": "boolean"
         },
+        "premovesEnabled": {
+          "type": "boolean"
+        },
+        "addedOpeningIds": {
+          "type": "array",
+          "description": "Bounded list (max 50) of opening catalog IDs added to the user's repertoire shelves."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
@@ -424,13 +431,26 @@
     },
     "CoachChatSession": {
       "title": "CoachChatSession",
-      "description": "Persisted Gemini AI Coach conversation history tied to the user's chess profile.",
+      "description": "Persisted Gemini AI Coach conversation thread tied to the user's chess profile.",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
-          "enum": ["default"],
-          "maxLength": 16
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "personaId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
         },
         "messages": {
           "type": "array"

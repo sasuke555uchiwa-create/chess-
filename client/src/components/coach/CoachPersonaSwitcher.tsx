@@ -17,6 +17,7 @@ interface CoachPersonaSwitcherProps {
   onToggleGif?: (next: boolean) => void;
   onToggleAvatar?: (next: boolean) => void;
   compact?: boolean;
+  menuAlign?: "start" | "center";
 }
 
 export function CoachPersonaSwitcher({
@@ -27,6 +28,7 @@ export function CoachPersonaSwitcher({
   onToggleGif,
   onToggleAvatar,
   compact = false,
+  menuAlign = "start",
 }: CoachPersonaSwitcherProps) {
   const { language, isRtl, t } = useLanguage();
   const [open, setOpen] = useState(false);
@@ -51,6 +53,13 @@ export function CoachPersonaSwitcher({
     };
   }, [open]);
 
+  const menuPositionClass =
+    menuAlign === "center"
+      ? "left-1/2 -translate-x-1/2"
+      : isRtl
+        ? "right-0"
+        : "left-0";
+
   return (
     <div ref={rootRef} className="relative inline-flex">
       <button
@@ -59,8 +68,8 @@ export function CoachPersonaSwitcher({
         aria-haspopup="menu"
         aria-expanded={open}
         data-testid="coach-persona-switcher-trigger"
-        className={`inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#302E2B]/90 hover:bg-[#3C3A37] text-[var(--text-secondary)] hover:text-white transition-colors ${
-          compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-1 text-[11px]"
+        className={`inline-flex items-center gap-1 rounded-full border border-white/10 bg-[#302E2B]/90 hover:bg-[#3C3A37] text-[var(--text-secondary)] hover:text-white transition-colors ${
+          compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
         }`}
         title={t("coachPersona.switchTitle")}
       >
@@ -72,7 +81,7 @@ export function CoachPersonaSwitcher({
         >
           {active.titleBadge}
         </span>
-        <span className="font-semibold truncate max-w-[92px]">
+        <span className="font-semibold truncate max-w-[110px]">
           {active.shortName[language]}
         </span>
         <CoachCountryFlag
@@ -87,9 +96,7 @@ export function CoachPersonaSwitcher({
         <div
           role="menu"
           data-testid="coach-persona-menu"
-          className={`absolute top-full mt-1.5 z-50 w-[272px] rounded-xl bg-[#262522] border border-white/15 shadow-2xl p-2 space-y-1.5 ${
-            isRtl ? "right-0" : "left-0"
-          }`}
+          className={`absolute top-full mt-1.5 z-50 w-[272px] rounded-xl bg-[#262522] border border-white/15 shadow-2xl p-2 space-y-1.5 ${menuPositionClass}`}
         >
           <div className="px-2 pt-1 pb-0.5 flex items-center justify-between gap-2">
             <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">

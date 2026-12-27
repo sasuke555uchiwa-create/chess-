@@ -51,19 +51,24 @@ import {
   type PositionEvalResult,
 } from "@/lib/chessEngine";
 import {
-  loadLocalCoachChat,
+  createNewCoachThread,
+  loadActiveCoachThreadId,
   loadLocalCoachProfile,
-  saveLocalCoachChat,
+  loadLocalCoachThreads,
+  mergeLocalAndCloudCoachThreads,
+  saveActiveCoachThreadId,
   saveLocalCoachProfile,
+  saveLocalCoachThreads,
 } from "@/lib/bulkGameProfiler";
 import {
   clearCloudGeminiApiKey,
+  deleteCloudCoachThread,
   deleteCloudGame,
   deleteCloudPuzzle,
   deleteCloudRepertoireOverrideDoc,
   fetchCloudActivityLog,
-  fetchCloudCoachChat,
   fetchCloudCoachProfile,
+  fetchCloudCoachThreads,
   fetchCloudGames,
   fetchCloudGeminiApiKey,
   fetchCloudLearningProgress,
@@ -80,11 +85,12 @@ import {
   mergeLocalAndCloudGames,
   normalizeGameDocId,
   saveCloudActivityLog,
-  saveCloudCoachChat,
   saveCloudCoachProfile,
+  saveCloudCoachThread,
   saveCloudGame,
   saveCloudGeminiApiKey,
   saveCloudLearningProgress,
+  resetCloudLearningProgress,
   saveCloudPreferences,
   saveCloudPuzzleActivity,
   saveCloudPuzzleRushStats,
@@ -319,8 +325,22 @@ export default function Home() {
   const [coachProfile, setCoachProfile] = useState<CoachPlayerProfile | null>(
     () => loadLocalCoachProfile()
   );
-  const [coachChat, setCoachChat] = useState<CoachChatSession>(() =>
-    loadLocalCoachChat()
+  const initialCoachThreadsRef = useRef<CoachChatSession[] | null>(null);
+  if (!initialCoachThreadsRef.current) {
+    initialCoachThreadsRef.current = loadLocalCoachThreads();
+  }
+  const [coachThreads, setCoachThreads] = useState<CoachChatSession[]>(
+    initialCoachThreadsRef.current
+  );
+  const [activeCoachThreadId, setActiveCoachThreadId] = useState<string>(() =>
+    loadActiveCoachThreadId(initialCoachThreadsRef.current!)
+  );
+  const activeCoachThread = useMemo(
+    () =>
+      coachThreads.find((t) => t.id === activeCoachThreadId) ??
+      coachThreads[0] ??
+      createNewCoachThread(prefs.selectedCoachId),
+    [coachThreads, activeCoachThreadId, prefs.selectedCoachId]
   );
   const [linkedGames, setLinkedGames] = useState<ExternalLinkedGame[]>(() => [
     ...loadCachedLinkedGames("lichess", loadPreferences().linkedLichessUsername),
@@ -556,7 +576,9 @@ export default function Home() {
       setPuzzleRushStats(loadLocalPuzzleRushStats());
       setActivityLog(loadLocalActivityLog());
       setCoachProfile(loadLocalCoachProfile());
-      setCoachChat(loadLocalCoachChat());
+      const localThreads = loadLocalCoachThreads();
+      setCoachThreads(localThreads);
+      setActiveCoachThreadId(loadActiveCoachThreadId(localThreads));
       if (wasSignedInUidRef.current) {
         wasSignedInUidRef.current = null;
         saveLocalGeminiApiKey(null);
@@ -578,7 +600,7 @@ export default function Home() {
       fetchCloudPuzzles(uid),
       fetchCloudLearningProgress(uid),
       fetchCloudCoachProfile(uid),
-      fetchCloudCoachChat(uid),
+      fetchCloudCoachThreads(uid),
       fetchCloudGeminiApiKey(uid),
       fetchCloudPuzzleActivity(uid),
       fetchCloudRepertoireOverrides(uid),
@@ -750,25 +772,23 @@ export default function Home() {
           }
 
           if (coachChatRes.status === "fulfilled") {
-            const cloudChat = coachChatRes.value;
-            const localChat = loadLocalCoachChat();
-            if (cloudChat && localChat.messages.length > 0) {
-              const chosen =
-                localChat.messages.length > cloudChat.messages.length ||
-                (localChat.updatedAt || "") > (cloudChat.updatedAt || "")
-                  ? localChat
-                  : cloudChat;
-              setCoachChat(chosen);
-              saveLocalCoachChat(chosen);
-              if (chosen === localChat) {
-                void saveCloudCoachChat(uid, localChat).catch(() => {});
-              }
-            } else if (cloudChat) {
-              setCoachChat(cloudChat);
-              saveLocalCoachChat(cloudChat);
-            } else if (localChat.messages.length > 0) {
-              setCoachChat(localChat);
-              void saveCloudCoachChat(uid, localChat).catch(() => {});
+            const cloudThreads = coachChatRes.value;
+            const localThreads = loadLocalCoachThreads();
+            const { merged, unsyncedLocal } = mergeLocalAndCloudCoachThreads(
+              cloudThreads,
+              localThreads
+            );
+            setCoachThreads(merged);
+            saveLocalCoachThreads(merged);
+            setActiveCoachThreadId((prevId) => {
+              const nextId = merged.some((t) => t.id === prevId)
+                ? prevId
+                : loadActiveCoachThreadId(merged);
+              saveActiveCoachThreadId(nextId);
+              return nextId;
+            });
+            for (const unsynced of unsyncedLocal.slice(0, 10)) {
+              void saveCloudCoachThread(uid, unsynced).catch(() => {});
             }
           }
 
@@ -1680,6 +1700,23 @@ export default function Home() {
     []
   );
 
+  const handleResetCourseProgress = useCallback(
+    (courseId: string) => {
+      setLearningProgress((prev) => {
+        const nextMap = { ...prev };
+        delete nextMap[courseId];
+        saveAllLearningProgress(nextMap);
+        return nextMap;
+      });
+      const uid = userRef.current?.uid;
+      if (uid) {
+        void resetCloudLearningProgress(uid, courseId).catch(() => {});
+      }
+      toast.success(t("learn.reset.doneToast"));
+    },
+    [t]
+  );
+
   const handleSaveRepertoireOverride = useCallback(
     (courseId: string, entry: RepertoireOverrideEntry) => {
       const { nextMap, updatedCourse } = upsertCourseRepertoireOverride(
@@ -1791,11 +1828,79 @@ export default function Home() {
   }, []);
 
   const handleCoachChatUpdate = useCallback((session: CoachChatSession) => {
-    setCoachChat(session);
-    saveLocalCoachChat(session);
+    setCoachThreads((prev) => {
+      const idx = prev.findIndex((t) => t.id === session.id);
+      const next =
+        idx >= 0
+          ? prev.map((t) => (t.id === session.id ? session : t))
+          : [session, ...prev];
+      const sorted = [...next]
+        .sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""))
+        .slice(0, 40);
+      saveLocalCoachThreads(sorted);
+      return sorted;
+    });
+    setActiveCoachThreadId(session.id);
+    saveActiveCoachThreadId(session.id);
+    const uid = userRef.current?.uid;
+    if (uid && (session.messages.length > 0 || session.title)) {
+      void saveCloudCoachThread(uid, session).catch(() => {});
+    }
+  }, []);
+
+  const handleSelectCoachThread = useCallback((threadId: string) => {
+    setActiveCoachThreadId(threadId);
+    saveActiveCoachThreadId(threadId);
+  }, []);
+
+  const handleCreateNewCoachThread = useCallback(() => {
+    setCoachThreads((prev) => {
+      const existingEmpty = prev.find((t) => t.messages.length === 0);
+      if (existingEmpty) {
+        const refreshed: CoachChatSession = {
+          ...existingEmpty,
+          personaId: prefsRef.current.selectedCoachId,
+          updatedAt: new Date().toISOString(),
+        };
+        const updated = [
+          refreshed,
+          ...prev.filter((t) => t.id !== existingEmpty.id),
+        ];
+        saveLocalCoachThreads(updated);
+        setActiveCoachThreadId(refreshed.id);
+        saveActiveCoachThreadId(refreshed.id);
+        return updated;
+      }
+      const created = createNewCoachThread(prefsRef.current.selectedCoachId);
+      const next = [created, ...prev].slice(0, 40);
+      saveLocalCoachThreads(next);
+      setActiveCoachThreadId(created.id);
+      saveActiveCoachThreadId(created.id);
+      return next;
+    });
+  }, []);
+
+  const handleDeleteCoachThread = useCallback((threadId: string) => {
+    setCoachThreads((prev) => {
+      const remaining = prev.filter((t) => t.id !== threadId);
+      const next =
+        remaining.length > 0
+          ? remaining
+          : [createNewCoachThread(prefsRef.current.selectedCoachId)];
+      saveLocalCoachThreads(next);
+      setActiveCoachThreadId((currId) => {
+        const nextActive =
+          currId === threadId || !next.some((t) => t.id === currId)
+            ? next[0].id
+            : currId;
+        saveActiveCoachThreadId(nextActive);
+        return nextActive;
+      });
+      return next;
+    });
     const uid = userRef.current?.uid;
     if (uid) {
-      void saveCloudCoachChat(uid, session).catch(() => {});
+      void deleteCloudCoachThread(uid, threadId).catch(() => {});
     }
   }, []);
 
@@ -3427,6 +3532,13 @@ export default function Home() {
               onReviewBotGame={handleReviewBotGame}
               selectedCoachId={prefs.selectedCoachId}
               coachUseGif={prefs.coachUseGif}
+              premovesEnabled={prefs.premovesEnabled}
+              onTogglePremoves={(enabled) => updatePrefs({ premovesEnabled: enabled })}
+              addedOpeningIds={prefs.addedOpeningIds}
+              onChangeAddedOpeningIds={(nextIds) =>
+                updatePrefs({ addedOpeningIds: nextIds })
+              }
+              onResetCourseProgress={handleResetCourseProgress}
             />
           </React.Suspense>
         ) : activeSection === "puzzles" ? (
@@ -3494,7 +3606,8 @@ export default function Home() {
                 linkedLichessUsername={prefs.linkedLichessUsername ?? null}
                 linkedChessComUsername={prefs.linkedChessComUsername ?? null}
                 coachProfile={coachProfile}
-                coachChat={coachChat}
+                coachChat={activeCoachThread}
+                coachThreads={coachThreads}
                 themeKey={prefs.boardTheme}
                 pieceStyle={prefs.pieceStyle}
                 selectedCoachId={prefs.selectedCoachId}
@@ -3504,6 +3617,9 @@ export default function Home() {
                 onSaveLinkedUsernames={handleSaveLinkedUsernames}
                 onProfileReady={handleCoachProfileReady}
                 onChatUpdate={handleCoachChatUpdate}
+                onSelectThread={handleSelectCoachThread}
+                onCreateNewThread={handleCreateNewCoachThread}
+                onDeleteThread={handleDeleteCoachThread}
                 onAnalyzeSampleGame={handleAnalyzeSampleGame}
                 onPracticeSampleGame={handlePracticeSampleGame}
                 onPlaySampleGameVsBot={handlePlaySampleGameVsBot}
@@ -4412,6 +4528,8 @@ export default function Home() {
             showCoordinates={prefs.showCoordinates}
             selectedCoachId={prefs.selectedCoachId}
             coachUseGif={prefs.coachUseGif}
+            premovesEnabled={prefs.premovesEnabled}
+            onTogglePremoves={(enabled) => updatePrefs({ premovesEnabled: enabled })}
             onClose={() => setBotLaunch(null)}
             onReviewPlayedGame={handleReviewBotGame}
           />

@@ -1,4 +1,5 @@
 import { Chess, type PieceSymbol } from "chess.js";
+import { nanoid } from "nanoid";
 import type {
   CoachChatSession,
   CoachMistakePattern,
@@ -9,6 +10,7 @@ import type {
   EvalScore,
   ExternalLinkedGame,
 } from "@shared/chess";
+import type { CoachPersonaId } from "@shared/coachPersonas";
 import { extractTacticalMotifs } from "@shared/tacticalMotifs";
 import {
   evalToWinProbability,
@@ -20,10 +22,15 @@ import {
   sanitizeExternalUsername,
 } from "./externalChessApi";
 import { parsePgnGame, type ParsedMoveStep } from "./pgnUtils";
-import { dedupeConsecutiveUserMessages } from "./cloudSync";
+import {
+  dedupeConsecutiveUserMessages,
+  sanitizeCoachThreadId,
+} from "./cloudSync";
 
 const COACH_PROFILE_STORAGE_KEY = "mirqab_coach_profile_v1";
 const COACH_CHAT_STORAGE_KEY = "mirqab_coach_chat_v1";
+const COACH_THREADS_STORAGE_KEY = "mirqab_coach_threads_v1";
+const COACH_ACTIVE_THREAD_STORAGE_KEY = "mirqab_coach_active_thread_v1";
 
 export type BulkProfilingStage =
   | "fetching"
@@ -1298,4 +1305,163 @@ export function saveLocalCoachChat(session: CoachChatSession): void {
   } catch {
     // ignore storage quota errors
   }
+}
+
+export function createNewCoachThread(
+  personaId?: CoachPersonaId
+): CoachChatSession {
+  const now = new Date().toISOString();
+  return {
+    id: `chat_${nanoid(10)}`,
+    ...(personaId ? { personaId } : {}),
+    createdAt: now,
+    messages: [],
+    updatedAt: now,
+  };
+}
+
+function normalizeLocalCoachThread(raw: CoachChatSession): CoachChatSession {
+  const now = new Date().toISOString();
+  const safeId = sanitizeCoachThreadId(raw.id);
+  return {
+    id: safeId,
+    ...(typeof raw.title === "string" && raw.title.trim()
+      ? { title: raw.title.trim().slice(0, 100) }
+      : {}),
+    ...(typeof raw.personaId === "string" && raw.personaId.trim()
+      ? { personaId: raw.personaId.trim().slice(0, 40) as CoachPersonaId }
+      : {}),
+    ...(typeof raw.createdAt === "string" && raw.createdAt.trim()
+      ? { createdAt: raw.createdAt.trim().slice(0, 64) }
+      : {}),
+    messages: dedupeConsecutiveUserMessages(raw.messages || []).slice(-80),
+    ...(raw.checklistStates && typeof raw.checklistStates === "object"
+      ? { checklistStates: raw.checklistStates }
+      : {}),
+    updatedAt: raw.updatedAt || now,
+  };
+}
+
+export function loadLocalCoachThreads(): CoachChatSession[] {
+  if (typeof localStorage === "undefined") {
+    return [createNewCoachThread()];
+  }
+  try {
+    const raw = localStorage.getItem(COACH_THREADS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const cleaned = parsed
+          .filter(
+            (item): item is CoachChatSession =>
+              Boolean(item && typeof item === "object" && Array.isArray((item as CoachChatSession).messages))
+          )
+          .slice(0, 40)
+          .map(normalizeLocalCoachThread);
+        if (cleaned.length > 0) {
+          cleaned.sort((a, b) =>
+            (b.updatedAt || "").localeCompare(a.updatedAt || "")
+          );
+          return cleaned;
+        }
+      }
+    }
+
+    // Migrate legacy single-thread chat if non-empty
+    const legacy = loadLocalCoachChat();
+    if (legacy.messages.length > 0) {
+      const migrated = normalizeLocalCoachThread(legacy);
+      saveLocalCoachThreads([migrated]);
+      return [migrated];
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [createNewCoachThread()];
+}
+
+export function saveLocalCoachThreads(threads: CoachChatSession[]): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    const cleaned = threads
+      .slice(0, 40)
+      .map(normalizeLocalCoachThread)
+      .sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+    localStorage.setItem(COACH_THREADS_STORAGE_KEY, JSON.stringify(cleaned));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadActiveCoachThreadId(threads: CoachChatSession[]): string {
+  const fallback = threads[0]?.id ?? "default";
+  if (typeof localStorage === "undefined") return fallback;
+  try {
+    const raw = localStorage.getItem(COACH_ACTIVE_THREAD_STORAGE_KEY);
+    if (raw && threads.some((t) => t.id === raw)) {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+export function saveActiveCoachThreadId(threadId: string): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(COACH_ACTIVE_THREAD_STORAGE_KEY, threadId);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function mergeLocalAndCloudCoachThreads(
+  cloudThreads: CoachChatSession[],
+  localThreads: CoachChatSession[]
+): {
+  merged: CoachChatSession[];
+  unsyncedLocal: CoachChatSession[];
+} {
+  const byId = new Map<string, CoachChatSession>();
+  const cloudMap = new Map<string, CoachChatSession>();
+  for (const t of cloudThreads) {
+    const clean = normalizeLocalCoachThread(t);
+    cloudMap.set(clean.id, clean);
+    byId.set(clean.id, clean);
+  }
+
+  const unsyncedLocal: CoachChatSession[] = [];
+  for (const local of localThreads) {
+    const clean = normalizeLocalCoachThread(local);
+    // Avoid pushing empty starter placeholder threads over cloud history
+    const existingCloud = cloudMap.get(clean.id);
+    if (!existingCloud) {
+      if (clean.messages.length > 0) {
+        byId.set(clean.id, clean);
+        unsyncedLocal.push(clean);
+      } else if (byId.size === 0) {
+        byId.set(clean.id, clean);
+      }
+      continue;
+    }
+
+    const localNewer =
+      clean.messages.length > existingCloud.messages.length ||
+      (clean.messages.length === existingCloud.messages.length &&
+        (clean.updatedAt || "") > (existingCloud.updatedAt || ""));
+    if (localNewer) {
+      byId.set(clean.id, clean);
+      unsyncedLocal.push(clean);
+    }
+  }
+
+  const merged = Array.from(byId.values())
+    .sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""))
+    .slice(0, 40);
+
+  return {
+    merged: merged.length > 0 ? merged : [createNewCoachThread()],
+    unsyncedLocal,
+  };
 }

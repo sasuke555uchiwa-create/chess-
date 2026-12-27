@@ -8,6 +8,23 @@ import type {
 } from "../shared/chess";
 import { getCoachSystemStylePrompt } from "../shared/coachPersonas";
 
+export function normalizeCoachPersonaAlias(raw?: string | null): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const lower = trimmed.toLowerCase();
+  if (lower === "hikaru" || lower === "gm_hikaru") return "hikaru_nakamura";
+  if (lower === "ahmed" || lower === "ahmad" || lower === "gm_ahmad") {
+    return "ahmad_alkhatib";
+  }
+  if (lower === "levy" || lower === "im_levy" || lower === "gotham") {
+    return "levy_rozman";
+  }
+  if (lower === "magnus" || lower === "gm_magnus") return "magnus_carlsen";
+  if (lower === "mirqab" || lower === "ai") return "mirqab_master";
+  return trimmed;
+}
+
 export function sanitizePromptField(raw: unknown, maxLen: number): string {
   if (typeof raw !== "string") return "";
   let noControls = "";
@@ -328,7 +345,7 @@ export function buildCoachInteractionInput(
   userMessage: string
 ) {
   const safeHistory = (history || [])
-    .slice(-10)
+    .slice(-20)
     .filter(
       (m) =>
         m &&
@@ -341,14 +358,14 @@ export function buildCoachInteractionInput(
         m.role === "user"
           ? ("user_input" as const)
           : ("model_output" as const),
-      content: [{ type: "text" as const, text: m.text.trim().slice(0, 4000) }],
+      content: [{ type: "text" as const, text: m.text.trim().slice(0, 6000) }],
     }));
 
   return [
     ...safeHistory,
     {
       type: "user_input" as const,
-      content: [{ type: "text" as const, text: userMessage.trim().slice(0, 4000) }],
+      content: [{ type: "text" as const, text: userMessage.trim().slice(0, 6000) }],
     },
   ];
 }
@@ -362,9 +379,9 @@ export function buildCoachGenerateContents(
   history: Pick<CoachChatMessage, "role" | "text">[],
   userMessage: string
 ): GenerateContentTurn[] {
-  const trimmedCurrent = userMessage.trim().slice(0, 4000);
+  const trimmedCurrent = userMessage.trim().slice(0, 6000);
   const filtered = (history || [])
-    .slice(-10)
+    .slice(-20)
     .filter(
       (m) =>
         m &&
@@ -376,7 +393,7 @@ export function buildCoachGenerateContents(
   // Deduplicate if the caller already appended the pending user message to history
   if (filtered.length > 0) {
     const last = filtered[filtered.length - 1];
-    if (last.role === "user" && last.text.trim().slice(0, 4000) === trimmedCurrent) {
+    if (last.role === "user" && last.text.trim().slice(0, 6000) === trimmedCurrent) {
       filtered.pop();
     }
   }
@@ -384,7 +401,7 @@ export function buildCoachGenerateContents(
   return [
     ...filtered.map((m) => ({
       role: m.role === "assistant" ? ("model" as const) : ("user" as const),
-      parts: [{ text: m.text.trim().slice(0, 4000) }],
+      parts: [{ text: m.text.trim().slice(0, 6000) }],
     })),
     {
       role: "user" as const,

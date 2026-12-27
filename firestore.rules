@@ -49,6 +49,8 @@ service cloud.firestore {
           'selectedCoachId',
           'coachUseGif',
           'showCoachAvatar',
+          'premovesEnabled',
+          'addedOpeningIds',
           'updatedAt'
         ])
         && (
@@ -174,6 +176,26 @@ service cloud.firestore {
         && (
           !('showCoachAvatar' in data)
           || data.showCoachAvatar is bool
+        )
+        && (
+          !('premovesEnabled' in data)
+          || data.premovesEnabled is bool
+        )
+        && (
+          !('addedOpeningIds' in data)
+          || (
+            data.addedOpeningIds is list
+            && data.addedOpeningIds.size() <= 50
+            && (
+              data.addedOpeningIds.size() == 0
+              || (
+                data.addedOpeningIds[0] is string
+                && data.addedOpeningIds[0].size() >= 1
+                && data.addedOpeningIds[0].size() <= 64
+                && data.addedOpeningIds[0].matches('^[a-zA-Z0-9_\\-]+$')
+              )
+            )
+          )
         )
         && (
           !('updatedAt' in data)
@@ -863,11 +885,23 @@ service cloud.firestore {
     }
 
     function isValidCoachChat(data, chatId) {
-      return chatId == 'default'
+      return isValidId(chatId)
+        && chatId.size() <= 64
         && data.keys().hasAll(['id', 'messages', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'messages', 'updatedAt', 'checklistStates'])
+        && data.keys().hasOnly([
+          'id',
+          'title',
+          'personaId',
+          'createdAt',
+          'messages',
+          'updatedAt',
+          'checklistStates'
+        ])
         && data.id is string
-        && data.id == 'default'
+        && data.id == chatId
+        && (!('title' in data) || (data.title is string && data.title.size() <= 100))
+        && (!('personaId' in data) || (data.personaId is string && data.personaId.size() <= 40))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
         && data.messages is list
         && data.messages.size() <= 80
         && (
@@ -1197,23 +1231,27 @@ service cloud.firestore {
     }
 
     match /users/{userId}/coachChats/{chatId} {
-      allow get: if isValidId(userId) && chatId == 'default' && isOwner(userId);
-      allow list: if false;
+      allow get: if isValidId(userId) && isValidId(chatId) && chatId.size() <= 64 && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId);
       allow create: if isValidId(userId)
-        && chatId == 'default'
+        && isValidId(chatId)
+        && chatId.size() <= 64
         && isOwner(userId)
         && isValidCoachChat(incoming(), chatId);
       allow update: if isValidId(userId)
-        && chatId == 'default'
+        && isValidId(chatId)
+        && chatId.size() <= 64
         && isOwner(userId)
         && isValidCoachChat(incoming(), chatId)
         && incoming().id == existing().id
         && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'personaId',
           'messages',
           'checklistStates',
           'updatedAt'
         ]);
-      allow delete: if isValidId(userId) && chatId == 'default' && isOwner(userId);
+      allow delete: if isValidId(userId) && isValidId(chatId) && chatId.size() <= 64 && isOwner(userId);
     }
 
     match /sharedReviews/{shareId} {

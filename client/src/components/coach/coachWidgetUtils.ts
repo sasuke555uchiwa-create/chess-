@@ -1,3 +1,4 @@
+import type { CoachPlayerProfile } from "@shared/chess";
 import { stripFollowUpMarkerForDisplay } from "./coachMarkdownUtils";
 
 export type CoachWidgetType =
@@ -562,4 +563,136 @@ export function parseMessageWithWidgets(
     segments.push({ kind: "markdown", text: remainder.trim() });
   }
   return segments;
+}
+
+/**
+ * Strips raw mirqab-widget JSON fences and follow-up comments from historical
+ * assistant turns before sending them back to /api/coach/chat so payloads stay
+ * compact and well under validation limits.
+ */
+export function stripWidgetsAndCompactTextForApi(
+  rawText: string,
+  maxLen = 2500
+): string {
+  if (typeof rawText !== "string") return "";
+  const hadWidgetFence = /```mirqab-widget/i.test(rawText);
+  let cleaned = stripFollowUpMarkerForDisplay(rawText);
+  cleaned = cleaned.replace(COMPLETE_WIDGET_FENCE_RE, "\n");
+  cleaned = cleaned.replace(UNCLOSED_WIDGET_FENCE_RE, "");
+  cleaned = stripPartialTrailingFencePrefix(cleaned).cleaned;
+  cleaned = cleaned
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  if (!cleaned) {
+    return hadWidgetFence ? "[Interactive visual summary shown]" : "";
+  }
+  if (cleaned.length <= maxLen) return cleaned;
+  return `${cleaned.slice(0, Math.max(0, maxLen - 3)).trimEnd()}...`;
+}
+
+export function buildCompactCoachChatPayloadHistory(
+  messages: Array<{ role: "user" | "assistant"; text: string }>,
+  maxCount = 12,
+  maxPerMessage = 2500
+): Array<{ role: "user" | "assistant"; text: string }> {
+  if (!Array.isArray(messages) || messages.length === 0) return [];
+  const compact: Array<{ role: "user" | "assistant"; text: string }> = [];
+  for (const msg of messages.slice(-maxCount)) {
+    if (!msg || (msg.role !== "user" && msg.role !== "assistant")) continue;
+    const text =
+      msg.role === "assistant"
+        ? stripWidgetsAndCompactTextForApi(msg.text, maxPerMessage)
+        : String(msg.text || "").trim().slice(0, maxPerMessage);
+    if (!text) continue;
+    compact.push({ role: msg.role, text });
+  }
+  return compact;
+}
+
+/**
+ * Strips raw multi-kilobyte PGNs and bounds array lengths from CoachPlayerProfile
+ * before attaching it to /api/coach/chat requests.
+ */
+export function buildCompactCoachProfileForChat(
+  profile: CoachPlayerProfile | null | undefined
+): CoachPlayerProfile | null {
+  if (!profile) return null;
+  return {
+    id: "latest",
+    sourcePlatform: profile.sourcePlatform,
+    lichessUsername: profile.lichessUsername
+      ? profile.lichessUsername.slice(0, 32)
+      : null,
+    chessComUsername: profile.chessComUsername
+      ? profile.chessComUsername.slice(0, 32)
+      : null,
+    targetGamesCount: profile.targetGamesCount,
+    totalGamesAnalyzed: profile.totalGamesAnalyzed,
+    overallRecord: {
+      wins: profile.overallRecord.wins,
+      draws: profile.overallRecord.draws,
+      losses: profile.overallRecord.losses,
+      winRatePct: profile.overallRecord.winRatePct,
+    },
+    avgGameLengthMoves: profile.avgGameLengthMoves,
+    earlyLossesBeforeMove15: profile.earlyLossesBeforeMove15,
+    timeTroubleBlunders: profile.timeTroubleBlunders,
+    phaseAccuracy: {
+      opening: profile.phaseAccuracy.opening,
+      middlegame: profile.phaseAccuracy.middlegame,
+      endgame: profile.phaseAccuracy.endgame,
+    },
+    weakestOpenings: (profile.weakestOpenings || []).slice(0, 10).map((o) => ({
+      eco: String(o.eco || "").slice(0, 16),
+      openingName: String(o.openingName || "").slice(0, 160),
+      color: o.color,
+      gamesCount: o.gamesCount,
+      wins: o.wins,
+      draws: o.draws,
+      losses: o.losses,
+      winRatePct: o.winRatePct,
+      avgEvalAfter12Cp: o.avgEvalAfter12Cp,
+      earlyLossesCount: o.earlyLossesCount,
+    })),
+    topMistakePatterns: (profile.topMistakePatterns || []).slice(0, 10).map((p) => ({
+      patternKey: p.patternKey,
+      count: p.count,
+      avgCpLoss: p.avgCpLoss,
+      sampleMoves: (p.sampleMoves || [])
+        .slice(0, 12)
+        .map((m) => String(m || "").slice(0, 24)),
+    })),
+    worstSampleGames: (profile.worstSampleGames || []).slice(0, 8).map((g) => ({
+      id: String(g.id || "").slice(0, 128),
+      platform: g.platform,
+      url: String(g.url || "").slice(0, 400),
+      pgn: "",
+      openingName: String(g.openingName || "").slice(0, 160),
+      eco: String(g.eco || "").slice(0, 16),
+      userColor: g.userColor,
+      userOutcome: g.userOutcome,
+      playedAt: String(g.playedAt || "").slice(0, 64),
+      worstBlunderMove: String(g.worstBlunderMove || "").slice(0, 48),
+      ...(typeof g.worstBlunderPly === "number"
+        ? { worstBlunderPly: g.worstBlunderPly }
+        : {}),
+      worstCpLoss: g.worstCpLoss,
+      reasonTag: g.reasonTag,
+    })),
+    analyzedAt: String(profile.analyzedAt || "").slice(0, 64),
+  };
+}
+
+export function deriveCoachThreadTitle(
+  firstUserMessage: string,
+  fallbackTitle = "New chat"
+): string {
+  const clean = String(firstUserMessage || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return fallbackTitle;
+  if (clean.length <= 56) return clean;
+  return `${clean.slice(0, 53).trimEnd()}...`;
 }

@@ -764,6 +764,18 @@ export function SettingsModal({
             className="accent-[#81B64C] w-4 h-4"
           />
         </label>
+        <label className="flex items-center justify-between text-xs text-[var(--text-secondary)] cursor-pointer">
+          <span>{t("settings.premovesToggle")}</span>
+          <input
+            type="checkbox"
+            checked={prefs.premovesEnabled}
+            onChange={(e) =>
+              onUpdatePrefs({ premovesEnabled: e.target.checked })
+            }
+            data-testid="settings-premoves-toggle"
+            className="accent-[#81B64C] w-4 h-4"
+          />
+        </label>
       </div>
     </div>
   );

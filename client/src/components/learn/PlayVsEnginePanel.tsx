@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Chess } from "chess.js";
+import { Chess, type Square } from "chess.js";
 import { ArrowLeft, ArrowRight, Bot, Loader2, RotateCcw, Undo2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { ChessBoard } from "@/components/ChessBoard";
@@ -15,6 +15,11 @@ import {
   type PieceStyleKey,
   type SoundPackKey,
 } from "@/lib/preferences";
+import {
+  tryValidateQueuedPremove,
+  type PremovePromotionPiece,
+  type QueuedPremove,
+} from "@/lib/premove";
 
 interface PlayVsEnginePanelProps {
   startFen: string;
@@ -27,6 +32,7 @@ interface PlayVsEnginePanelProps {
   soundEnabled: boolean;
   animationsEnabled: boolean;
   showCoordinates: boolean;
+  premovesEnabled?: boolean;
   onBack: () => void;
 }
 
@@ -67,12 +73,14 @@ export function PlayVsEnginePanel({
   soundEnabled,
   animationsEnabled,
   showCoordinates,
+  premovesEnabled = true,
   onBack,
 }: PlayVsEnginePanelProps) {
   const { isRtl, t } = useLanguage();
   const [fenHistory, setFenHistory] = useState<string[]>([startFen]);
   const [sanHistory, setSanHistory] = useState<string[]>([]);
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
+  const [queuedPremove, setQueuedPremove] = useState<QueuedPremove | null>(null);
   const [thinking, setThinking] = useState(false);
   const [engineSource, setEngineSource] = useState<"stockfish" | "fallback">("stockfish");
   const [evalPawns, setEvalPawns] = useState<number>(() =>
@@ -80,8 +88,32 @@ export function PlayVsEnginePanel({
   );
   const [confirmingReset, setConfirmingReset] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const premoveTimerRef = useRef<number | null>(null);
+  const queuedPremoveRef = useRef<QueuedPremove | null>(null);
+  const premovesEnabledRef = useRef<boolean>(premovesEnabled);
+  premovesEnabledRef.current = premovesEnabled;
   const moveStripRef = useRef<HTMLDivElement | null>(null);
   const resetConfirmTimerRef = useRef<number | null>(null);
+
+  const clearPremove = useCallback(() => {
+    if (premoveTimerRef.current !== null) {
+      window.clearTimeout(premoveTimerRef.current);
+      premoveTimerRef.current = null;
+    }
+    queuedPremoveRef.current = null;
+    setQueuedPremove(null);
+  }, []);
+
+  const setPremove = useCallback((from: string, to: string, promotion?: string) => {
+    if (!premovesEnabledRef.current) return;
+    const next: QueuedPremove = {
+      from: from as Square,
+      to: to as Square,
+      promotion: (promotion as PremovePromotionPiece | undefined) ?? undefined,
+    };
+    queuedPremoveRef.current = next;
+    setQueuedPremove(next);
+  }, []);
 
   const currentFen = fenHistory[fenHistory.length - 1] ?? startFen;
 
@@ -158,21 +190,26 @@ export function PlayVsEnginePanel({
         if (controller.signal.aborted) return;
       }
 
+      let afterFen: string | null = null;
+      let engineEndedGame = false;
+
       if (chosenSan) {
         try {
           const chess = new Chess(fenForEngine);
           const mv = chess.move(chosenSan);
           if (mv) {
-            setFenHistory((prev) => [...prev, chess.fen()]);
+            afterFen = chess.fen();
+            engineEndedGame = chess.isGameOver();
+            setFenHistory((prev) => [...prev, afterFen!]);
             setSanHistory((prev) => [...prev, mv.san]);
             setLastMove({ from: mv.from, to: mv.to });
             setEvalPawns(
               Number.isFinite(nextEval)
                 ? nextEval
-                : estimatePositionEvalPawns(chess.fen())
+                : estimatePositionEvalPawns(afterFen)
             );
             playChessSound(
-              mv.san.includes("x") ? "capture" : "move",
+              mv.san.includes("x") ? "capture" : chess.isCheck() ? "check" : "move",
               soundEnabled,
               soundPack
             );
@@ -182,8 +219,63 @@ export function PlayVsEnginePanel({
         }
       }
       setThinking(false);
+
+      const pendingPremove = queuedPremoveRef.current;
+      queuedPremoveRef.current = null;
+      setQueuedPremove(null);
+
+      if (
+        afterFen &&
+        !engineEndedGame &&
+        pendingPremove &&
+        premovesEnabledRef.current
+      ) {
+        const validation = tryValidateQueuedPremove(
+          afterFen,
+          pendingPremove,
+          playerColor
+        );
+        if (validation.legal) {
+          if (premoveTimerRef.current !== null) {
+            window.clearTimeout(premoveTimerRef.current);
+          }
+          const fenSnapshot = afterFen;
+          premoveTimerRef.current = window.setTimeout(() => {
+            premoveTimerRef.current = null;
+            if (controller.signal.aborted || !premovesEnabledRef.current) return;
+            try {
+              const playerChess = new Chess(fenSnapshot);
+              const playerMv = playerChess.move({
+                from: validation.from,
+                to: validation.to,
+                promotion: validation.promotion ?? "q",
+              });
+              if (!playerMv) return;
+              const postFen = playerChess.fen();
+              setFenHistory((prev) => [...prev, postFen]);
+              setSanHistory((prev) => [...prev, playerMv.san]);
+              setLastMove({ from: playerMv.from, to: playerMv.to });
+              setEvalPawns(estimatePositionEvalPawns(postFen));
+              playChessSound(
+                playerMv.san.includes("x")
+                  ? "capture"
+                  : playerChess.isCheck()
+                    ? "check"
+                    : "move",
+                soundEnabled,
+                soundPack
+              );
+              if (!playerChess.isGameOver()) {
+                void runEngineReply(postFen);
+              }
+            } catch {
+              // ignore invalid premove
+            }
+          }, 60);
+        }
+      }
     },
-    [soundEnabled, soundPack]
+    [playerColor, soundEnabled, soundPack]
   );
 
   // If the starting FEN leaves the engine to move, kick off its reply
@@ -236,6 +328,7 @@ export function PlayVsEnginePanel({
   );
 
   const handleUndo = useCallback(() => {
+    clearPremove();
     abortRef.current?.abort();
     setThinking(false);
     setFenHistory((prev) => {
@@ -251,7 +344,7 @@ export function PlayVsEnginePanel({
       return prev.slice(0, prev.length - drop);
     });
     setLastMove(null);
-  }, [startFen]);
+  }, [clearPremove, startFen]);
 
   const clearResetConfirm = useCallback(() => {
     if (resetConfirmTimerRef.current !== null) {
@@ -262,12 +355,29 @@ export function PlayVsEnginePanel({
   }, []);
 
   useEffect(() => {
+    if (!premovesEnabled || boardStatus !== "playing") {
+      clearPremove();
+    }
+  }, [boardStatus, clearPremove, premovesEnabled]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && queuedPremoveRef.current) {
+        clearPremove();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [clearPremove]);
+
+  useEffect(() => {
     return () => {
+      clearPremove();
       if (resetConfirmTimerRef.current !== null) {
         window.clearTimeout(resetConfirmTimerRef.current);
       }
     };
-  }, []);
+  }, [clearPremove]);
 
   useEffect(() => {
     if (sanHistory.length === 0) {
@@ -283,6 +393,7 @@ export function PlayVsEnginePanel({
 
   const handleReset = useCallback(() => {
     clearResetConfirm();
+    clearPremove();
     abortRef.current?.abort();
     setThinking(false);
     setFenHistory([startFen]);
@@ -297,7 +408,7 @@ export function PlayVsEnginePanel({
     } catch {
       // ignore
     }
-  }, [clearResetConfirm, playerColor, runEngineReply, startFen]);
+  }, [clearPremove, clearResetConfirm, playerColor, runEngineReply, startFen]);
 
   const handleResetClick = useCallback(() => {
     if (sanHistory.length > 0 && boardStatus === "playing") {
@@ -326,9 +437,11 @@ export function PlayVsEnginePanel({
         ? t("learn.engine.checkmateLoss")
         : boardStatus === "draw"
           ? t("learn.engine.draw")
-          : thinking
-            ? t("learn.engine.thinking")
-            : t("learn.engine.yourTurn");
+          : queuedPremove
+            ? t("playBot.premoveQueued")
+            : thinking
+              ? t("learn.engine.thinking")
+              : t("learn.engine.yourTurn");
 
   return (
     <section
@@ -382,6 +495,12 @@ export function PlayVsEnginePanel({
             showCoordinates={showCoordinates}
             animationKey={`engine-${fenHistory.length}`}
             onMoveAttempt={handlePlayerMove}
+            premoveColor={
+              premovesEnabled && boardStatus === "playing" ? playerColor : null
+            }
+            premove={queuedPremove}
+            onPremoveSet={setPremove}
+            onPremoveClear={clearPremove}
           />
 
           <div className="rounded-xl bg-[var(--surface-1)] border border-[var(--border-subtle)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">

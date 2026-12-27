@@ -23,6 +23,7 @@ interface AiCoachViewProps {
   linkedChessComUsername: string | null;
   coachProfile: CoachPlayerProfile | null;
   coachChat: CoachChatSession;
+  coachThreads?: CoachChatSession[];
   themeKey?: BoardThemeKey;
   pieceStyle?: PieceStyleKey;
   selectedCoachId?: CoachPersonaId;
@@ -39,6 +40,9 @@ interface AiCoachViewProps {
   }) => Promise<void> | void;
   onProfileReady: (profile: CoachPlayerProfile) => void;
   onChatUpdate: (session: CoachChatSession) => void;
+  onSelectThread?: (threadId: string) => void;
+  onCreateNewThread?: () => void;
+  onDeleteThread?: (threadId: string) => void;
   onAnalyzeSampleGame: (game: CoachSampleGame) => void;
   onPracticeSampleGame?: (game: CoachSampleGame) => void;
   onPlaySampleGameVsBot?: (game: CoachSampleGame) => void;
@@ -51,6 +55,7 @@ export function AiCoachView({
   linkedChessComUsername,
   coachProfile,
   coachChat,
+  coachThreads,
   themeKey,
   pieceStyle,
   selectedCoachId,
@@ -60,6 +65,9 @@ export function AiCoachView({
   onSaveLinkedUsernames,
   onProfileReady,
   onChatUpdate,
+  onSelectThread,
+  onCreateNewThread,
+  onDeleteThread,
   onAnalyzeSampleGame,
   onPracticeSampleGame,
   onPlaySampleGameVsBot,
@@ -268,6 +276,7 @@ export function AiCoachView({
           <LazyAiCoachChat
             profile={coachProfile}
             chatSession={coachChat}
+            threads={coachThreads}
             themeKey={themeKey}
             pieceStyle={pieceStyle}
             selectedCoachId={selectedCoachId}
@@ -275,6 +284,9 @@ export function AiCoachView({
             showCoachAvatar={showCoachAvatar}
             onUpdateCoachPrefs={onUpdateCoachPrefs}
             onUpdateChat={onChatUpdate}
+            onSelectThread={onSelectThread}
+            onCreateNewThread={onCreateNewThread}
+            onDeleteThread={onDeleteThread}
             onRequestReanalyze={() => {
               setErrorMessage(null);
               setReanalyzeOpen(true);

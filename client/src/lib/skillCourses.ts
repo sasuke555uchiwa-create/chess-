@@ -103,6 +103,7 @@ function makeTierBanners(
   ar: string
 ): Record<CourseTierId, LocalizedCopy> {
   return {
+    start: loc(`Start — ${en}`, `Départ — ${fr}`, `البداية — ${ar}`),
     beginner: loc(`Section 1 — ${en}`, `Section 1 — ${fr}`, `القسم 1 — ${ar}`),
     amateur: loc(`Section 2 — ${en}`, `Section 2 — ${fr}`, `القسم 2 — ${ar}`),
     club: loc(`Section 3 — ${en}`, `Section 3 — ${fr}`, `القسم 3 — ${ar}`),

@@ -14,6 +14,7 @@ import {
   Flame,
   GitBranch,
   Play,
+  RotateCcw,
   Shield,
   ShieldAlert,
   Sparkles,
@@ -60,14 +61,26 @@ import {
   SKILL_COURSES,
 } from "@/lib/skillCourses";
 import {
+  DEFAULT_ADDED_OPENING_IDS,
   playChessSound,
   type BoardThemeKey,
   type PieceStyleKey,
   type SoundPackKey,
 } from "@/lib/preferences";
+import {
+  buildCatalogOpeningCourse,
+  WORLD_OPENING_CATALOG,
+  type OpeningCatalogEntry,
+} from "@/lib/openingCatalog";
+import {
+  ENDGAMES_PATH_COURSE,
+  FUNDAMENTALS_PATH_COURSE,
+} from "@/lib/masteryPaths";
 import { LearnLinesList } from "@/components/learn/LearnLinesList";
 import { LearnHubView } from "@/components/learn/LearnHubView";
 import { LearnDrillView } from "@/components/learn/LearnDrillView";
+import { OpeningCatalogModal } from "@/components/learn/OpeningCatalogModal";
+import { ProgressiveTrackPath } from "@/components/learn/ProgressiveTrackPath";
 import { PlayVsBotModal } from "@/components/play/PlayVsBotModal";
 import { PuzzleTrainerModal } from "@/components/puzzles/PuzzleTrainerModal";
 import { getMatchingPuzzlesForCourse } from "@/lib/learnPuzzleMatcher";
@@ -136,6 +149,11 @@ interface LotusLearnViewProps {
   onReviewBotGame?: (pgn: string) => void;
   selectedCoachId?: CoachPersonaId;
   coachUseGif?: boolean;
+  premovesEnabled?: boolean;
+  onTogglePremoves?: (enabled: boolean) => void;
+  addedOpeningIds?: readonly string[];
+  onChangeAddedOpeningIds?: (nextIds: string[]) => void;
+  onResetCourseProgress?: (courseId: string) => void;
 }
 
 const OPENING_HUB_COURSES: OpeningCourseDefinition[] = [
@@ -143,8 +161,14 @@ const OPENING_HUB_COURSES: OpeningCourseDefinition[] = [
   ...EXTRA_OPENING_COURSES,
 ].map(enrichOpeningCourse);
 
+const CURATED_OPENING_BY_ID = new Map<string, OpeningCourseDefinition>(
+  OPENING_HUB_COURSES.map((c) => [c.id, c])
+);
+
 const ALL_STATIC_COURSES: OpeningCourseDefinition[] = [
   ...OPENING_HUB_COURSES,
+  FUNDAMENTALS_PATH_COURSE,
+  ENDGAMES_PATH_COURSE,
   ...FUNDAMENTALS_COURSES,
   ...ENDGAME_COURSES,
   ...SKILL_COURSES,
@@ -174,8 +198,39 @@ export function LotusLearnView({
   onReviewBotGame,
   selectedCoachId,
   coachUseGif,
+  premovesEnabled = true,
+  onTogglePremoves,
+  addedOpeningIds = DEFAULT_ADDED_OPENING_IDS,
+  onChangeAddedOpeningIds,
+  onResetCourseProgress,
 }: LotusLearnViewProps) {
   const { language, isRtl, t } = useLanguage();
+
+  const [catalogModalState, setCatalogModalState] = useState<{
+    open: boolean;
+    preferredSide: "w" | "b" | null;
+  }>({ open: false, preferredSide: null });
+  const [confirmCourseResetOpen, setConfirmCourseResetOpen] = useState(false);
+
+  // Lazy-build catalog opening courses only for user-selected IDs not already hand-crafted
+  const userOpeningCourses = useMemo<OpeningCourseDefinition[]>(() => {
+    const out: OpeningCourseDefinition[] = [];
+    const seen = new Set<string>();
+    for (const id of addedOpeningIds) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const curated = CURATED_OPENING_BY_ID.get(id);
+      if (curated) {
+        out.push(curated);
+        continue;
+      }
+      const catalogEntry = WORLD_OPENING_CATALOG.find((e) => e.id === id);
+      if (catalogEntry) {
+        out.push(buildCatalogOpeningCourse(catalogEntry));
+      }
+    }
+    return out;
+  }, [addedOpeningIds]);
 
   const personalCourse = useMemo(
     () =>
@@ -186,10 +241,13 @@ export function LotusLearnView({
     [linkedGames, focusWeakestThree, weakestOpenings]
   );
 
-  const allCourses = useMemo<OpeningCourseDefinition[]>(
-    () => [...ALL_STATIC_COURSES, personalCourse],
-    [personalCourse]
-  );
+  const allCourses = useMemo<OpeningCourseDefinition[]>(() => {
+    const byId = new Map<string, OpeningCourseDefinition>();
+    for (const c of ALL_STATIC_COURSES) byId.set(c.id, c);
+    for (const c of userOpeningCourses) byId.set(c.id, c);
+    byId.set(personalCourse.id, personalCourse);
+    return Array.from(byId.values());
+  }, [personalCourse, userOpeningCourses]);
 
   const [hubLevel, setHubLevel] = useState<"hub" | "course">(
     preferredCourseId ? "course" : "hub"
@@ -487,11 +545,11 @@ export function LotusLearnView({
   }, [activeCourse.nodes, completedSet]);
 
   const categoryCourses = useMemo(() => {
-    if (hubCategory === "fundamentals") return FUNDAMENTALS_COURSES;
-    if (hubCategory === "endgames") return ENDGAME_COURSES;
+    if (hubCategory === "fundamentals") return [FUNDAMENTALS_PATH_COURSE, ...FUNDAMENTALS_COURSES];
+    if (hubCategory === "endgames") return [ENDGAMES_PATH_COURSE, ...ENDGAME_COURSES];
     if (hubCategory === "skills") return SKILL_COURSES;
-    return OPENING_HUB_COURSES;
-  }, [hubCategory]);
+    return userOpeningCourses;
+  }, [hubCategory, userOpeningCourses]);
 
   const whiteCourses = useMemo(
     () => categoryCourses.filter((c) => c.playerColor === "w"),
@@ -501,6 +559,27 @@ export function LotusLearnView({
   const blackCourses = useMemo(
     () => categoryCourses.filter((c) => c.playerColor === "b"),
     [categoryCourses]
+  );
+
+  const handleToggleCatalogOpening = useCallback(
+    (entry: OpeningCatalogEntry) => {
+      if (!onChangeAddedOpeningIds) return;
+      const exists = addedOpeningIds.includes(entry.id);
+      const next = exists
+        ? addedOpeningIds.filter((id) => id !== entry.id)
+        : [...addedOpeningIds, entry.id].slice(0, 50);
+      onChangeAddedOpeningIds(next);
+    },
+    [addedOpeningIds, onChangeAddedOpeningIds]
+  );
+
+  const handleStartProgressiveNode = useCallback(
+    (course: OpeningCourseDefinition, node: OpeningCourseNode) => {
+      setSelectedCourseId(course.id);
+      startNodeDrill(node, course);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [language, repertoireOverrides]
   );
 
   const pawnEndgameCourses = useMemo(
@@ -1910,6 +1989,7 @@ export function LotusLearnView({
 
   const nodesByTier = useMemo(() => {
     const grouped: Record<CourseTierId, OpeningCourseNode[]> = {
+      start: [],
       beginner: [],
       amateur: [],
       club: [],
@@ -1920,6 +2000,8 @@ export function LotusLearnView({
     }
     return grouped;
   }, [activeCourse.nodes]);
+
+  const activeCourseTiers = activeCourse.pathTiers ?? COURSE_TIERS;
 
   const BackIcon = isRtl ? ArrowRight : ArrowLeft;
   const ForwardIcon = isRtl ? ArrowLeft : ArrowRight;
@@ -1976,6 +2058,8 @@ export function LotusLearnView({
         showCoordinates={showCoordinates}
         selectedCoachId={selectedCoachId}
         coachUseGif={coachUseGif}
+        premovesEnabled={premovesEnabled}
+        onTogglePremoves={onTogglePremoves}
         onClose={() => {
           setEnginePlayState(null);
           handleExitDrill();
@@ -2085,37 +2169,79 @@ export function LotusLearnView({
   // =========================================================================
   if (hubLevel === "hub") {
     return (
-      <LearnHubView
-        hubCategory={hubCategory}
-        onChangeHubCategory={setHubCategory}
-        dailyWorkout={dailyWorkout}
-        dailyTarget={dailyTarget}
-        totalStreak={totalStreak}
-        totalXp={totalXp}
-        dueSrsCount={dueSrsPositions.length}
-        dueItemsCount={dueItems.length}
-        progressMap={progressMap}
-        coachProfile={coachProfile}
-        whiteCourses={whiteCourses}
-        blackCourses={blackCourses}
-        pawnEndgameCourses={pawnEndgameCourses}
-        pieceEndgameCourses={pieceEndgameCourses}
-        personalCourse={personalCourse}
-        themeKey={themeKey}
-        pieceStyle={pieceStyle}
-        ForwardIcon={ForwardIcon}
-        onStartDailyWorkout={handleStartDailyWorkout}
-        onStartDueReview={handleStartDueReview}
-        onOpenCourse={(courseId) => {
-          setSelectedCourseId(courseId);
-          setSubTab("course");
-          setSelectedTierFilter("all");
-          setHubLevel("course");
-          if (typeof window !== "undefined") {
-            window.scrollTo({ top: 0 });
+      <>
+        <LearnHubView
+          hubCategory={hubCategory}
+          onChangeHubCategory={setHubCategory}
+          dailyWorkout={dailyWorkout}
+          dailyTarget={dailyTarget}
+          totalStreak={totalStreak}
+          totalXp={totalXp}
+          dueSrsCount={dueSrsPositions.length}
+          dueItemsCount={dueItems.length}
+          progressMap={progressMap}
+          coachProfile={coachProfile}
+          whiteCourses={whiteCourses}
+          blackCourses={blackCourses}
+          pawnEndgameCourses={pawnEndgameCourses}
+          pieceEndgameCourses={pieceEndgameCourses}
+          personalCourse={personalCourse}
+          themeKey={themeKey}
+          pieceStyle={pieceStyle}
+          ForwardIcon={ForwardIcon}
+          onStartDailyWorkout={handleStartDailyWorkout}
+          onStartDueReview={handleStartDueReview}
+          onOpenCatalog={
+            onChangeAddedOpeningIds
+              ? (side) => setCatalogModalState({ open: true, preferredSide: side })
+              : undefined
           }
-        }}
-      />
+          inlineFundamentalsNode={
+            <ProgressiveTrackPath
+              course={FUNDAMENTALS_PATH_COURSE}
+              progress={
+                progressMap[FUNDAMENTALS_PATH_COURSE.id] ??
+                createEmptyCourseProgress(FUNDAMENTALS_PATH_COURSE.id)
+              }
+              accentVariant="emerald"
+              onStartNode={handleStartProgressiveNode}
+              onResetProgress={onResetCourseProgress}
+            />
+          }
+          inlineEndgamesNode={
+            <ProgressiveTrackPath
+              course={ENDGAMES_PATH_COURSE}
+              progress={
+                progressMap[ENDGAMES_PATH_COURSE.id] ??
+                createEmptyCourseProgress(ENDGAMES_PATH_COURSE.id)
+              }
+              accentVariant="amber"
+              onStartNode={handleStartProgressiveNode}
+              onResetProgress={onResetCourseProgress}
+            />
+          }
+          onOpenCourse={(courseId) => {
+            setSelectedCourseId(courseId);
+            setSubTab("course");
+            setSelectedTierFilter("all");
+            setHubLevel("course");
+            if (typeof window !== "undefined") {
+              window.scrollTo({ top: 0 });
+            }
+          }}
+        />
+        <OpeningCatalogModal
+          open={catalogModalState.open}
+          preferredSide={catalogModalState.preferredSide}
+          addedOpeningIds={addedOpeningIds}
+          themeKey={themeKey}
+          pieceStyle={pieceStyle}
+          onToggleOpening={handleToggleCatalogOpening}
+          onClose={() =>
+            setCatalogModalState({ open: false, preferredSide: null })
+          }
+        />
+      </>
     );
   }
 
@@ -2123,7 +2249,7 @@ export function LotusLearnView({
   // LEVEL 2 — SELECTED COURSE PATH (Back Arrow + Tier Header + Winding Rings)
   // =========================================================================
   const visibleTiers =
-    selectedTierFilter === "all" ? COURSE_TIERS : [selectedTierFilter];
+    selectedTierFilter === "all" ? activeCourseTiers : [selectedTierFilter];
 
   return (
     <section
@@ -2195,6 +2321,18 @@ export function LotusLearnView({
             <Trophy className="w-3.5 h-3.5" />
             <span>{t("learn.xp", { xp: totalXp })}</span>
           </span>
+          {onResetCourseProgress && !activeCourse.isDynamicPersonal && (
+            <button
+              type="button"
+              data-testid="learn-course-reset-btn"
+              onClick={() => setConfirmCourseResetOpen(true)}
+              aria-label={t("learn.reset.button")}
+              title={t("learn.reset.button")}
+              className="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-[#EF4444]/15 border border-[var(--border-subtle)] hover:border-[#EF4444]/40 text-[var(--text-muted)] hover:text-[#FCA5A5] flex items-center justify-center transition-colors shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -2297,8 +2435,12 @@ export function LotusLearnView({
                 )}
               </div>
 
-              <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
-                {COURSE_TIERS.map((tier, idx) => {
+              <div
+                className={`grid ${
+                  activeCourseTiers.length >= 5 ? "grid-cols-5" : "grid-cols-4"
+                } gap-1.5 sm:gap-2`}
+              >
+                {activeCourseTiers.map((tier, idx) => {
                   const tierNodes = nodesByTier[tier];
                   if (tierNodes.length === 0) {
                     return (
@@ -2436,7 +2578,9 @@ export function LotusLearnView({
                         )}
                       </div>
                       <div className="text-xs sm:text-sm font-bold text-white truncate">
-                        {getLocalizedCopy(activeCourse.tierBanners[tier], language)}
+                        {activeCourse.tierBanners[tier]
+                          ? getLocalizedCopy(activeCourse.tierBanners[tier]!, language)
+                          : t(`learn.tier.${tier}`)}
                       </div>
                     </div>
                     <Award className="w-5 h-5 text-[#A7E16C] shrink-0" />
@@ -2773,6 +2917,50 @@ export function LotusLearnView({
           </Drawer.Content>
         </Drawer.Portal>
       </Drawer.Root>
+
+      {/* Reset Progress Confirmation Modal for Level 2 Courses */}
+      {confirmCourseResetOpen && onResetCourseProgress && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-testid="learn-course-reset-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmCourseResetOpen(false);
+          }}
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-[#1A2220] border border-[var(--border-subtle)] p-5 space-y-4 shadow-2xl">
+            <div className="space-y-1.5">
+              <h4 className="text-base font-extrabold text-white">
+                {t("learn.reset.confirmTitle")}
+              </h4>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                {t("learn.reset.confirmBody")}
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmCourseResetOpen(false)}
+                className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-bold text-white transition-colors"
+              >
+                {t("learn.reset.cancel")}
+              </button>
+              <button
+                type="button"
+                data-testid="learn-course-reset-confirm-btn"
+                onClick={() => {
+                  onResetCourseProgress(activeCourse.id);
+                  setConfirmCourseResetOpen(false);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-[#EF4444] hover:bg-[#DC2626] text-xs font-bold text-white transition-colors"
+              >
+                {t("learn.reset.confirmAction")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

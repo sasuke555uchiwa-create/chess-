@@ -9,11 +9,13 @@ import {
   extractPlyClocksFromPgn,
   finalizeCoachProfile,
   isCheckEvasionOrProphylacticKingMove,
+  mergeLocalAndCloudCoachThreads,
   scanBulkGamesStatistically,
 } from "./bulkGameProfiler";
 import {
   sanitizeCoachChatForCloud,
   sanitizeCoachProfileForCloud,
+  sanitizeCoachThreadId,
 } from "./cloudSync";
 import {
   escapePgnHeaderValue,
@@ -285,6 +287,70 @@ describe("Firestore sanitizers for coachProfile and coachChat", () => {
       "7-day plan",
       "Review C50",
     ]);
+  });
+
+  it("sanitizes custom multi-thread chat metadata and merges local + cloud threads cleanly", () => {
+    expect(sanitizeCoachThreadId("chat_abc123")).toBe("chat_abc123");
+    expect(sanitizeCoachThreadId("bad/id with spaces")).toBe("default");
+
+    const customThread = sanitizeCoachChatForCloud({
+      id: "chat_abc123",
+      title: "  Fix my Sicilian Defense  ",
+      personaId: "hikaru_nakamura",
+      createdAt: "2026-06-01T10:00:00Z",
+      updatedAt: "2026-06-02T12:00:00Z",
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          text: "Why do I lose in the Najdorf?",
+          createdAt: "2026-06-02T12:00:00Z",
+        },
+      ],
+    });
+    expect(customThread.id).toBe("chat_abc123");
+    expect(customThread.title).toBe("Fix my Sicilian Defense");
+    expect(customThread.personaId).toBe("hikaru_nakamura");
+    expect(customThread.createdAt).toBe("2026-06-01T10:00:00Z");
+
+    const cloudThread: CoachChatSession = {
+      id: "chat_cloud1",
+      title: "Cloud Opening Plan",
+      updatedAt: "2026-06-02T12:00:00Z",
+      messages: [
+        {
+          id: "c1",
+          role: "user",
+          text: "Build a 7-day plan",
+          createdAt: "2026-06-02T12:00:00Z",
+        },
+      ],
+    };
+    const emptyStarter: CoachChatSession = {
+      id: "chat_empty_local",
+      updatedAt: "2026-06-03T12:00:00Z",
+      messages: [],
+    };
+    const unsyncedNonEmpty: CoachChatSession = {
+      id: "chat_local_only",
+      title: "Endgame Drill",
+      updatedAt: "2026-06-03T09:00:00Z",
+      messages: [
+        {
+          id: "l1",
+          role: "user",
+          text: "How do I play Lucena?",
+          createdAt: "2026-06-03T09:00:00Z",
+        },
+      ],
+    };
+
+    const { merged, unsyncedLocal } = mergeLocalAndCloudCoachThreads(
+      [cloudThread],
+      [emptyStarter, unsyncedNonEmpty]
+    );
+    expect(merged.map((t) => t.id)).toEqual(["chat_local_only", "chat_cloud1"]);
+    expect(unsyncedLocal.map((t) => t.id)).toEqual(["chat_local_only"]);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   Crown,
   Flame,
   Play,
+  Plus,
   Shield,
   Sparkles,
   Trophy,
@@ -55,6 +56,9 @@ interface LearnHubViewProps {
   onStartDailyWorkout: () => void;
   onStartDueReview: () => void;
   onOpenCourse: (courseId: string) => void;
+  onOpenCatalog?: (preferredSide: "w" | "b") => void;
+  inlineFundamentalsNode?: React.ReactNode;
+  inlineEndgamesNode?: React.ReactNode;
 }
 
 export function LearnHubView({
@@ -79,6 +83,9 @@ export function LearnHubView({
   onStartDailyWorkout,
   onStartDueReview,
   onOpenCourse,
+  onOpenCatalog,
+  inlineFundamentalsNode,
+  inlineEndgamesNode,
 }: LearnHubViewProps) {
   const { language, t } = useLanguage();
 
@@ -113,92 +120,95 @@ export function LearnHubView({
             : "bg-[var(--surface-1)] hover:bg-[#2E2D29] border border-[var(--border-subtle)] hover:border-[#81B64C]/55"
         }`}
       >
-        {isSkill ? (
-          <div className="absolute top-1.5 end-1.5 z-10 flex items-center gap-1">
-            {isBonus && (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#F59E0B] text-[#1A160B] text-[9px] font-extrabold shadow">
-                <Crown className="w-2.5 h-2.5" />
-                <span>{t("learn.skill.bonusBadge")}</span>
-              </span>
-            )}
+        {/* Top row: Title + Badge/Ring side-by-side with zero overlap */}
+        <div className="flex items-start justify-between gap-2 min-w-0">
+          <div className="min-w-0 flex-1">
             <div
-              data-testid={`learn-skill-ring-${course.id}`}
-              className="relative w-7 h-7 flex items-center justify-center rounded-full bg-black/55 backdrop-blur-xs"
-              title={`${doneCount}/${totalCount}`}
+              className={`text-xs sm:text-sm font-bold truncate transition-colors ${
+                isBonus
+                  ? "text-[#FDE68A] group-hover:text-[#FEF08A]"
+                  : "text-white group-hover:text-[#A7E16C]"
+              }`}
             >
-              <svg
-                viewBox="0 0 28 28"
-                className="w-7 h-7 -rotate-90"
-                aria-hidden="true"
+              {getLocalizedCopy(course.title, language)}
+            </div>
+            <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] font-mono tabular-nums mt-0.5 flex-wrap">
+              <span>{course.eco}</span>
+              <span aria-hidden="true">·</span>
+              <span>{course.nodes.length}</span>
+              {isRecommended && (
+                <span
+                  data-testid={`learn-skill-recommended-${course.id}`}
+                  className="font-sans px-1.5 py-0.2 rounded bg-[#81B64C]/22 border border-[#81B64C]/45 text-[#A7E16C] text-[9px] font-bold"
+                >
+                  {t("learn.skill.recommendedBadge")}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {isSkill ? (
+            <div className="flex items-center gap-1 shrink-0">
+              {isBonus && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#F59E0B] text-[#1A160B] text-[9px] font-extrabold shadow">
+                  <Crown className="w-2.5 h-2.5" />
+                  <span>{t("learn.skill.bonusBadge")}</span>
+                </span>
+              )}
+              <div
+                data-testid={`learn-skill-ring-${course.id}`}
+                className="relative w-7 h-7 flex items-center justify-center rounded-full bg-black/55"
+                title={`${doneCount}/${totalCount}`}
               >
-                <circle
-                  cx="14"
-                  cy="14"
-                  r={ringR}
-                  fill="none"
-                  stroke="rgba(255,255,255,0.16)"
-                  strokeWidth="2.5"
-                />
-                {ringPct > 0 && (
+                <svg
+                  viewBox="0 0 28 28"
+                  className="w-7 h-7 -rotate-90"
+                  aria-hidden="true"
+                >
                   <circle
                     cx="14"
                     cy="14"
                     r={ringR}
                     fill="none"
-                    stroke={isMastered || isBonus ? "#F7C631" : "#81B64C"}
+                    stroke="rgba(255,255,255,0.16)"
                     strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCirc}
-                    strokeDashoffset={ringOffset}
                   />
-                )}
-              </svg>
-              <span className="absolute inset-0 flex items-center justify-center text-[8px] font-mono tabular-nums font-bold text-white">
-                {doneCount}/{totalCount}
-              </span>
+                  {ringPct > 0 && (
+                    <circle
+                      cx="14"
+                      cy="14"
+                      r={ringR}
+                      fill="none"
+                      stroke={isMastered || isBonus ? "#F7C631" : "#81B64C"}
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeDasharray={ringCirc}
+                      strokeDashoffset={ringOffset}
+                    />
+                  )}
+                </svg>
+                <span className="absolute inset-0 flex items-center justify-center text-[8px] font-mono tabular-nums font-bold text-white">
+                  {doneCount}/{totalCount}
+                </span>
+              </div>
             </div>
-          </div>
-        ) : (
-          hasStarted && (
-            <span
-              data-testid={`learn-course-badge-${course.id}`}
-              className={`absolute top-1.5 end-1.5 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold shadow-md ${
-                isMastered
-                  ? "bg-[#F7C631] text-[#1A160B]"
-                  : "bg-[#81B64C] text-[#141711]"
-              }`}
-            >
-              <Shield className="w-2.5 h-2.5 fill-current" />
-              <span>
-                {t("learn.hub.startedBadge", { done: doneCount, total: totalCount })}
-              </span>
-            </span>
-          )
-        )}
-
-        <div className={`min-w-0 ${isSkill ? "pe-8" : ""}`}>
-          <div
-            className={`text-xs sm:text-sm font-bold truncate transition-colors ${
-              isBonus
-                ? "text-[#FDE68A] group-hover:text-[#FEF08A]"
-                : "text-white group-hover:text-[#A7E16C]"
-            }`}
-          >
-            {getLocalizedCopy(course.title, language)}
-          </div>
-          <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] font-mono tabular-nums mt-0.5 flex-wrap">
-            <span>{course.eco}</span>
-            <span aria-hidden="true">·</span>
-            <span>{course.nodes.length}</span>
-            {isRecommended && (
+          ) : (
+            hasStarted && (
               <span
-                data-testid={`learn-skill-recommended-${course.id}`}
-                className="font-sans px-1.5 py-0.2 rounded bg-[#81B64C]/22 border border-[#81B64C]/45 text-[#A7E16C] text-[9px] font-bold"
+                data-testid={`learn-course-badge-${course.id}`}
+                className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums font-bold shadow-md ${
+                  isMastered
+                    ? "bg-[#F7C631] text-[#1A160B]"
+                    : "bg-[#81B64C] text-[#141711]"
+                }`}
               >
-                {t("learn.skill.recommendedBadge")}
+                <Shield className="w-2.5 h-2.5 fill-current" />
+                <span>
+                  {t("learn.hub.startedBadge", { done: doneCount, total: totalCount })}
+                </span>
               </span>
-            )}
-          </div>
+            )
+          )}
         </div>
 
         <MiniChessBoard
@@ -421,49 +431,99 @@ export function LearnHubView({
             );
           })}
         </div>
-      ) : hubCategory === "endgames" ? (
-        <div className="space-y-5">
-          <div
-            data-testid="learn-endgames-pawn-group"
-            className="space-y-2.5"
-          >
-            <h3 className="text-sm sm:text-base font-extrabold text-white">
-              {t("learn.hub.pawnEndgames")}
-            </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-              {pawnEndgameCourses.map(renderCourseCard)}
-            </div>
-          </div>
-
-          <div
-            data-testid="learn-endgames-piece-group"
-            className="space-y-2.5"
-          >
-            <h3 className="text-sm sm:text-base font-extrabold text-white">
-              {t("learn.hub.pieceEndgames")}
-            </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-              {pieceEndgameCourses.map(renderCourseCard)}
-            </div>
-          </div>
+      ) : hubCategory === "fundamentals" && inlineFundamentalsNode ? (
+        <div data-testid="learn-fundamentals-path-view" className="space-y-4">
+          {inlineFundamentalsNode}
         </div>
+      ) : hubCategory === "endgames" ? (
+        inlineEndgamesNode ? (
+          <div data-testid="learn-endgames-path-view" className="space-y-4">
+            {inlineEndgamesNode}
+          </div>
+        ) : (
+          <div className="space-y-5">
+            <div
+              data-testid="learn-endgames-pawn-group"
+              className="space-y-2.5"
+            >
+              <h3 className="text-sm sm:text-base font-extrabold text-white">
+                {t("learn.hub.pawnEndgames")}
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+                {pawnEndgameCourses.map(renderCourseCard)}
+              </div>
+            </div>
+
+            <div
+              data-testid="learn-endgames-piece-group"
+              className="space-y-2.5"
+            >
+              <h3 className="text-sm sm:text-base font-extrabold text-white">
+                {t("learn.hub.pieceEndgames")}
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+                {pieceEndgameCourses.map(renderCourseCard)}
+              </div>
+            </div>
+          </div>
+        )
       ) : (
         <>
-          <div className="space-y-2.5">
+          <div data-testid="learn-white-shelf" className="space-y-2.5">
             <h3 className="text-sm sm:text-base font-extrabold text-white">
               {t("learn.hub.asWhite")}
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
               {whiteCourses.map(renderCourseCard)}
+              {hubCategory === "openings" && onOpenCatalog && (
+                <button
+                  type="button"
+                  data-testid="learn-add-opening-white"
+                  onClick={() => onOpenCatalog("w")}
+                  className="group rounded-xl p-3 text-center flex flex-col items-center justify-center gap-2.5 min-h-[168px] border-2 border-dashed border-[#26C2A3]/40 bg-[#14201D]/60 hover:bg-[#192A26] hover:border-[#26C2A3] transition-colors active:scale-[0.98]"
+                >
+                  <span className="w-12 h-12 rounded-2xl bg-[#26C2A3]/15 group-hover:bg-[#26C2A3]/25 border border-[#26C2A3]/35 text-[#5EEAD4] flex items-center justify-center transition-colors">
+                    <Plus className="w-6 h-6 stroke-[2.5]" />
+                  </span>
+                  <div className="space-y-0.5">
+                    <div className="text-xs sm:text-sm font-bold text-white">
+                      {t("learn.hub.addOpening")}
+                    </div>
+                    <div className="text-[10px] text-[var(--text-muted)]">
+                      {t("learn.hub.addOpeningSub")}
+                    </div>
+                  </div>
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="space-y-2.5">
+          <div data-testid="learn-black-shelf" className="space-y-2.5">
             <h3 className="text-sm sm:text-base font-extrabold text-white">
               {t("learn.hub.asBlack")}
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
               {blackCourses.map(renderCourseCard)}
+              {hubCategory === "openings" && onOpenCatalog && (
+                <button
+                  type="button"
+                  data-testid="learn-add-opening-black"
+                  onClick={() => onOpenCatalog("b")}
+                  className="group rounded-xl p-3 text-center flex flex-col items-center justify-center gap-2.5 min-h-[168px] border-2 border-dashed border-[#26C2A3]/40 bg-[#14201D]/60 hover:bg-[#192A26] hover:border-[#26C2A3] transition-colors active:scale-[0.98]"
+                >
+                  <span className="w-12 h-12 rounded-2xl bg-[#26C2A3]/15 group-hover:bg-[#26C2A3]/25 border border-[#26C2A3]/35 text-[#5EEAD4] flex items-center justify-center transition-colors">
+                    <Plus className="w-6 h-6 stroke-[2.5]" />
+                  </span>
+                  <div className="space-y-0.5">
+                    <div className="text-xs sm:text-sm font-bold text-white">
+                      {t("learn.hub.addOpening")}
+                    </div>
+                    <div className="text-[10px] text-[var(--text-muted)]">
+                      {t("learn.hub.addOpeningSub")}
+                    </div>
+                  </div>
+                </button>
+              )}
             </div>
           </div>
         </>

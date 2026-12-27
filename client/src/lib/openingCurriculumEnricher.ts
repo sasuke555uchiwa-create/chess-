@@ -24,6 +24,7 @@ export const TIER_TARGET_DEPTH_PLIES: Record<
   CourseTierId,
   { min: number; max: number }
 > = {
+  start: { min: 4, max: 6 },
   beginner: { min: 6, max: 8 },
   amateur: { min: 10, max: 14 },
   club: { min: 16, max: 20 },

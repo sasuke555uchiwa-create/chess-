@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildCompactCoachChatPayloadHistory,
+  buildCompactCoachProfileForChat,
+  deriveCoachThreadTitle,
   getChecklistItemStorageKey,
   getMatchingSlashCommands,
   parseMessageWithWidgets,
   sanitizeChecklistMap,
   sanitizeSafeExternalUrl,
   stripPendingWidgetFencesForSave,
+  stripWidgetsAndCompactTextForApi,
   validateAndNormalizeWidget,
 } from "./coachWidgetUtils";
 
@@ -249,4 +253,94 @@ describe("coachWidgetUtils", () => {
       });
     });
   });
+
+  describe("payload compaction and thread title helpers", () => {
+    it("strips widget fences and follow-ups and caps assistant turns cleanly", () => {
+      const raw = [
+        "Focus on endgame rooks.",
+        "",
+        "```mirqab-widget",
+        '{"type":"phase_chart","title":"Phase","metric":"accuracy","items":[{"label":"Opening","value":80}]}',
+        "```",
+        "",
+        "Train 20 minutes daily.",
+        '<!--FOLLOWUPS:["Endgame plan","Weakest opening"]-->',
+      ].join("\n");
+
+      const compacted = stripWidgetsAndCompactTextForApi(raw, 2500);
+      expect(compacted).toBe("Focus on endgame rooks.\n\nTrain 20 minutes daily.");
+      expect(compacted).not.toContain("mirqab-widget");
+      expect(compacted).not.toContain("FOLLOWUPS");
+
+      const widgetOnly = [
+        "```mirqab-widget",
+        '{"type":"phase_chart","title":"Phase","metric":"accuracy","items":[{"label":"Opening","value":80}]}',
+        "```",
+      ].join("\n");
+      expect(stripWidgetsAndCompactTextForApi(widgetOnly, 2500)).toBe(
+        "[Interactive visual summary shown]"
+      );
+
+      expect(stripWidgetsAndCompactTextForApi("a".repeat(200), 50).length).toBe(50);
+    });
+
+    it("compacts history to maxCount turns and strips raw PGNs from profile", () => {
+      const turns = Array.from({ length: 16 }, (_, idx) => ({
+        role: (idx % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+        text:
+          idx % 2 === 0
+            ? `User turn ${idx}`
+            : `Reply ${idx}\n\`\`\`mirqab-widget\n{"type":"phase_chart"}\n\`\`\``,
+      }));
+      const compactHistory = buildCompactCoachChatPayloadHistory(turns, 12, 2500);
+      expect(compactHistory).toHaveLength(12);
+      expect(compactHistory[0].text).toBe("User turn 4");
+      expect(compactHistory[1].text).toBe("Reply 5");
+
+      expect(buildCompactCoachProfileForChat(null)).toBeNull();
+      const compactedProfile = buildCompactCoachProfileForChat({
+        id: "latest",
+        sourcePlatform: "lichess",
+        lichessUsername: "tester",
+        chessComUsername: null,
+        targetGamesCount: 100,
+        totalGamesAnalyzed: 100,
+        overallRecord: { wins: 50, draws: 10, losses: 40, winRatePct: 50 },
+        avgGameLengthMoves: 30,
+        earlyLossesBeforeMove15: 3,
+        timeTroubleBlunders: 4,
+        phaseAccuracy: { opening: 75, middlegame: 70, endgame: 65 },
+        weakestOpenings: [],
+        topMistakePatterns: [],
+        worstSampleGames: Array.from({ length: 10 }, (_, idx) => ({
+          id: `g-${idx}`,
+          platform: "lichess",
+          url: `https://lichess.org/g${idx}`,
+          pgn: "1. e4 e5 ".repeat(500),
+          openingName: "Italian",
+          eco: "C50",
+          userColor: "w",
+          userOutcome: "loss",
+          playedAt: "2026-06-01T12:00:00Z",
+          worstBlunderMove: "12.Bg5",
+          worstCpLoss: 250,
+          reasonTag: "tactical_oversight",
+        })),
+        analyzedAt: "2026-06-02T12:00:00Z",
+      });
+      expect(compactedProfile?.worstSampleGames).toHaveLength(8);
+      expect(compactedProfile?.worstSampleGames[0].pgn).toBe("");
+    });
+
+    it("derives concise thread titles with fallback and ellipsis", () => {
+      expect(deriveCoachThreadTitle("   ", "New chat")).toBe("New chat");
+      expect(deriveCoachThreadTitle("  Analyze   my Sicilian   errors ")).toBe(
+        "Analyze my Sicilian errors"
+      );
+      const longTitle = deriveCoachThreadTitle("word ".repeat(20));
+      expect(longTitle.length).toBeLessThanOrEqual(56);
+      expect(longTitle.endsWith("...")).toBe(true);
+    });
+  });
 });
+

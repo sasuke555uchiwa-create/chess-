@@ -22,6 +22,10 @@ import {
   type BoardStampId,
 } from "./BoardAnnotationPalette";
 import { isLightSquare } from "@/lib/pgnUtils";
+import {
+  getPseudoLegalPremoveTargets,
+  isPremovePromotionMove,
+} from "@/lib/premove";
 import { ChessPieceSvg } from "./ChessPieces";
 import { MoveBadgeIcon } from "./MoveBadgeIcon";
 
@@ -91,6 +95,10 @@ interface ChessBoardProps {
   onBoardResetSize?: () => void;
   onSquareClick?: (square: string) => void;
   onMoveAttempt?: (from: string, to: string, promotion?: string) => boolean;
+  premoveColor?: "w" | "b" | null;
+  premove?: { from: string; to: string } | null;
+  onPremoveSet?: (from: string, to: string, promotion?: string) => void;
+  onPremoveClear?: () => void;
 }
 
 const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
@@ -258,6 +266,10 @@ export const ChessBoard = memo(function ChessBoard({
   onBoardResetSize,
   onSquareClick,
   onMoveAttempt,
+  premoveColor = null,
+  premove = null,
+  onPremoveSet,
+  onPremoveClear,
 }: ChessBoardProps) {
   const { language, dir, t } = useLanguage();
   const theme = BOARD_THEMES[themeKey];
@@ -284,6 +296,7 @@ export const ChessBoard = memo(function ChessBoard({
     startY: number;
     isDragging: boolean;
     wasAlreadySelected: boolean;
+    wasQueuedOrigin: boolean;
   } | null>(null);
 
   // Persistent piece identities across moves so GPU transform slides smoothly
@@ -301,6 +314,13 @@ export const ChessBoard = memo(function ChessBoard({
       return new Chess();
     }
   }, [fen]);
+
+  const isPremoveTurn = Boolean(
+    premoveColor &&
+      !gameEndResult &&
+      onPremoveSet &&
+      chess.turn() !== premoveColor
+  );
 
   const { trackedPieces, skipSlideTransition } = useMemo(() => {
     const raw = extractPiecesFromBoard(chess);
@@ -396,6 +416,27 @@ export const ChessBoard = memo(function ChessBoard({
 
   const tryExecuteMove = useCallback(
     (from: string, to: string) => {
+      if (isPremoveTurn && premoveColor && onPremoveSet) {
+        const targets = getPseudoLegalPremoveTargets(
+          fen,
+          from as Square,
+          premoveColor
+        );
+        if (!targets.includes(to as Square)) return;
+        const promo = isPremovePromotionMove(
+          fen,
+          from as Square,
+          to as Square,
+          premoveColor
+        )
+          ? "q"
+          : undefined;
+        onPremoveSet(from, to, promo);
+        setSelectedSquare(null);
+        setLegalTargets([]);
+        return;
+      }
+
       if (!onMoveAttempt) return;
       const legalMoves = chess.moves({
         square: from as Square,
@@ -413,7 +454,7 @@ export const ChessBoard = memo(function ChessBoard({
       setSelectedSquare(null);
       setLegalTargets([]);
     },
-    [chess, onMoveAttempt]
+    [chess, fen, isPremoveTurn, onMoveAttempt, onPremoveSet, premoveColor]
   );
 
   // Keyboard shortcuts for promotion modal
@@ -505,9 +546,15 @@ export const ChessBoard = memo(function ChessBoard({
       const sq = getSquareFromPoint(e.clientX, e.clientY);
       if (!sq) return;
 
-      // Right-click annotations (or remove custom stamp if present on this square)
+      // Right-click annotations (or cancel queued premove / remove custom stamp)
       if (e.button === 2) {
         e.preventDefault();
+        if (premove && onPremoveClear) {
+          onPremoveClear();
+          setSelectedSquare(null);
+          setLegalTargets([]);
+          return;
+        }
         if (squareStamps?.[sq] && onRemoveSquareStamp) {
           onRemoveSquareStamp(sq);
           return;
@@ -545,24 +592,35 @@ export const ChessBoard = memo(function ChessBoard({
         return;
       }
 
-      if (!onMoveAttempt) return;
+      if (!onMoveAttempt && !isPremoveTurn) return;
 
-      // Immediate click-to-move if destination is a legal target of selected piece
+      // Immediate click-to-move (or click-to-premove) if destination is a target of selected piece
       if (selectedSquare && legalTargets.includes(sq)) {
         tryExecuteMove(selectedSquare, sq);
         return;
       }
 
       const piece = chess.get(sq);
-      if (piece && piece.color === chess.turn()) {
+      const selectableColor = isPremoveTurn ? premoveColor : chess.turn();
+      if (piece && selectableColor && piece.color === selectableColor) {
         const wasAlreadySelected = selectedSquare === sq;
+        const wasQueuedOrigin = Boolean(
+          isPremoveTurn && premove && premove.from === sq
+        );
         if (!wasAlreadySelected) {
-          const moves = chess.moves({
-            square: sq,
-            verbose: true,
-          });
-          setSelectedSquare(sq);
-          setLegalTargets(moves.map((m) => m.to));
+          if (isPremoveTurn && premoveColor) {
+            setSelectedSquare(sq);
+            setLegalTargets(
+              getPseudoLegalPremoveTargets(fen, sq, premoveColor)
+            );
+          } else {
+            const moves = chess.moves({
+              square: sq,
+              verbose: true,
+            });
+            setSelectedSquare(sq);
+            setLegalTargets(moves.map((m) => m.to));
+          }
         }
 
         pointerDragRef.current = {
@@ -572,6 +630,7 @@ export const ChessBoard = memo(function ChessBoard({
           startY: e.clientY,
           isDragging: false,
           wasAlreadySelected,
+          wasQueuedOrigin,
         };
 
         try {
@@ -582,18 +641,26 @@ export const ChessBoard = memo(function ChessBoard({
       } else {
         setSelectedSquare(null);
         setLegalTargets([]);
+        if (isPremoveTurn && premove && onPremoveClear) {
+          onPremoveClear();
+        }
       }
     },
     [
       activeStamp,
       chess,
+      fen,
       getSquareFromPoint,
+      isPremoveTurn,
       legalTargets,
       onMoveAttempt,
+      onPremoveClear,
       onRemoveSquareStamp,
       onSquareClick,
       onToggleSquareStamp,
       pendingPromotion,
+      premove,
+      premoveColor,
       selectedSquare,
       squareStamps,
       tryExecuteMove,
@@ -709,12 +776,15 @@ export const ChessBoard = memo(function ChessBoard({
         if (dropSq && dropSq !== drag.fromSquare) {
           tryExecuteMove(drag.fromSquare, dropSq);
         }
-      } else if (drag.wasAlreadySelected) {
+      } else if (drag.wasAlreadySelected || drag.wasQueuedOrigin) {
         setSelectedSquare(null);
         setLegalTargets([]);
+        if (drag.wasQueuedOrigin) {
+          onPremoveClear?.();
+        }
       }
     },
-    [getSquareFromPoint, tryExecuteMove]
+    [getSquareFromPoint, onPremoveClear, tryExecuteMove]
   );
 
   const turnColor = chess.turn();
@@ -787,8 +857,12 @@ export const ChessBoard = memo(function ChessBoard({
               bgColor = isLight ? theme.highlightLight : theme.highlightDark;
             }
 
+            const isPremoveSquare = Boolean(
+              premove && (premove.from === square || premove.to === square)
+            );
+
             const lastMoveTint =
-              isLastMove && !isSelected
+              isLastMove && !isSelected && !isPremoveSquare
                 ? moveClassification
                   ? CLASSIFICATION_META[moveClassification].squareTint
                   : "rgba(245, 214, 70, 0.42)"
@@ -829,6 +903,20 @@ export const ChessBoard = memo(function ChessBoard({
                       backgroundColor: lastMoveTint,
                       transition: animationsEnabled
                         ? "background-color 150ms ease"
+                        : "none",
+                    }}
+                  />
+                )}
+
+                {/* Queued Premove soft crimson/coral square highlight */}
+                {isPremoveSquare && (
+                  <div
+                    data-premove-square={square}
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                      backgroundColor: "rgba(235, 97, 80, 0.55)",
+                      transition: animationsEnabled
+                        ? "background-color 120ms ease"
                         : "none",
                     }}
                   />
@@ -1039,7 +1127,9 @@ export const ChessBoard = memo(function ChessBoard({
         {trackedPieces.map((item) => {
           const { col, row } = squareToGridPos(item.square, orientation);
           const isBeingDragged = dragState?.fromSquare === item.square;
-          const isMovable = Boolean(onMoveAttempt) && item.color === turnColor;
+          const isMovable =
+            (Boolean(onMoveAttempt) && item.color === turnColor) ||
+            (isPremoveTurn && item.color === premoveColor);
 
           const transform = isBeingDragged
             ? `translate3d(calc(${col * 100}% + ${dragState.dx}px), calc(${row * 100}% + ${dragState.dy}px), 0) scale(1.12)`

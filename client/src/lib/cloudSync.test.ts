@@ -571,6 +571,8 @@ describe("cloudSync serialization and puzzleExtractor", () => {
       selectedCoachId: "ahmad_alkhatib",
       coachUseGif: false,
       showCoachAvatar: true,
+      premovesEnabled: false,
+      addedOpeningIds: ["italian_game", "ruy_lopez", "sicilian_defense"],
     };
 
     const payload = buildCloudPreferencesPayload(customPrefs);
@@ -579,6 +581,8 @@ describe("cloudSync serialization and puzzleExtractor", () => {
     expect(payload.selectedCoachId).toBe("ahmad_alkhatib");
     expect(payload.coachUseGif).toBe(false);
     expect(payload.showCoachAvatar).toBe(true);
+    expect(payload.premovesEnabled).toBe(false);
+    expect(payload.addedOpeningIds).toEqual(["italian_game", "ruy_lopez", "sicilian_defense"]);
     const parsed = parseCloudPreferences(payload as unknown as Record<string, unknown>);
     expect(parsed).toEqual(customPrefs);
 

@@ -1,3 +1,5 @@
+import type { CoachPersonaId } from "./coachPersonas";
+
 export type AppLanguage = "en" | "fr" | "ar";
 
 export type MoveClassification =
@@ -639,7 +641,10 @@ export interface CoachChatMessage {
 }
 
 export interface CoachChatSession {
-  id: "default";
+  id: string;
+  title?: string;
+  personaId?: CoachPersonaId;
+  createdAt?: string;
   messages: CoachChatMessage[];
   checklistStates?: Record<string, boolean>;
   updatedAt: string;

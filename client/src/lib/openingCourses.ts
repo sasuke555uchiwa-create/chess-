@@ -10,7 +10,7 @@ import type {
 import { parsePgnGame } from "@/lib/pgnUtils";
 import { summarizeOpeningProfileFromGames } from "@/lib/externalChessApi";
 
-export type CourseTierId = "beginner" | "amateur" | "club" | "master";
+export type CourseTierId = "start" | "beginner" | "amateur" | "club" | "master";
 export type LearnCourseCategory =
   | "openings"
   | "fundamentals"
@@ -144,14 +144,30 @@ export interface OpeningCourseDefinition {
   isDynamicPersonal?: boolean;
   title: LocalizedCopy;
   subtitle: LocalizedCopy;
-  tierBanners: Record<CourseTierId, LocalizedCopy>;
+  tierBanners: Partial<Record<CourseTierId, LocalizedCopy>>;
+  /** Optional ordered tier list override (e.g., Fundamentals: start→club, Endgames: start→master). */
+  pathTiers?: readonly CourseTierId[];
   nodes: OpeningCourseNode[];
   criticalTraps: OpeningCriticalTrap[];
   lines: OpeningCourseLine[];
 }
 
-
 export const COURSE_TIERS: readonly CourseTierId[] = [
+  "beginner",
+  "amateur",
+  "club",
+  "master",
+];
+
+export const FUNDAMENTALS_PATH_TIERS: readonly CourseTierId[] = [
+  "start",
+  "beginner",
+  "amateur",
+  "club",
+];
+
+export const ENDGAMES_PATH_TIERS: readonly CourseTierId[] = [
+  "start",
   "beginner",
   "amateur",
   "club",

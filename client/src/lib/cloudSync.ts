@@ -50,6 +50,7 @@ import {
   isValidAppLanguage,
   loadPreferences,
   PIECE_STYLES,
+  sanitizeAddedOpeningIds,
   sanitizeGeminiModel,
   sanitizeLinkedUsername,
   SOUND_PACKS,
@@ -379,6 +380,12 @@ export function parseCloudPreferences(
   if (typeof raw.showCoachAvatar === "boolean") {
     out.showCoachAvatar = raw.showCoachAvatar;
   }
+  if (typeof raw.premovesEnabled === "boolean") {
+    out.premovesEnabled = raw.premovesEnabled;
+  }
+  if (Array.isArray(raw.addedOpeningIds)) {
+    out.addedOpeningIds = sanitizeAddedOpeningIds(raw.addedOpeningIds);
+  }
   return out;
 }
 
@@ -415,6 +422,8 @@ export function buildCloudPreferencesPayload(prefs: UserPreferences) {
     selectedCoachId: sanitizeCoachId(prefs.selectedCoachId),
     coachUseGif: Boolean(prefs.coachUseGif),
     showCoachAvatar: Boolean(prefs.showCoachAvatar),
+    premovesEnabled: Boolean(prefs.premovesEnabled),
+    addedOpeningIds: sanitizeAddedOpeningIds(prefs.addedOpeningIds),
     updatedAt: new Date().toISOString().slice(0, 64),
   };
 }
@@ -947,6 +956,19 @@ export async function saveCloudLearningProgress(
   }
 }
 
+export async function resetCloudLearningProgress(
+  uid: string,
+  courseId: string
+): Promise<void> {
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(courseId)) return;
+  const path = `users/${uid}/learningProgress/${courseId}`;
+  try {
+    await deleteDoc(doc(db, "users", uid, "learningProgress", courseId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 export async function fetchCloudRepertoireOverrides(
   uid: string
 ): Promise<Record<string, RepertoireCourseOverrides>> {
@@ -1185,9 +1207,31 @@ export function dedupeConsecutiveUserMessages<
   return result;
 }
 
+export function sanitizeCoachThreadId(raw: unknown): string {
+  if (typeof raw !== "string") return "default";
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 64) return "default";
+  if (!/^[a-zA-Z0-9_-]+$/.test(trimmed)) return "default";
+  return trimmed;
+}
+
 export function sanitizeCoachChatForCloud(
   session: CoachChatSession
 ): CoachChatSession {
+  const safeId = sanitizeCoachThreadId(session.id);
+  const safeTitle =
+    typeof session.title === "string" && session.title.trim()
+      ? session.title.trim().slice(0, 100)
+      : undefined;
+  const safePersonaId =
+    typeof session.personaId === "string" && session.personaId.trim()
+      ? (session.personaId.trim().slice(0, 40) as CoachChatSession["personaId"])
+      : undefined;
+  const safeCreatedAt =
+    typeof session.createdAt === "string" && session.createdAt.trim()
+      ? session.createdAt.trim().slice(0, 64)
+      : undefined;
+
   const safeMessages: CoachChatMessage[] = dedupeConsecutiveUserMessages(
     (session.messages || [])
       .slice(-80)
@@ -1256,7 +1300,10 @@ export function sanitizeCoachChatForCloud(
   }
 
   return stripUndefined({
-    id: "default" as const,
+    id: safeId,
+    title: safeTitle,
+    personaId: safePersonaId,
+    createdAt: safeCreatedAt,
     messages: safeMessages,
     checklistStates: safeChecklist,
     updatedAt: String(session.updatedAt || new Date().toISOString()).slice(0, 64),
@@ -1272,7 +1319,7 @@ export async function fetchCloudCoachChat(
     if (!snap.exists()) return null;
     const raw = snap.data() as CoachChatSession;
     if (!raw || !Array.isArray(raw.messages)) return null;
-    return sanitizeCoachChatForCloud(raw);
+    return sanitizeCoachChatForCloud({ ...raw, id: "default" });
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, path);
   }
@@ -1282,12 +1329,57 @@ export async function saveCloudCoachChat(
   uid: string,
   session: CoachChatSession
 ): Promise<void> {
-  const clean = sanitizeCoachChatForCloud(session);
+  const clean = sanitizeCoachChatForCloud({ ...session, id: "default" });
   const path = `users/${uid}/coachChats/default`;
   try {
     await setDoc(doc(db, "users", uid, "coachChats", "default"), clean);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchCloudCoachThreads(
+  uid: string
+): Promise<CoachChatSession[]> {
+  const path = `users/${uid}/coachChats`;
+  try {
+    const snap = await getDocs(collection(db, "users", uid, "coachChats"));
+    const threads: CoachChatSession[] = [];
+    for (const d of snap.docs) {
+      const raw = d.data() as CoachChatSession;
+      if (!raw || !Array.isArray(raw.messages)) continue;
+      threads.push(sanitizeCoachChatForCloud({ ...raw, id: d.id }));
+    }
+    threads.sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+    return threads;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function saveCloudCoachThread(
+  uid: string,
+  session: CoachChatSession
+): Promise<void> {
+  const clean = sanitizeCoachChatForCloud(session);
+  const path = `users/${uid}/coachChats/${clean.id}`;
+  try {
+    await setDoc(doc(db, "users", uid, "coachChats", clean.id), clean);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCloudCoachThread(
+  uid: string,
+  threadId: string
+): Promise<void> {
+  const safeId = sanitizeCoachThreadId(threadId);
+  const path = `users/${uid}/coachChats/${safeId}`;
+  try {
+    await deleteDoc(doc(db, "users", uid, "coachChats", safeId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 

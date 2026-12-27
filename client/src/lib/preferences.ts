@@ -215,6 +215,8 @@ export interface UserPreferences {
   selectedCoachId: CoachPersonaId;
   coachUseGif: boolean;
   showCoachAvatar: boolean;
+  premovesEnabled: boolean;
+  addedOpeningIds: string[];
 }
 
 export type StudioPreferences = UserPreferences;
@@ -268,6 +270,38 @@ export function sanitizeLinkedUsername(value: unknown): string | null {
   return trimmed;
 }
 
+export const DEFAULT_ADDED_OPENING_IDS: readonly string[] = [
+  "kings_gambit",
+  "italian_game",
+  "queens_gambit",
+  "three_knights",
+  "london_system",
+  "sicilian_defense",
+  "caro_kann",
+  "french_defense",
+];
+
+export const MAX_ADDED_OPENING_IDS = 50;
+
+export function sanitizeAddedOpeningIds(
+  value: unknown,
+  fallback: readonly string[] = DEFAULT_ADDED_OPENING_IDS
+): string[] {
+  if (!Array.isArray(value)) return [...fallback];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(trimmed)) continue;
+    if (seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= MAX_ADDED_OPENING_IDS) break;
+  }
+  return out;
+}
+
 export const DEFAULT_PREFERENCES: UserPreferences = {
   language: "en",
   boardTheme: "wood",
@@ -286,6 +320,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   selectedCoachId: DEFAULT_COACH_ID,
   coachUseGif: true,
   showCoachAvatar: true,
+  premovesEnabled: true,
+  addedOpeningIds: [...DEFAULT_ADDED_OPENING_IDS],
 };
 
 export function sanitizeUserPreferences(
@@ -365,6 +401,13 @@ export function sanitizeUserPreferences(
       typeof parsed.showCoachAvatar === "boolean"
         ? parsed.showCoachAvatar
         : fallback.showCoachAvatar,
+    premovesEnabled:
+      typeof parsed.premovesEnabled === "boolean"
+        ? parsed.premovesEnabled
+        : fallback.premovesEnabled,
+    addedOpeningIds: Array.isArray(parsed.addedOpeningIds)
+      ? sanitizeAddedOpeningIds(parsed.addedOpeningIds, fallback.addedOpeningIds)
+      : [...fallback.addedOpeningIds],
   };
 }
 
